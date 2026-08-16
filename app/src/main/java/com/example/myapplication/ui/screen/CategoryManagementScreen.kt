@@ -1,0 +1,281 @@
+package com.example.myapplication.ui.screen
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.myapplication.ui.components.CardCornerRadius
+import com.example.myapplication.ui.components.IconCornerRadius
+import com.example.myapplication.data.model.Category
+import com.example.myapplication.data.model.TransactionType
+import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CategoryManagementScreen(
+    viewModel: FinanceViewModel,
+    onOpenDrawer: () -> Unit
+) {
+    val monthlyData by viewModel.monthlyData.collectAsState()
+    var showAddDialog by remember { mutableStateOf(false) }
+    var editingCategory by remember { mutableStateOf<Category?>(null) }
+    var selectedTab by remember { mutableStateOf(0) }
+    var editingBudgetForCategory by remember { mutableStateOf<String?>(null) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Categories", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onOpenDrawer) {
+                        Icon(Icons.Default.Menu, contentDescription = "Menu")
+                    }
+                }
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(onClick = { showAddDialog = true }) {
+                Icon(Icons.Default.Add, contentDescription = "Add Category")
+            }
+        }
+    ) { innerPadding ->
+        Column(modifier = Modifier.padding(innerPadding)) {
+            TabRow(selectedTabIndex = selectedTab) {
+                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }) {
+                    Text("Expense", modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.titleSmall)
+                }
+                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }) {
+                    Text("Income", modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.titleSmall)
+                }
+            }
+
+            val type = if (selectedTab == 0) TransactionType.EXPENSE else TransactionType.INCOME
+            val filteredCategories = monthlyData.categories.filter { it.type == type }
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(filteredCategories) { category ->
+                    val budget = monthlyData.categoryBudgets[category.id] ?: 0.0
+                    val spent = monthlyData.transactions
+                        .filter { it.categoryId == category.id && it.type == TransactionType.EXPENSE }
+                        .sumOf { it.amount }
+
+                    CategoryItem(
+                        category = category,
+                        budget = budget,
+                        spent = spent,
+                        onEdit = { editingCategory = category },
+                        onDelete = { viewModel.deleteCategory(category.id) },
+                        onSetBudget = { editingBudgetForCategory = category.id }
+                    )
+                }
+            }
+        }
+
+        if (showAddDialog || editingCategory != null) {
+            CategoryEditDialog(
+                category = editingCategory,
+                defaultType = if (selectedTab == 0) TransactionType.EXPENSE else TransactionType.INCOME,
+                onDismiss = { 
+                    showAddDialog = false
+                    editingCategory = null
+                },
+                onConfirm = { name, icon, color, type ->
+                    if (editingCategory != null) {
+                        viewModel.updateCategory(editingCategory!!.copy(name = name, iconName = icon, colorHex = color, type = type))
+                    } else {
+                        viewModel.addCategory(name, icon, color, type)
+                    }
+                    showAddDialog = false
+                    editingCategory = null
+                }
+            )
+        }
+
+        if (editingBudgetForCategory != null) {
+            val categoryId = editingBudgetForCategory!!
+            val currentBudget = monthlyData.categoryBudgets[categoryId] ?: 0.0
+            
+            BudgetEditDialog(
+                currentBudget = currentBudget,
+                onDismiss = { editingBudgetForCategory = null },
+                onConfirm = { newBudget ->
+                    viewModel.updateCategoryBudget(categoryId, newBudget)
+                    editingBudgetForCategory = null
+                }
+            )
+        }
+    }
+}
+
+@Composable
+fun CategoryItem(
+    category: Category,
+    budget: Double,
+    spent: Double,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onSetBudget: () -> Unit
+) {
+    val color = try { Color(android.graphics.Color.parseColor(category.colorHex)) } catch (e: Exception) { Color.Gray }
+    
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(CardCornerRadius)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = RoundedCornerShape(IconCornerRadius),
+                        color = color.copy(alpha = 0.2f),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Category, contentDescription = null, tint = color)
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Text(category.name, fontWeight = FontWeight.Medium)
+                }
+                Row {
+                    if (category.type == TransactionType.EXPENSE) {
+                        IconButton(onClick = onSetBudget) { Icon(Icons.Default.Adjust, contentDescription = "Set Budget") }
+                    }
+                    IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, contentDescription = "Edit") }
+                    IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "Delete") }
+                }
+            }
+
+            if (category.type == TransactionType.EXPENSE && budget > 0) {
+                val progress = (spent / budget).toFloat().coerceIn(0f, 1f)
+                Spacer(modifier = Modifier.height(12.dp))
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth().height(6.dp),
+                    color = if (progress > 0.9f) MaterialTheme.colorScheme.error else color,
+                    trackColor = color.copy(alpha = 0.1f),
+                    strokeCap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("$${String.format(Locale.getDefault(), "%.2f", spent)} of $${String.format(Locale.getDefault(), "%.2f", budget)}", style = MaterialTheme.typography.bodySmall)
+                    Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun BudgetEditDialog(
+    currentBudget: Double,
+    onDismiss: () -> Unit,
+    onConfirm: (Double) -> Unit
+) {
+    var budgetStr by remember { mutableStateOf(if (currentBudget > 0) currentBudget.toString() else "") }
+    
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Set Monthly Budget") },
+        text = {
+            OutlinedTextField(
+                value = budgetStr,
+                onValueChange = { budgetStr = it },
+                label = { Text("Budget Amount") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+            )
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(budgetStr.toDoubleOrNull() ?: 0.0) }) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+fun CategoryEditDialog(
+    category: Category?,
+    defaultType: TransactionType,
+    onDismiss: () -> Unit,
+    onConfirm: (String, String, String, TransactionType) -> Unit
+) {
+    var name by remember { mutableStateOf(category?.name ?: "") }
+    var selectedType by remember { mutableStateOf(category?.type ?: defaultType) }
+    val colors = listOf(
+        "#F44336", "#E91E63", "#9C27B0", "#673AB7", "#3F51B5", "#2196F3", "#03A9F4", "#00BCD4", "#009688", "#4CAF50",
+        "#8BC34A", "#CDDC39", "#FFEB3B", "#FFC107", "#FF9800", "#FF5722", "#795548", "#9E9E9E", "#607D8B"
+    )
+    var selectedColor by remember { mutableStateOf(category?.colorHex ?: colors[0]) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (category == null) "New Category" else "Edit Category") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") })
+                
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = selectedType == TransactionType.EXPENSE,
+                        onClick = { selectedType = TransactionType.EXPENSE },
+                        label = { Text("Expense") }
+                    )
+                    FilterChip(
+                        selected = selectedType == TransactionType.INCOME,
+                        onClick = { selectedType = TransactionType.INCOME },
+                        label = { Text("Income") }
+                    )
+                }
+
+                Text("Color")
+                LazyRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(colors) { color ->
+                        val isSelected = selectedColor == color
+                        Surface(
+                            modifier = Modifier.size(32.dp).clickable { selectedColor = color },
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color(android.graphics.Color.parseColor(color)),
+                            border = if (isSelected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
+                        ) {}
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(name, "Category", selectedColor, selectedType) }) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}

@@ -1,0 +1,271 @@
+package com.example.myapplication.ui.screen
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.*
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.myapplication.data.model.Category
+import com.example.myapplication.data.model.Transaction
+import com.example.myapplication.data.model.TransactionType
+import com.example.myapplication.data.model.Wallet
+import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import com.example.myapplication.ui.components.CardCornerRadius
+import com.example.myapplication.ui.components.IconCornerRadius
+import com.example.myapplication.ui.components.StandardTransactionAmount
+import com.example.myapplication.LocalPrivacyMode
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun WalletManagementScreen(
+    viewModel: FinanceViewModel,
+    onOpenDrawer: () -> Unit
+) {
+    val monthlyData by viewModel.monthlyData.collectAsState()
+    var showAddDialog by remember { mutableStateOf(false) }
+    var editingWallet by remember { mutableStateOf<Wallet?>(null) }
+    var viewingTransactionsWalletId by remember { mutableStateOf<String?>(null) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Wallets", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onOpenDrawer) {
+                        Icon(Icons.Default.Menu, contentDescription = "Menu")
+                    }
+                }
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(onClick = { showAddDialog = true }) {
+                Icon(Icons.Default.Add, contentDescription = "Add Wallet")
+            }
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(monthlyData.wallets) { wallet ->
+                WalletItem(
+                    wallet = wallet,
+                    currentBalance = monthlyData.getWalletBalance(wallet.id),
+                    onEdit = { editingWallet = wallet },
+                    onDelete = { viewModel.deleteWallet(wallet.id) },
+                    onViewTransactions = { viewingTransactionsWalletId = wallet.id }
+                )
+            }
+        }
+
+        if (showAddDialog || editingWallet != null) {
+            val initialBalanceValue = editingWallet?.let { monthlyData.getWalletBalance(it.id) } ?: 0.0
+            WalletEditDialog(
+                wallet = editingWallet,
+                initialBalance = initialBalanceValue,
+                onDismiss = {
+                    showAddDialog = false
+                    editingWallet = null
+                },
+                onConfirm = { name, balance, color ->
+                    if (editingWallet != null) {
+                        viewModel.updateWallet(editingWallet!!.copy(name = name, colorHex = color), balance)
+                    } else {
+                        viewModel.addWallet(name, balance, color, "Wallet")
+                    }
+                    showAddDialog = false
+                    editingWallet = null
+                }
+            )
+        }
+
+        if (viewingTransactionsWalletId != null) {
+            val wallet = monthlyData.wallets.find { it.id == viewingTransactionsWalletId }
+            val transactions = monthlyData.transactions.filter { it.walletId == viewingTransactionsWalletId }
+            
+            WalletTransactionsDialog(
+                walletName = wallet?.name ?: "Unknown",
+                transactions = transactions,
+                categories = monthlyData.categories,
+                onDismiss = { viewingTransactionsWalletId = null }
+            )
+        }
+    }
+}
+
+@Composable
+fun WalletItem(
+    wallet: Wallet,
+    currentBalance: Double,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onViewTransactions: () -> Unit
+) {
+    val color = try { Color(android.graphics.Color.parseColor(wallet.colorHex)) } catch (e: Exception) { MaterialTheme.colorScheme.primary }
+    val isPrivacyMode = LocalPrivacyMode.current
+
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable { onViewTransactions() },
+        shape = RoundedCornerShape(CardCornerRadius),
+        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.1f))
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp).fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = RoundedCornerShape(IconCornerRadius),
+                    color = color,
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, tint = Color.White)
+                    }
+                }
+                Spacer(modifier = Modifier.width(16.dp))
+                Column {
+                    Text(wallet.name, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (isPrivacyMode) "$ •••" else "$${String.format(Locale.US, "%.2f", currentBalance)}",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+            Row {
+                IconButton(onClick = onViewTransactions) { Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Transactions") }
+                IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, contentDescription = "Edit") }
+                IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "Delete") }
+            }
+        }
+    }
+}
+
+@Composable
+fun WalletTransactionsDialog(
+    walletName: String,
+    transactions: List<Transaction>,
+    categories: List<Category>,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Transactions: $walletName") },
+        text = {
+            Box(modifier = Modifier.height(400.dp)) {
+                if (transactions.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("No transactions found", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(transactions.sortedByDescending { it.dateTimestamp }) { transaction ->
+                            val category = categories.find { it.id == transaction.categoryId }
+                            val date = LocalDateTime.ofInstant(Instant.ofEpochMilli(transaction.dateTimestamp), ZoneId.systemDefault())
+                            val formatter = DateTimeFormatter.ofPattern("MMM dd, HH:mm")
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(category?.name ?: "Unknown", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                    Text(date.format(formatter), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                StandardTransactionAmount(transaction, style = MaterialTheme.typography.bodyMedium)
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
+}
+
+@Composable
+fun WalletEditDialog(
+    wallet: Wallet?,
+    initialBalance: Double,
+    onDismiss: () -> Unit,
+    onConfirm: (String, Double, String) -> Unit
+) {
+    var name by remember { mutableStateOf(wallet?.name ?: "") }
+    var balance by remember { mutableStateOf(initialBalance.toString()) }
+    val colors = listOf(
+        "#F44336", "#E91E63", "#9C27B0", "#673AB7", "#3F51B5", "#2196F3", "#03A9F4", "#00BCD4", "#009688", "#4CAF50",
+        "#8BC34A", "#CDDC39", "#FFEB3B", "#FFC107", "#FF9800", "#FF5722", "#795548", "#9E9E9E", "#607D8B"
+    )
+    var selectedColor by remember { mutableStateOf(wallet?.colorHex ?: colors[0]) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (wallet == null) "New Wallet" else "Edit Wallet") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Wallet Name") })
+                OutlinedTextField(
+                    value = balance,
+                    onValueChange = { input ->
+                        val sanitized = input.replace(',', '.')
+                        if (sanitized.isEmpty() || sanitized.all { char -> char.isDigit() || char == '.' }) {
+                            if (sanitized.count { it == '.' } <= 1) {
+                                balance = sanitized
+                            }
+                        }
+                    },
+                    label = { Text("Balance") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                )
+                
+                Text("Theme Color")
+                LazyRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(colors) { color ->
+                        val isSelected = selectedColor == color
+                        Surface(
+                            modifier = Modifier.size(36.dp).clickable { selectedColor = color },
+                            shape = RoundedCornerShape(18.dp),
+                            color = Color(android.graphics.Color.parseColor(color)),
+                            border = if (isSelected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
+                        ) {}
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(name, balance.toDoubleOrNull() ?: 0.0, selectedColor) }) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
