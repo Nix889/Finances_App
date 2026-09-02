@@ -10,6 +10,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -31,13 +32,15 @@ fun TransactionEntryScreen(
 ) {
     val monthlyData by viewModel.monthlyData.collectAsState()
     
-    var amount by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
-    var selectedType by remember { mutableStateOf(TransactionType.EXPENSE) }
-    var selectedWalletId by remember { mutableStateOf("") }
-    var selectedCategoryId by remember { mutableStateOf("") }
-    var selectedPersonId by remember { mutableStateOf("") }
-    var toWalletId by remember { mutableStateOf("") }
+    // rememberSaveable (not remember) so a half-filled entry survives rotation or the OS
+    // reclaiming the process while the app is backgrounded, instead of silently vanishing.
+    var amount by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
+    var selectedType by rememberSaveable { mutableStateOf(TransactionType.EXPENSE) }
+    var selectedWalletId by rememberSaveable { mutableStateOf("") }
+    var selectedCategoryId by rememberSaveable { mutableStateOf("") }
+    var selectedPersonId by rememberSaveable { mutableStateOf("") }
+    var toWalletId by rememberSaveable { mutableStateOf("") }
 
     // Initialize defaults
     LaunchedEffect(monthlyData.wallets) {
@@ -235,7 +238,10 @@ fun TransactionEntryScreen(
                         }
                         TransactionType.LOAN_GIVEN, TransactionType.LOAN_TAKEN -> {
                             if (amt > 0 && selectedWalletId.isNotEmpty() && selectedPersonId.isNotEmpty()) {
-                                viewModel.addTransaction(amt, note, "LOAN", selectedWalletId, selectedType, selectedPersonId)
+                                // No real Category applies to a loan - categoryId is left blank
+                                // rather than a magic "LOAN" string; transactionDisplayLabel()
+                                // special-cases LOAN_GIVEN/LOAN_TAKEN for display everywhere.
+                                viewModel.addTransaction(amt, note, "", selectedWalletId, selectedType, selectedPersonId)
                                 onNavigateBack()
                             }
                         }

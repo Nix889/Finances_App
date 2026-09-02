@@ -2,7 +2,8 @@ package com.example.myapplication
 
 import android.content.Context
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.os.SystemClock
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
@@ -15,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -23,7 +25,7 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.*
 import androidx.room.Room
 import com.example.myapplication.data.local.AppDatabase
-import com.example.myapplication.data.repository.JsonFinanceRepository
+import com.example.myapplication.data.local.ALL_MIGRATIONS
 import com.example.myapplication.data.repository.MigratingFinanceRepository
 import com.example.myapplication.data.repository.RoomFinanceRepository
 import com.example.myapplication.ui.navigation.Screen
@@ -31,52 +33,83 @@ import com.example.myapplication.ui.screen.*
 import com.example.myapplication.ui.theme.MyApplicationTheme
 import com.example.myapplication.ui.viewmodel.FinanceViewModel
 import com.example.myapplication.ui.viewmodel.FinanceViewModelFactory
+import com.example.myapplication.util.PatternSecurity
+import com.example.myapplication.util.isBiometricUnlockAvailable
+import com.example.myapplication.util.performFullAppReset
+import com.example.myapplication.util.showBiometricUnlockPrompt
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
-    private var lastBackgroundTime: Long = 0
-    private val lockTimeout = 5 * 60 * 1000 // 5 minutes
+private const val ATTEMPTS_BEFORE_LOCKOUT = 5
+private const val BASE_LOCKOUT_SECONDS = 30
+private const val MAX_LOCKOUT_SECONDS = 300
+
+class MainActivity : FragmentActivity() {
+    private var lastBackgroundTimeElapsed: Long = 0
+    private val lockTimeoutMs = 5 * 60 * 1000 // 5 minutes
+    private lateinit var db: AppDatabase
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        
+        // Sensitive financial data should never land in the Recents-app thumbnail or be
+        // capturable by screen-recording; this applies regardless of the in-app Privacy
+        // Mode toggle, which only masks rendered amounts, not the raw framebuffer.
+        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+
         val moshi = Moshi.Builder()
             .add(KotlinJsonAdapterFactory())
             .build()
-        
-        val db = Room.databaseBuilder(
-            applicationContext,
-            AppDatabase::class.java, "finance-db"
-        ).fallbackToDestructiveMigration().build()
-        
-        val roomRepository = RoomFinanceRepository(db.financeDao())
+
+        db = Room.databaseBuilder(applicationContext, AppDatabase::class.java, "finance-db")
+            .addMigrations(*ALL_MIGRATIONS)
+            .build()
+
+        val roomRepository = RoomFinanceRepository(db)
         val repository = MigratingFinanceRepository(applicationContext, moshi, roomRepository)
         val viewModelFactory = FinanceViewModelFactory(repository)
-        
-        lastBackgroundTime = getSharedPreferences("finance_prefs", Context.MODE_PRIVATE)
-            .getLong("last_background_time", 0)
+
+        val prefs = getSharedPreferences("finance_prefs", Context.MODE_PRIVATE)
+        migrateLegacyPlaintextPatternIfPresent(prefs)
+
+        lastBackgroundTimeElapsed = prefs.getLong("last_background_time_elapsed", 0)
 
         setContent {
             MyApplicationTheme {
                 val context = LocalContext.current
-                val prefs = context.getSharedPreferences("finance_prefs", Context.MODE_PRIVATE)
+                val scope = rememberCoroutineScope()
                 val isSetupComplete = remember { mutableStateOf(prefs.getBoolean("is_setup_complete", false)) }
-                
+
                 var isUnlocked by rememberSaveable { mutableStateOf(false) }
                 var isPrivacyMode by rememberSaveable { mutableStateOf(false) }
-                var savedPattern by remember { mutableStateOf(prefs.getString("app_pattern", null)) }
+                var savedHash by remember { mutableStateOf(prefs.getString("app_pattern_hash", null)) }
+                var savedSalt by remember { mutableStateOf(prefs.getString("app_pattern_salt", null)) }
+                var failedAttempts by remember { mutableIntStateOf(prefs.getInt("failed_attempts", 0)) }
+                var lockoutUntilElapsed by remember { mutableLongStateOf(prefs.getLong("lockout_until_elapsed", 0L)) }
+                var nowTick by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+
+                val isLockedOut = lockoutUntilElapsed > nowTick
+                val lockoutSecondsRemaining = if (isLockedOut) ((lockoutUntilElapsed - nowTick) / 1000 + 1).toInt() else 0
+
+                LaunchedEffect(isLockedOut) {
+                    while (isLockedOut && lockoutUntilElapsed > SystemClock.elapsedRealtime()) {
+                        delay(1000)
+                        nowTick = SystemClock.elapsedRealtime()
+                    }
+                }
+
+                val biometricAvailable = remember { isBiometricUnlockAvailable(this@MainActivity) }
 
                 // Check auto-lock on start and resume
                 val lifecycleOwner = LocalLifecycleOwner.current
                 DisposableEffect(lifecycleOwner) {
                     val observer = LifecycleEventObserver { _, event ->
                         if (event == Lifecycle.Event.ON_RESUME) {
-                            if (isUnlocked && lastBackgroundTime > 0) {
-                                val currentTime = System.currentTimeMillis()
-                                if (currentTime - lastBackgroundTime > lockTimeout) {
+                            if (isUnlocked && lastBackgroundTimeElapsed > 0) {
+                                val elapsed = SystemClock.elapsedRealtime() - lastBackgroundTimeElapsed
+                                if (elapsed > lockTimeoutMs) {
                                     isUnlocked = false
                                 }
                             }
@@ -90,12 +123,41 @@ class MainActivity : ComponentActivity() {
 
                 if (!isUnlocked) {
                     PatternLockScreen(
-                        correctPattern = savedPattern,
-                        onPatternSet = { pattern ->
-                            prefs.edit().putString("app_pattern", pattern).apply()
-                            savedPattern = pattern
+                        correctHash = savedHash,
+                        correctSalt = savedSalt,
+                        onPatternSet = { hash, salt ->
+                            prefs.edit().putString("app_pattern_hash", hash).putString("app_pattern_salt", salt).apply()
+                            savedHash = hash
+                            savedSalt = salt
                         },
-                        onUnlocked = { isUnlocked = true }
+                        onUnlocked = { isUnlocked = true },
+                        failedAttempts = failedAttempts,
+                        isLockedOut = isLockedOut,
+                        lockoutSecondsRemaining = lockoutSecondsRemaining,
+                        onFailedAttempt = {
+                            failedAttempts += 1
+                            prefs.edit().putInt("failed_attempts", failedAttempts).apply()
+                            if (failedAttempts >= ATTEMPTS_BEFORE_LOCKOUT) {
+                                val overBy = failedAttempts - ATTEMPTS_BEFORE_LOCKOUT
+                                val durationSeconds = (BASE_LOCKOUT_SECONDS * (1 shl overBy)).coerceAtMost(MAX_LOCKOUT_SECONDS)
+                                lockoutUntilElapsed = SystemClock.elapsedRealtime() + durationSeconds * 1000L
+                                prefs.edit().putLong("lockout_until_elapsed", lockoutUntilElapsed).apply()
+                            }
+                        },
+                        onSuccessfulUnlock = {
+                            failedAttempts = 0
+                            lockoutUntilElapsed = 0
+                            prefs.edit().putInt("failed_attempts", 0).putLong("lockout_until_elapsed", 0).apply()
+                        },
+                        biometricAvailable = biometricAvailable && savedHash != null,
+                        onRequestBiometric = {
+                            showBiometricUnlockPrompt(
+                                activity = this@MainActivity,
+                                onSuccess = { isUnlocked = true },
+                                onError = { /* user cancelled or biometric failed - stay on lock screen */ }
+                            )
+                        },
+                        onResetApp = { performFullAppReset(context, db) }
                     )
                 } else if (!isSetupComplete.value) {
                     SetupWizardScreen(
@@ -114,11 +176,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun migrateLegacyPlaintextPatternIfPresent(prefs: android.content.SharedPreferences) {
+        val legacyPattern = prefs.getString("app_pattern", null) ?: return
+        if (prefs.contains("app_pattern_hash")) {
+            prefs.edit().remove("app_pattern").apply()
+            return
+        }
+        val salt = PatternSecurity.generateSalt()
+        val hash = PatternSecurity.hash(legacyPattern, salt)
+        prefs.edit()
+            .putString("app_pattern_hash", hash)
+            .putString("app_pattern_salt", salt)
+            .remove("app_pattern")
+            .apply()
+    }
+
     override fun onStop() {
         super.onStop()
-        lastBackgroundTime = System.currentTimeMillis()
+        lastBackgroundTimeElapsed = SystemClock.elapsedRealtime()
         getSharedPreferences("finance_prefs", Context.MODE_PRIVATE).edit()
-            .putLong("last_background_time", lastBackgroundTime)
+            .putLong("last_background_time_elapsed", lastBackgroundTimeElapsed)
             .apply()
     }
 }
@@ -283,12 +360,6 @@ fun MainApp(
                         onNavigateToTransaction = { navController.navigate(Screen.TransactionEntry.route) },
                         onNavigateToStatistics = { navController.navigate(Screen.Statistics.route) },
                         onOpenDrawer = { scope.launch { drawerState.open() } }
-                    )
-                }
-                composable(Screen.WalletList.route) {
-                    WalletListScreen(
-                        viewModel = financeViewModel,
-                        onNavigateBack = { navController.popBackStack() }
                     )
                 }
                 composable(Screen.TransactionEntry.route) {

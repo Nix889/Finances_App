@@ -1,9 +1,6 @@
 package com.example.myapplication.ui.screen
 
 import android.content.Context
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -23,23 +21,26 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.model.Wallet
 import com.example.myapplication.ui.viewmodel.FinanceViewModel
+
+private const val TOTAL_STEPS = 2
 
 @Composable
 fun SetupWizardScreen(
     viewModel: FinanceViewModel,
     onSetupComplete: () -> Unit
 ) {
-    var currentStep by remember { mutableStateOf(1) }
+    // Note: currentStep survives process death; initialWallets/selectedCategories don't
+    // (Wallet/Category aren't Saveable types) - acceptable for this short, one-time,
+    // two-step flow, unlike the much more frequently used TransactionEntryScreen.
+    var currentStep by rememberSaveable { mutableStateOf(1) }
     var isFinishing by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val prefs = context.getSharedPreferences("finance_prefs", Context.MODE_PRIVATE)
 
-    var storageUri by remember { mutableStateOf(prefs.getString("storage_uri", null)) }
     val initialWallets = remember { mutableStateListOf<Pair<Wallet, Double>>() }
     val selectedCategories = remember { mutableStateListOf<Category>() }
 
@@ -57,7 +58,7 @@ fun SetupWizardScreen(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            repeat(3) { index ->
+            repeat(TOTAL_STEPS) { index ->
                 val step = index + 1
                 Box(
                     modifier = Modifier
@@ -74,7 +75,7 @@ fun SetupWizardScreen(
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
-                if (index < 2) {
+                if (index < TOTAL_STEPS - 1) {
                     Box(
                         modifier = Modifier
                             .width(24.dp)
@@ -89,9 +90,8 @@ fun SetupWizardScreen(
 
         Box(modifier = Modifier.weight(1f)) {
             when (currentStep) {
-                1 -> StorageStep(uri = storageUri, onUriSelected = { storageUri = it })
-                2 -> WalletsStep(wallets = initialWallets)
-                3 -> CategoriesStep(selected = selectedCategories)
+                1 -> WalletsStep(wallets = initialWallets)
+                2 -> CategoriesStep(selected = selectedCategories)
             }
         }
 
@@ -111,36 +111,32 @@ fun SetupWizardScreen(
 
             Button(
                 onClick = {
-                    if (currentStep < 3) {
+                    if (currentStep < TOTAL_STEPS) {
                         currentStep++
                     } else {
                         if (!isFinishing) {
                             isFinishing = true
-                            // Finish Setup
-                            prefs.edit()
-                                .putString("storage_uri", storageUri)
-                                .putBoolean("is_setup_complete", true)
-                                .apply()
-                            
-                            // Seed data via VM in a single call to avoid multiple file creation race conditions
+                            prefs.edit().putBoolean("is_setup_complete", true).apply()
+
+                            // Single atomic call - wallets, categories, and every wallet's
+                            // starting balance are written together in one DB transaction,
+                            // instead of two separate fire-and-forget writes that could race
+                            // (the earlier "seed, then update each wallet's config"
+                            // sequence could have a config write land before seeding
+                            // finished, silently resetting the balance the user just typed).
                             viewModel.seedInitialData(
                                 wallets = initialWallets.map { it.first },
-                                categories = selectedCategories.toList()
+                                categories = selectedCategories.toList(),
+                                initialBalances = initialWallets.associate { it.first.id to it.second }
                             )
-                            
-                            // Initialize configs for the new wallets
-                            initialWallets.forEach { (wallet, balance) ->
-                                viewModel.updateWalletConfig(wallet.id, viewModel.currentMonthYear.value, balance)
-                            }
-                            
+
                             onSetupComplete()
                         }
                     }
                 },
                 enabled = when (currentStep) {
-                    1 -> storageUri != null
-                    2 -> initialWallets.isNotEmpty()
-                    3 -> selectedCategories.isNotEmpty() && !isFinishing
+                    1 -> initialWallets.isNotEmpty()
+                    2 -> selectedCategories.isNotEmpty() && !isFinishing
                     else -> true
                 },
                 shape = RoundedCornerShape(16.dp)
@@ -148,39 +144,9 @@ fun SetupWizardScreen(
                 if (isFinishing) {
                     CircularProgressIndicator(modifier = Modifier.size(24.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
                 } else {
-                    Text(if (currentStep == 3) "Finish Setup" else "Next")
+                    Text(if (currentStep == TOTAL_STEPS) "Finish Setup" else "Next")
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun StorageStep(uri: String?, onUriSelected: (String) -> Unit) {
-    val context = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { selectedUri ->
-        selectedUri?.let {
-            context.contentResolver.takePersistableUriPermission(it, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-            onUriSelected(it.toString())
-        }
-    }
-
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center, modifier = Modifier.fillMaxSize()) {
-        Icon(Icons.Default.Storage, contentDescription = null, modifier = Modifier.size(80.dp), tint = MaterialTheme.colorScheme.primary)
-        Spacer(modifier = Modifier.height(24.dp))
-        Text("Where should we store your data?", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
-        Spacer(modifier = Modifier.height(16.dp))
-        Text("Your financial data is saved as monthly JSON files. Select a folder to keep them portable and transparent.", textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(modifier = Modifier.height(32.dp))
-        
-        Button(
-            onClick = { launcher.launch(null) },
-            modifier = Modifier.fillMaxWidth().height(56.dp),
-            colors = if (uri != null) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary) else ButtonDefaults.buttonColors()
-        ) {
-            Icon(Icons.Default.Folder, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text(if (uri != null) "Folder Selected" else "Select Folder")
         }
     }
 }
@@ -239,7 +205,7 @@ fun WalletsStep(wallets: MutableList<Pair<Wallet, Double>>) {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(wallet.name, fontWeight = FontWeight.Bold)
-                        Text("$${balance}")
+                        Text(com.example.myapplication.util.formatCurrency(balance))
                     }
                 }
             }

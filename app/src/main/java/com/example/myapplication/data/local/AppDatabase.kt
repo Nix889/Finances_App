@@ -15,8 +15,8 @@ import com.example.myapplication.data.model.*
         SavingGoal::class,
         CategoryBudget::class
     ],
-    version = 4,
-    exportSchema = false
+    version = 5,
+    exportSchema = true
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {

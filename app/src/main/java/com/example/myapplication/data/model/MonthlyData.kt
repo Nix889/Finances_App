@@ -1,5 +1,6 @@
 package com.example.myapplication.data.model
 
+import com.example.myapplication.util.round
 import com.squareup.moshi.JsonClass
 
 @JsonClass(generateAdapter = true)
@@ -28,6 +29,6 @@ data class MonthlyData(
                 }
             }
         }
-        return Math.round(current * 100.0) / 100.0
+        return current.round()
     }
 }

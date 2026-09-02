@@ -17,9 +17,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.myapplication.data.model.SavingGoal
 import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import com.example.myapplication.ui.components.ConfirmDeleteDialog
 import com.example.myapplication.ui.components.EmptyState
 import com.example.myapplication.LocalPrivacyMode
-import java.util.Locale
+import com.example.myapplication.util.formatCurrencyOrMask
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -29,6 +30,7 @@ fun SavingGoalsScreen(
 ) {
     val monthlyData by viewModel.monthlyData.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
+    var deletingGoal by remember { mutableStateOf<SavingGoal?>(null) }
 
     Scaffold(
         topBar = {
@@ -57,7 +59,7 @@ fun SavingGoalsScreen(
                 items(monthlyData.savingGoals) { goal ->
                     SavingGoalItem(
                         goal = goal,
-                        onDelete = { viewModel.deleteSavingGoal(goal.id) },
+                        onDelete = { deletingGoal = goal },
                         onUpdate = { viewModel.updateSavingGoal(it) }
                     )
                 }
@@ -72,6 +74,15 @@ fun SavingGoalsScreen(
                 viewModel.addSavingGoal(name, target)
                 showAddDialog = false
             }
+        )
+    }
+
+    deletingGoal?.let { goal ->
+        ConfirmDeleteDialog(
+            title = "Delete ${goal.name}?",
+            message = "This permanently deletes this saving goal and its progress. This cannot be undone.",
+            onConfirm = { viewModel.deleteSavingGoal(goal.id) },
+            onDismiss = { deletingGoal = null }
         )
     }
 }
@@ -98,7 +109,7 @@ fun SavingGoalItem(
                 Column {
                     Text(goal.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(
-                        if (isPrivacyMode) "Goal: $ ••••" else "Goal: $${String.format(Locale.US, "%.2f", goal.targetAmount)}",
+                        "Goal: ${formatCurrencyOrMask(goal.targetAmount, isPrivacyMode)}",
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -124,7 +135,7 @@ fun SavingGoalItem(
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
-                    if (isPrivacyMode) "•••• saved" else "$${String.format(Locale.US, "%.2f", goal.currentAmount)} saved",
+                    if (isPrivacyMode) "•••• saved" else "${formatCurrencyOrMask(goal.currentAmount, isPrivacyMode)} saved",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
@@ -162,7 +173,11 @@ fun AddSavingGoalDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(name, target.toDoubleOrNull() ?: 0.0) }) {
+            val targetValue = target.toDoubleOrNull()
+            Button(
+                onClick = { onConfirm(name, targetValue ?: 0.0) },
+                enabled = name.isNotBlank() && targetValue != null && targetValue > 0.0
+            ) {
                 Text("Add")
             }
         },
@@ -179,6 +194,7 @@ fun UpdateSavingGoalAmountDialog(
     onConfirm: (Double) -> Unit
 ) {
     var amount by remember { mutableStateOf(currentAmount.toString()) }
+    val amountValue = amount.toDoubleOrNull()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -187,11 +203,18 @@ fun UpdateSavingGoalAmountDialog(
             OutlinedTextField(
                 value = amount,
                 onValueChange = { amount = it },
-                label = { Text("Current Amount Saved") }
+                label = { Text("Current Amount Saved") },
+                isError = amountValue != null && amountValue < 0.0,
+                supportingText = {
+                    if (amountValue != null && amountValue < 0.0) Text("Amount can't be negative")
+                }
             )
         },
         confirmButton = {
-            Button(onClick = { onConfirm(amount.toDoubleOrNull() ?: currentAmount) }) {
+            Button(
+                onClick = { onConfirm(amountValue ?: currentAmount) },
+                enabled = amountValue != null && amountValue >= 0.0
+            ) {
                 Text("Update")
             }
         },

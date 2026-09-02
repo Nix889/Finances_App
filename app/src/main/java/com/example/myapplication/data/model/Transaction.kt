@@ -1,11 +1,15 @@
 package com.example.myapplication.data.model
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.squareup.moshi.JsonClass
 import java.util.UUID
 
-@Entity(tableName = "transactions")
+@Entity(
+    tableName = "transactions",
+    indices = [Index("monthYear"), Index("walletId"), Index("categoryId"), Index("personId")]
+)
 @JsonClass(generateAdapter = true)
 data class Transaction(
     @PrimaryKey

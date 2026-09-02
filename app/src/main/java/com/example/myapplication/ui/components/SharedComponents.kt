@@ -9,10 +9,33 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.TransactionType
+import com.example.myapplication.data.model.Wallet
 import com.example.myapplication.LocalPrivacyMode
-import java.util.Locale
+import com.example.myapplication.util.formatCurrency
+import com.example.myapplication.util.formatCurrencyOrMask
+
+/**
+ * Resolves a human-readable label for a transaction's "what was this for" line.
+ * Transfers and loans don't point at a real [Category] row (transfers reuse categoryId
+ * to hold the destination wallet's id; loans have no category concept at all), so a plain
+ * `categories.find { it.id == transaction.categoryId }` always missed for those types and
+ * fell back to "Unknown". Centralized here so every screen that displays a transaction list
+ * resolves the same label the same way.
+ */
+fun transactionDisplayLabel(transaction: Transaction, categories: List<Category>, wallets: List<Wallet>): String {
+    return when (transaction.type) {
+        TransactionType.TRANSFER -> {
+            val destinationName = wallets.find { it.id == transaction.categoryId }?.name
+            if (destinationName != null) "Transfer to $destinationName" else "Transfer"
+        }
+        TransactionType.LOAN_GIVEN -> "Loan given"
+        TransactionType.LOAN_TAKEN -> "Loan received"
+        else -> categories.find { it.id == transaction.categoryId }?.name ?: "Uncategorized"
+    }
+}
 
 // Constants for consistent styling
 val CardCornerRadius = 16.dp
@@ -52,10 +75,39 @@ fun StandardTransactionAmount(
     }
 
     Text(
-        text = if (isPrivacyMode) "••••" else "$prefix$${String.format(Locale.US, "%.2f", transaction.amount)}",
+        text = if (isPrivacyMode) "••••" else "$prefix${formatCurrency(transaction.amount)}",
         color = color,
         fontWeight = FontWeight.Bold,
         style = style
+    )
+}
+
+/**
+ * Shared confirmation dialog for destructive actions. Nothing in the app used to confirm
+ * before deleting a wallet/category/person/goal/transaction - every delete icon fired
+ * immediately. Routing every delete through this makes "are you sure?" the default instead
+ * of an opt-in.
+ */
+@Composable
+fun ConfirmDeleteDialog(
+    title: String,
+    message: String,
+    confirmLabel: String = "Delete",
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(message) },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(); onDismiss() }) {
+                Text(confirmLabel, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
     )
 }
 

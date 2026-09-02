@@ -28,15 +28,18 @@ import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.model.Wallet
 import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import com.example.myapplication.ui.components.ConfirmDeleteDialog
+import com.example.myapplication.ui.components.EmptyState
 import com.example.myapplication.ui.components.ExpenseColor
 import com.example.myapplication.ui.components.IncomeColor
 import com.example.myapplication.ui.components.SectionHeader
 import com.example.myapplication.ui.components.StandardTransactionAmount
+import com.example.myapplication.ui.components.transactionDisplayLabel
+import com.example.myapplication.util.formatCurrency
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,20 +117,34 @@ fun TransactionListScreen(
 
                 val filteredTransactions = monthlyData.transactions
                     .filter { transaction ->
-                        val matchesSearch = transaction.note.contains(searchQuery, ignoreCase = true)
+                        val label = transactionDisplayLabel(transaction, monthlyData.categories, monthlyData.wallets)
+                        val walletName = monthlyData.wallets.find { it.id == transaction.walletId }?.name.orEmpty()
+                        val amountText = formatCurrency(transaction.amount)
+                        val query = searchQuery.trim()
+                        val matchesSearch = query.isEmpty() ||
+                            transaction.note.contains(query, ignoreCase = true) ||
+                            label.contains(query, ignoreCase = true) ||
+                            walletName.contains(query, ignoreCase = true) ||
+                            amountText.contains(query, ignoreCase = true)
                         val matchesCategory = selectedCategoryId == null || transaction.categoryId == selectedCategoryId
                         val matchesWallet = selectedWalletId == null || transaction.walletId == selectedWalletId
                         matchesSearch && matchesCategory && matchesWallet
                     }
                     .sortedByDescending { it.dateTimestamp }
 
+                if (filteredTransactions.isEmpty()) {
+                    item {
+                        EmptyState(
+                            if (monthlyData.transactions.isEmpty()) "No transactions yet this month." else "No transactions match your filters."
+                        )
+                    }
+                }
                 items(filteredTransactions) { transaction ->
-                    val category = monthlyData.categories.find { it.id == transaction.categoryId }
                     val wallet = monthlyData.wallets.find { it.id == transaction.walletId }
-                    
+
                     TransactionCard(
                         transaction = transaction,
-                        categoryName = category?.name ?: "Unknown",
+                        categoryName = transactionDisplayLabel(transaction, monthlyData.categories, monthlyData.wallets),
                         walletName = wallet?.name ?: "Unknown",
                         onClick = { editingTransaction = transaction }
                     )
@@ -249,7 +266,7 @@ fun TransactionCard(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (transaction.type == TransactionType.TRANSFER) "Transfer" else categoryName,
+                    categoryName,
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.bodyLarge
                 )
@@ -277,6 +294,11 @@ fun TransactionEditDialog(
     var dateTimestamp by remember { mutableStateOf(transaction.dateTimestamp) }
 
     var showDatePicker by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    val isTransfer = transaction.type == TransactionType.TRANSFER
+    val amountValue = amount.toDoubleOrNull()
+    val isValid = amountValue != null && amountValue > 0.0 && selectedWalletId.isNotBlank() &&
+        (isTransfer || selectedCategoryId.isNotBlank())
 
     val date = LocalDateTime.ofInstant(Instant.ofEpochMilli(dateTimestamp), ZoneId.systemDefault())
     val dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
@@ -372,7 +394,10 @@ fun TransactionEditDialog(
                 item {
                     Text("Wallet", style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        wallets.forEach { wallet ->
+                        // For a transfer, the destination wallet (stored in categoryId) must
+                        // stay excluded here too - otherwise picking it as the source as well
+                        // silently turns the transfer into a same-wallet no-op.
+                        wallets.filter { !isTransfer || it.id != transaction.categoryId }.forEach { wallet ->
                             FilterChip(
                                 selected = selectedWalletId == wallet.id,
                                 onClick = { selectedWalletId = wallet.id },
@@ -381,21 +406,23 @@ fun TransactionEditDialog(
                         }
                     }
                 }
-                item {
-                    Text("Category", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        categories.filter { it.type == transaction.type }.forEach { category ->
-                            FilterChip(
-                                selected = selectedCategoryId == category.id,
-                                onClick = { selectedCategoryId = category.id },
-                                label = { Text(category.name) }
-                            )
+                if (!isTransfer) {
+                    item {
+                        Text("Category", style = MaterialTheme.typography.labelLarge)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            categories.filter { it.type == transaction.type }.forEach { category ->
+                                FilterChip(
+                                    selected = selectedCategoryId == category.id,
+                                    onClick = { selectedCategoryId = category.id },
+                                    label = { Text(category.name) }
+                                )
+                            }
                         }
                     }
                 }
                 item {
                     Button(
-                        onClick = onDelete,
+                        onClick = { showDeleteConfirm = true },
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -407,15 +434,18 @@ fun TransactionEditDialog(
             }
         },
         confirmButton = {
-            Button(onClick = {
-                onConfirm(transaction.copy(
-                    amount = amount.toDoubleOrNull() ?: transaction.amount,
-                    note = note,
-                    walletId = selectedWalletId,
-                    categoryId = selectedCategoryId,
-                    dateTimestamp = dateTimestamp
-                ))
-            }) {
+            Button(
+                onClick = {
+                    onConfirm(transaction.copy(
+                        amount = amountValue ?: transaction.amount,
+                        note = note,
+                        walletId = selectedWalletId,
+                        categoryId = selectedCategoryId,
+                        dateTimestamp = dateTimestamp
+                    ))
+                },
+                enabled = isValid
+            ) {
                 Text("Save")
             }
         },
@@ -423,4 +453,13 @@ fun TransactionEditDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
+
+    if (showDeleteConfirm) {
+        ConfirmDeleteDialog(
+            title = "Delete transaction?",
+            message = "This permanently deletes this transaction. This cannot be undone.",
+            onConfirm = onDelete,
+            onDismiss = { showDeleteConfirm = false }
+        )
+    }
 }

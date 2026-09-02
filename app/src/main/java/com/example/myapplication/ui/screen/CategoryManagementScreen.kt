@@ -19,11 +19,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.myapplication.ui.components.CardCornerRadius
+import com.example.myapplication.ui.components.ConfirmDeleteDialog
+import com.example.myapplication.ui.components.EmptyState
 import com.example.myapplication.ui.components.IconCornerRadius
 import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.ui.viewmodel.FinanceViewModel
-import java.util.Locale
+import com.example.myapplication.LocalPrivacyMode
+import com.example.myapplication.util.formatCurrency
+import com.example.myapplication.util.formatCurrencyOrMask
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -36,6 +40,7 @@ fun CategoryManagementScreen(
     var editingCategory by remember { mutableStateOf<Category?>(null) }
     var selectedTab by remember { mutableStateOf(0) }
     var editingBudgetForCategory by remember { mutableStateOf<String?>(null) }
+    var deletingCategory by remember { mutableStateOf<Category?>(null) }
 
     Scaffold(
         topBar = {
@@ -71,6 +76,11 @@ fun CategoryManagementScreen(
                 modifier = Modifier.fillMaxSize().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (filteredCategories.isEmpty()) {
+                    item {
+                        EmptyState("No ${if (type == TransactionType.EXPENSE) "expense" else "income"} categories yet. Tap + to add one.")
+                    }
+                }
                 items(filteredCategories) { category ->
                     val budget = monthlyData.categoryBudgets[category.id] ?: 0.0
                     val spent = monthlyData.transactions
@@ -82,11 +92,20 @@ fun CategoryManagementScreen(
                         budget = budget,
                         spent = spent,
                         onEdit = { editingCategory = category },
-                        onDelete = { viewModel.deleteCategory(category.id) },
+                        onDelete = { deletingCategory = category },
                         onSetBudget = { editingBudgetForCategory = category.id }
                     )
                 }
             }
+        }
+
+        deletingCategory?.let { category ->
+            ConfirmDeleteDialog(
+                title = "Delete ${category.name}?",
+                message = "This removes the category and its budget. Existing transactions that used it will keep showing as \"Unknown\" rather than being deleted. This cannot be undone.",
+                onConfirm = { viewModel.deleteCategory(category.id) },
+                onDismiss = { deletingCategory = null }
+            )
         }
 
         if (showAddDialog || editingCategory != null) {
@@ -135,7 +154,8 @@ fun CategoryItem(
     onSetBudget: () -> Unit
 ) {
     val color = try { Color(android.graphics.Color.parseColor(category.colorHex)) } catch (e: Exception) { Color.Gray }
-    
+    val isPrivacyMode = LocalPrivacyMode.current
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(CardCornerRadius)
@@ -182,7 +202,9 @@ fun CategoryItem(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("$${String.format(Locale.getDefault(), "%.2f", spent)} of $${String.format(Locale.getDefault(), "%.2f", budget)}", style = MaterialTheme.typography.bodySmall)
+                    val spentText = if (isPrivacyMode) "••••" else formatCurrency(spent)
+                    val budgetText = if (isPrivacyMode) "••••" else formatCurrency(budget)
+                    Text("$spentText of $budgetText", style = MaterialTheme.typography.bodySmall)
                     Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -270,7 +292,10 @@ fun CategoryEditDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(name, "Category", selectedColor, selectedType) }) {
+            Button(
+                onClick = { onConfirm(name, "Category", selectedColor, selectedType) },
+                enabled = name.isNotBlank()
+            ) {
                 Text("Save")
             }
         },

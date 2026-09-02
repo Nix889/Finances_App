@@ -39,9 +39,10 @@ import com.example.myapplication.ui.components.ExpenseColor
 import com.example.myapplication.ui.components.IncomeColor
 import com.example.myapplication.ui.components.SectionHeader
 import com.example.myapplication.LocalPrivacyMode
+import com.example.myapplication.util.formatCurrency
+import com.example.myapplication.util.formatCurrencyOrMask
 import java.time.format.DateTimeFormatter
 import java.time.LocalDate
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,11 +90,6 @@ fun StatisticsScreen(
                 navigationIcon = {
                     IconButton(onClick = onOpenDrawer) {
                         Icon(Icons.Default.Menu, contentDescription = "Menu")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { showImportDialog = true }) {
-                        Icon(Icons.Default.FileDownload, contentDescription = "Import Data")
                     }
                 }
             )
@@ -206,6 +202,17 @@ fun StatisticsScreen(
                     )
                 }
             }
+
+            item {
+                Spacer(Modifier.height(8.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(4.dp))
+                TextButton(onClick = { showImportDialog = true }) {
+                    Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Advanced: Import raw JSON data")
+                }
+            }
         }
 
         if (showImportDialog) {
@@ -284,9 +291,9 @@ fun BudgetComparisonItem(category: Category, actual: Double, budget: Double, onC
                 Text(category.name, fontWeight = FontWeight.Medium)
             }
             if (isPrivacyMode) {
-                Text("$ ••• / $ •••", style = MaterialTheme.typography.bodyMedium)
+                Text("•••• / ••••", style = MaterialTheme.typography.bodyMedium)
             } else {
-                Text("$${String.format(Locale.US, "%.0f", actual)} / $${String.format(Locale.US, "%.0f", budget)}", style = MaterialTheme.typography.bodyMedium)
+                Text("${formatCurrency(actual)} / ${formatCurrency(budget)}", style = MaterialTheme.typography.bodyMedium)
             }
         }
         
@@ -299,8 +306,8 @@ fun BudgetComparisonItem(category: Category, actual: Double, budget: Double, onC
         )
         
         if (isOverBudget) {
-            val overAmount = if (isPrivacyMode) "•••" else String.format(Locale.US, "%.0f", actual - budget)
-            Text("Over budget by $$overAmount", color = color, style = MaterialTheme.typography.labelSmall)
+            val overAmount = if (isPrivacyMode) "••••" else formatCurrency(actual - budget)
+            Text("Over budget by $overAmount", color = color, style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -446,7 +453,7 @@ fun DonutChart(categoryTotals: List<Pair<String, Double>>, categories: List<Cate
         
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Total Exp", style = MaterialTheme.typography.labelMedium)
-            Text(if (isPrivacyMode) "$ •••" else "$${String.format(Locale.US, "%.0f", total)}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text(formatCurrencyOrMask(total, isPrivacyMode), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         }
     }
 
@@ -519,11 +526,11 @@ fun BalanceComparisonCard(initial: Double, current: Double) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column {
                     Text("Starting", style = MaterialTheme.typography.labelMedium)
-                    Text(if (isPrivacyMode) "$ •••" else "$${String.format(Locale.US, "%.2f", initial)}", style = MaterialTheme.typography.titleMedium)
+                    Text(formatCurrencyOrMask(initial, isPrivacyMode), style = MaterialTheme.typography.titleMedium)
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text("Current", style = MaterialTheme.typography.labelMedium)
-                    Text(if (isPrivacyMode) "$ •••" else "$${String.format(Locale.US, "%.2f", current)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(formatCurrencyOrMask(current, isPrivacyMode), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
@@ -537,7 +544,7 @@ fun BalanceComparisonCard(initial: Double, current: Double) {
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                val profitText = if (isPrivacyMode) "$ ••• (•••%)" else "$${String.format(Locale.US, "%.2f", diff)} (${String.format(Locale.US, "%.1f", percentage)}%)"
+                val profitText = if (isPrivacyMode) "•••• (•••%)" else "${formatCurrency(diff)} (${String.format(java.util.Locale.US, "%.1f", percentage)}%)"
                 Text(
                     text = "${if (diff >= 0) "Profit" else "Loss"}: $profitText",
                     color = color,

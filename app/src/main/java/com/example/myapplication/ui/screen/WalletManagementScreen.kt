@@ -25,14 +25,18 @@ import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.model.Wallet
 import com.example.myapplication.ui.viewmodel.FinanceViewModel
 import com.example.myapplication.ui.components.CardCornerRadius
+import com.example.myapplication.ui.components.ConfirmDeleteDialog
+import com.example.myapplication.ui.components.EmptyState
 import com.example.myapplication.ui.components.IconCornerRadius
 import com.example.myapplication.ui.components.StandardTransactionAmount
 import com.example.myapplication.LocalPrivacyMode
+import com.example.myapplication.util.formatCurrencyOrMask
+import com.example.myapplication.util.readableForegroundOn
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -44,6 +48,9 @@ fun WalletManagementScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var editingWallet by remember { mutableStateOf<Wallet?>(null) }
     var viewingTransactionsWalletId by remember { mutableStateOf<String?>(null) }
+    var deletingWallet by remember { mutableStateOf<Wallet?>(null) }
+    var deletingWalletTxCount by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
 
     Scaffold(
         topBar = {
@@ -66,15 +73,38 @@ fun WalletManagementScreen(
             modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (monthlyData.wallets.isEmpty()) {
+                item {
+                    EmptyState("No wallets yet. Tap + to add your first wallet.")
+                }
+            }
             items(monthlyData.wallets) { wallet ->
                 WalletItem(
                     wallet = wallet,
                     currentBalance = monthlyData.getWalletBalance(wallet.id),
                     onEdit = { editingWallet = wallet },
-                    onDelete = { viewModel.deleteWallet(wallet.id) },
+                    onDelete = {
+                        scope.launch {
+                            deletingWalletTxCount = viewModel.getWalletTransactionCount(wallet.id)
+                            deletingWallet = wallet
+                        }
+                    },
                     onViewTransactions = { viewingTransactionsWalletId = wallet.id }
                 )
             }
+        }
+
+        deletingWallet?.let { wallet ->
+            ConfirmDeleteDialog(
+                title = "Delete ${wallet.name}?",
+                message = if (deletingWalletTxCount > 0) {
+                    "This wallet has $deletingWalletTxCount transaction(s). Deleting it will also permanently delete those transactions. This cannot be undone."
+                } else {
+                    "This will permanently delete this wallet. This cannot be undone."
+                },
+                onConfirm = { viewModel.deleteWallet(wallet.id, deletingWalletTxCount > 0) },
+                onDismiss = { deletingWallet = null }
+            )
         }
 
         if (showAddDialog || editingWallet != null) {
@@ -106,6 +136,7 @@ fun WalletManagementScreen(
                 walletName = wallet?.name ?: "Unknown",
                 transactions = transactions,
                 categories = monthlyData.categories,
+                wallets = monthlyData.wallets,
                 onDismiss = { viewingTransactionsWalletId = null }
             )
         }
@@ -140,14 +171,14 @@ fun WalletItem(
                     modifier = Modifier.size(44.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, tint = Color.White)
+                        Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, tint = readableForegroundOn(color))
                     }
                 }
                 Spacer(modifier = Modifier.width(16.dp))
                 Column {
                     Text(wallet.name, fontWeight = FontWeight.Bold)
                     Text(
-                        if (isPrivacyMode) "$ •••" else "$${String.format(Locale.US, "%.2f", currentBalance)}",
+                        formatCurrencyOrMask(currentBalance, isPrivacyMode),
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -166,6 +197,7 @@ fun WalletTransactionsDialog(
     walletName: String,
     transactions: List<Transaction>,
     categories: List<Category>,
+    wallets: List<Wallet>,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -183,7 +215,6 @@ fun WalletTransactionsDialog(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         items(transactions.sortedByDescending { it.dateTimestamp }) { transaction ->
-                            val category = categories.find { it.id == transaction.categoryId }
                             val date = LocalDateTime.ofInstant(Instant.ofEpochMilli(transaction.dateTimestamp), ZoneId.systemDefault())
                             val formatter = DateTimeFormatter.ofPattern("MMM dd, HH:mm")
 
@@ -193,7 +224,11 @@ fun WalletTransactionsDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(category?.name ?: "Unknown", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        com.example.myapplication.ui.components.transactionDisplayLabel(transaction, categories, wallets),
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
                                     Text(date.format(formatter), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 StandardTransactionAmount(transaction, style = MaterialTheme.typography.bodyMedium)
@@ -260,7 +295,10 @@ fun WalletEditDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(name, balance.toDoubleOrNull() ?: 0.0, selectedColor) }) {
+            Button(
+                onClick = { onConfirm(name, balance.toDoubleOrNull() ?: 0.0, selectedColor) },
+                enabled = name.isNotBlank()
+            ) {
                 Text("Save")
             }
         },

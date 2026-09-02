@@ -1,26 +1,20 @@
 package com.example.myapplication.ui.viewmodel
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.myapplication.data.model.*
 import com.example.myapplication.data.repository.FinanceRepository
+import com.example.myapplication.util.round
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-import java.util.UUID
-import java.math.BigDecimal
-import java.math.RoundingMode
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flatMapLatest
-
-fun Double.round(decimals: Int = 2): Double {
-    return if (this.isNaN() || this.isInfinite()) 0.0
-    else BigDecimal(this.toString()).setScale(decimals, RoundingMode.HALF_UP).toDouble()
-}
 
 class FinanceViewModel(
     private val repository: FinanceRepository
@@ -31,7 +25,15 @@ class FinanceViewModel(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val monthlyData: StateFlow<MonthlyData> = _currentMonthYear
-        .flatMapLatest { monthYear -> repository.getMonthlyData(monthYear) }
+        .flatMapLatest { monthYear ->
+            flow {
+                // Seeds this month's wallet balances from the previous month's ending
+                // balance before the first emission, so balances carry forward instead
+                // of silently resetting to zero when the user navigates to a new month.
+                repository.ensureMonthSeeded(monthYear)
+                emitAll(repository.getMonthlyData(monthYear))
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MonthlyData(_currentMonthYear.value))
 
     fun changeMonth(monthYear: String) {
@@ -56,31 +58,24 @@ class FinanceViewModel(
                     repository.saveMonthlyData(data)
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                Log.e("FinanceViewModel", "Failed to import JSON data", e)
             }
         }
     }
 
-    fun closeMonthAndRollover() {
-        // Feature removed - functionality integrated into dynamic range loading
-    }
-
     fun addWallet(name: String, balance: Double, colorHex: String, iconName: String) {
         viewModelScope.launch {
-            val current = monthlyData.value
             val newWallet = Wallet(name = name, colorHex = colorHex, iconName = iconName)
-            val updatedWallets = current.wallets + newWallet
-            repository.saveMonthlyData(current.copy(wallets = updatedWallets))
-            repository.updateWalletConfig(newWallet.id, current.monthYear, balance.round())
+            repository.addWallet(newWallet, balance.round(), currentMonthYear.value)
         }
     }
 
     fun updateWallet(wallet: Wallet, currentBalance: Double? = null) {
         viewModelScope.launch {
             repository.updateWallet(wallet)
-            
-            val current = monthlyData.value
+
             if (currentBalance != null) {
+                val current = monthlyData.value
                 // Correction: Adjust initialBalance so derived balance equals target currentBalance
                 val currentDerived = current.getWalletBalance(wallet.id)
                 val currentConfig = current.walletConfigs.find { it.walletId == wallet.id }
@@ -91,61 +86,50 @@ class FinanceViewModel(
         }
     }
 
-    fun deleteWallet(walletId: String) {
+    suspend fun getWalletTransactionCount(walletId: String): Int {
+        return repository.getWalletTransactionCount(walletId)
+    }
+
+    fun deleteWallet(walletId: String, alsoDeleteTransactions: Boolean) {
         viewModelScope.launch {
-            repository.deleteWallet(walletId)
+            repository.deleteWallet(walletId, alsoDeleteTransactions)
         }
     }
 
     fun updateCategory(category: Category) {
         viewModelScope.launch {
-            val current = monthlyData.value
-            val updatedCategories = current.categories.map { if (it.id == category.id) category else it }
-            repository.saveMonthlyData(current.copy(categories = updatedCategories))
+            repository.updateCategory(category)
         }
     }
 
     fun deleteCategory(categoryId: String) {
         viewModelScope.launch {
-            val current = monthlyData.value
-            val updatedCategories = current.categories.filter { it.id != categoryId }
-            repository.saveMonthlyData(current.copy(categories = updatedCategories))
+            repository.deleteCategory(categoryId)
         }
     }
 
     fun updateCategoryBudget(categoryId: String, budget: Double) {
         viewModelScope.launch {
-            val current = monthlyData.value
-            val updatedBudgets = current.categoryBudgets.toMutableMap().apply {
-                put(categoryId, budget.round())
-            }
-            repository.saveMonthlyData(current.copy(categoryBudgets = updatedBudgets))
+            repository.updateCategoryBudget(categoryId, currentMonthYear.value, budget.round())
         }
     }
 
     fun addSavingGoal(name: String, targetAmount: Double, deadline: String? = null) {
         viewModelScope.launch {
-            val current = monthlyData.value
             val newGoal = SavingGoal(name = name, targetAmount = targetAmount.round(), deadline = deadline)
-            val updatedGoals = current.savingGoals + newGoal
-            repository.saveMonthlyData(current.copy(savingGoals = updatedGoals))
+            repository.addSavingGoal(newGoal)
         }
     }
 
     fun updateSavingGoal(goal: SavingGoal) {
         viewModelScope.launch {
-            val current = monthlyData.value
-            val roundedGoal = goal.copy(targetAmount = goal.targetAmount.round())
-            val updatedGoals = current.savingGoals.map { if (it.id == roundedGoal.id) roundedGoal else it }
-            repository.saveMonthlyData(current.copy(savingGoals = updatedGoals))
+            repository.updateSavingGoal(goal.copy(targetAmount = goal.targetAmount.round(), currentAmount = goal.currentAmount.round()))
         }
     }
 
     fun deleteSavingGoal(goalId: String) {
         viewModelScope.launch {
-            val current = monthlyData.value
-            val updatedGoals = current.savingGoals.filter { it.id != goalId }
-            repository.saveMonthlyData(current.copy(savingGoals = updatedGoals))
+            repository.deleteSavingGoal(goalId)
         }
     }
 
@@ -190,47 +174,34 @@ class FinanceViewModel(
 
     fun updateTransaction(updatedTransaction: Transaction) {
         viewModelScope.launch {
-            val newAmount = updatedTransaction.amount.round()
-            val finalTransaction = updatedTransaction.copy(amount = newAmount)
+            val finalTransaction = updatedTransaction.copy(amount = updatedTransaction.amount.round())
             repository.insertTransaction(finalTransaction)
         }
     }
 
     fun addPerson(name: String, colorHex: String) {
         viewModelScope.launch {
-            val current = monthlyData.value
             val newPerson = Person(name = name, colorHex = colorHex)
-            val updatedPersons = current.persons + newPerson
-            repository.saveMonthlyData(current.copy(persons = updatedPersons))
+            repository.addPerson(newPerson)
         }
     }
 
     fun deletePerson(personId: String) {
         viewModelScope.launch {
-            val current = monthlyData.value
-            val updatedPersons = current.persons.filter { it.id != personId }
-            repository.saveMonthlyData(current.copy(persons = updatedPersons))
-        }
-    }
-    
-    fun addCategory(name: String, iconName: String, colorHex: String, type: TransactionType) {
-        viewModelScope.launch {
-            val current = monthlyData.value
-            val newCategory = Category(name = name, iconName = iconName, colorHex = colorHex, type = type)
-            val updatedCategories = current.categories + newCategory
-            repository.saveMonthlyData(current.copy(categories = updatedCategories))
+            repository.deletePerson(personId)
         }
     }
 
-    fun seedInitialData(wallets: List<Wallet>, categories: List<Category>, persons: List<Person> = emptyList()) {
+    fun addCategory(name: String, iconName: String, colorHex: String, type: TransactionType) {
         viewModelScope.launch {
-            val current = monthlyData.value
-            val updatedData = current.copy(
-                wallets = wallets,
-                categories = categories,
-                persons = persons
-            )
-            repository.saveMonthlyData(updatedData)
+            val newCategory = Category(name = name, iconName = iconName, colorHex = colorHex, type = type)
+            repository.addCategory(newCategory)
+        }
+    }
+
+    fun seedInitialData(wallets: List<Wallet>, categories: List<Category>, persons: List<Person> = emptyList(), initialBalances: Map<String, Double> = emptyMap()) {
+        viewModelScope.launch {
+            repository.seedInitialData(wallets, categories, persons, currentMonthYear.value, initialBalances)
         }
     }
 
@@ -238,10 +209,5 @@ class FinanceViewModel(
         viewModelScope.launch {
             repository.updateWalletConfig(walletId, monthYear, initialBalance)
         }
-    }
-
-    init {
-        // No auto-seeding in init to prevent race conditions during setup.
-        // Seeding is handled by SetupWizardScreen or on-demand.
     }
 }

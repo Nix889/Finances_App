@@ -29,7 +29,8 @@ import com.example.myapplication.ui.components.HeroCardCornerRadius
 import com.example.myapplication.ui.components.IconCornerRadius
 import com.example.myapplication.ui.components.SectionHeader
 import com.example.myapplication.ui.components.StandardTransactionAmount
-import java.util.Locale
+import com.example.myapplication.ui.components.transactionDisplayLabel
+import com.example.myapplication.util.formatCurrencyOrMask
 
 import androidx.compose.material.icons.filled.Menu
 import com.example.myapplication.LocalPrivacyMode
@@ -110,9 +111,12 @@ fun HomeScreen(
                 }
             } else {
                 items(monthlyData.transactions.reversed().take(10)) { transaction ->
-                    val category = monthlyData.categories.find { it.id == transaction.categoryId }
                     val wallet = monthlyData.wallets.find { it.id == transaction.walletId }
-                    TransactionItem(transaction, category?.name ?: "Unknown", wallet?.name ?: "Unknown")
+                    TransactionItem(
+                        transaction,
+                        transactionDisplayLabel(transaction, monthlyData.categories, monthlyData.wallets),
+                        wallet?.name ?: "Unknown"
+                    )
                 }
             }
             
@@ -149,7 +153,7 @@ fun TotalBalanceCard(monthlyData: MonthlyData) {
                 color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f)
             )
             Text(
-                if (isPrivacyMode) "$ ••••" else "$${String.format(Locale.US, "%.2f", totalBalance)}",
+                formatCurrencyOrMask(totalBalance, isPrivacyMode),
                 style = MaterialTheme.typography.displayMedium,
                 fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onPrimary
@@ -205,7 +209,7 @@ fun WalletSmallCard(wallet: Wallet, balance: Double, modifier: Modifier = Modifi
                     maxLines = 1
                 )
                 Text(
-                    if (isPrivacyMode) "$ •••" else "$${String.format(Locale.US, "%.0f", balance)}",
+                    formatCurrencyOrMask(balance, isPrivacyMode),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -220,10 +224,7 @@ fun TransactionItem(transaction: Transaction, categoryName: String, walletName: 
     
     ListItem(
         headlineContent = {
-            Text(
-                if (transaction.type == TransactionType.TRANSFER) "Transfer" else categoryName,
-                fontWeight = FontWeight.SemiBold
-            )
+            Text(categoryName, fontWeight = FontWeight.SemiBold)
         },
         supportingContent = { Text("$walletName • ${transaction.note}") },
         trailingContent = {

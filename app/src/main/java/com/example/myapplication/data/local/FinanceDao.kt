@@ -34,12 +34,24 @@ interface FinanceDao {
     @Delete
     suspend fun deleteWallet(wallet: Wallet)
 
+    @Query("SELECT COUNT(*) FROM transactions WHERE walletId = :walletId OR (type = 'TRANSFER' AND categoryId = :walletId)")
+    suspend fun countTransactionsForWallet(walletId: String): Int
+
+    @Query("DELETE FROM transactions WHERE walletId = :walletId OR (type = 'TRANSFER' AND categoryId = :walletId)")
+    suspend fun deleteTransactionsForWallet(walletId: String)
+
+    @Query("DELETE FROM wallet_monthly_configs WHERE walletId = :walletId")
+    suspend fun deleteWalletConfigsForWallet(walletId: String)
+
     // Transactions
     @Query("SELECT * FROM transactions WHERE monthYear = :monthYear")
     fun getTransactionsByMonth(monthYear: String): Flow<List<com.example.myapplication.data.model.Transaction>>
 
     @Query("SELECT * FROM transactions WHERE monthYear BETWEEN :startMonthYear AND :endMonthYear")
     fun getTransactionsForRange(startMonthYear: String, endMonthYear: String): Flow<List<com.example.myapplication.data.model.Transaction>>
+
+    @Query("SELECT * FROM transactions WHERE monthYear BETWEEN :startMonthYear AND :endMonthYear AND (walletId = :walletId OR (type = 'TRANSFER' AND categoryId = :walletId))")
+    suspend fun getWalletTransactionsForRange(walletId: String, startMonthYear: String, endMonthYear: String): List<com.example.myapplication.data.model.Transaction>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTransaction(transaction: com.example.myapplication.data.model.Transaction)
@@ -58,6 +70,16 @@ interface FinanceDao {
 
     @Query("DELETE FROM category_budgets WHERE monthYear = :monthYear")
     suspend fun deleteBudgetsByMonth(monthYear: String)
+
+    @Query("DELETE FROM category_budgets WHERE categoryId = :categoryId")
+    suspend fun deleteBudgetsByCategory(categoryId: String)
+
+    // Rollover: most recent wallet config strictly before a given month
+    @Query("SELECT * FROM wallet_monthly_configs WHERE walletId = :walletId AND monthYear < :monthYear ORDER BY monthYear DESC LIMIT 1")
+    suspend fun getLatestConfigBefore(walletId: String, monthYear: String): WalletMonthlyConfig?
+
+    @Query("SELECT * FROM wallet_monthly_configs WHERE walletId = :walletId AND monthYear = :monthYear LIMIT 1")
+    suspend fun getConfigForWalletMonth(walletId: String, monthYear: String): WalletMonthlyConfig?
 
     // Categories
     @Query("SELECT * FROM categories")

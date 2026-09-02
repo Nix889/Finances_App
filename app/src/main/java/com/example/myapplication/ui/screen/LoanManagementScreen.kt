@@ -1,6 +1,7 @@
 package com.example.myapplication.ui.screen
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,13 +18,18 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.myapplication.ui.components.CardCornerRadius
+import com.example.myapplication.ui.components.ConfirmDeleteDialog
+import com.example.myapplication.ui.components.EmptyState
 import com.example.myapplication.ui.components.ExpenseColor
 import com.example.myapplication.ui.components.IncomeColor
 import com.example.myapplication.ui.components.SectionHeader
 import com.example.myapplication.data.model.Person
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.ui.viewmodel.FinanceViewModel
-import java.util.Locale
+import com.example.myapplication.LocalPrivacyMode
+import com.example.myapplication.util.formatCurrency
+import com.example.myapplication.util.formatCurrencyOrMask
+import com.example.myapplication.util.readableForegroundOn
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -33,6 +39,7 @@ fun LoanManagementScreen(
 ) {
     val monthlyData by viewModel.monthlyData.collectAsState()
     var showAddPersonDialog by remember { mutableStateOf(false) }
+    var deletingPerson by remember { mutableStateOf<Person?>(null) }
 
     Scaffold(
         topBar = {
@@ -62,9 +69,14 @@ fun LoanManagementScreen(
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                 }
+                if (monthlyData.persons.isEmpty()) {
+                    item {
+                        EmptyState("No people yet. Tap + to track a loan or debt with someone.")
+                    }
+                }
                 items(monthlyData.persons) { person ->
                     val transactions = monthlyData.transactions.filter { it.personId == person.id }
-                    val balance = transactions.sumOf { 
+                    val balance = transactions.sumOf {
                         when (it.type) {
                             TransactionType.LOAN_GIVEN -> it.amount
                             TransactionType.LOAN_TAKEN -> -it.amount
@@ -75,7 +87,7 @@ fun LoanManagementScreen(
                     PersonItem(
                         person = person,
                         balance = balance,
-                        onDelete = { viewModel.deletePerson(person.id) }
+                        onDelete = { deletingPerson = person }
                     )
                 }
             }
@@ -91,10 +103,20 @@ fun LoanManagementScreen(
             }
         )
     }
+
+    deletingPerson?.let { person ->
+        ConfirmDeleteDialog(
+            title = "Delete ${person.name}?",
+            message = "This removes ${person.name} from your people list. Any loan transactions already recorded with them will stay in your history. This cannot be undone.",
+            onConfirm = { viewModel.deletePerson(person.id) },
+            onDismiss = { deletingPerson = null }
+        )
+    }
 }
 
 @Composable
 fun LoanSummaryCard(persons: List<Person>, transactions: List<com.example.myapplication.data.model.Transaction>) {
+    val isPrivacyMode = LocalPrivacyMode.current
     val totalGiven = transactions.filter { it.type == TransactionType.LOAN_GIVEN }.sumOf { it.amount }
     val totalTaken = transactions.filter { it.type == TransactionType.LOAN_TAKEN }.sumOf { it.amount }
     val netBalance = totalGiven - totalTaken
@@ -111,20 +133,25 @@ fun LoanSummaryCard(persons: List<Person>, transactions: List<com.example.myappl
         Column(modifier = Modifier.padding(16.dp)) {
             Text("Net Loan Balance", style = MaterialTheme.typography.labelMedium)
             Text(
-                String.format(Locale.getDefault(), "$%.2f", netBalance),
+                formatCurrencyOrMask(netBalance, isPrivacyMode),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 color = if (netBalance >= 0) IncomeColor else ExpenseColor
+            )
+            Text(
+                if (netBalance >= 0) "You are owed" else "You owe",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(12.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column {
                     Text("Total Given", style = MaterialTheme.typography.labelSmall)
-                    Text("$%.2f".format(totalGiven), color = IncomeColor, fontWeight = FontWeight.Bold)
+                    Text(formatCurrencyOrMask(totalGiven, isPrivacyMode), color = IncomeColor, fontWeight = FontWeight.Bold)
                 }
                 Column {
                     Text("Total Taken", style = MaterialTheme.typography.labelSmall)
-                    Text("$%.2f".format(totalTaken), color = ExpenseColor, fontWeight = FontWeight.Bold)
+                    Text(formatCurrencyOrMask(totalTaken, isPrivacyMode), color = ExpenseColor, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -133,12 +160,15 @@ fun LoanSummaryCard(persons: List<Person>, transactions: List<com.example.myappl
 
 @Composable
 fun PersonItem(person: Person, balance: Double, onDelete: () -> Unit) {
+    val isPrivacyMode = LocalPrivacyMode.current
+    val personColor = try { Color(android.graphics.Color.parseColor(person.colorHex)) } catch (e: Exception) { Color.Gray }
     ListItem(
         headlineContent = { Text(person.name) },
         supportingContent = {
             val text = when {
-                balance > 0 -> "Owes you $%.2f".format(balance)
-                balance < 0 -> "You owe $%.2f".format(-balance)
+                isPrivacyMode -> "••••"
+                balance > 0 -> "Owes you ${formatCurrency(balance)}"
+                balance < 0 -> "You owe ${formatCurrency(-balance)}"
                 else -> "Settled"
             }
             Text(text)
@@ -147,12 +177,12 @@ fun PersonItem(person: Person, balance: Double, onDelete: () -> Unit) {
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .background(Color(android.graphics.Color.parseColor(person.colorHex)), CircleShape),
+                    .background(personColor, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     person.name.take(1).uppercase(),
-                    color = Color.White,
+                    color = readableForegroundOn(personColor),
                     style = MaterialTheme.typography.titleMedium
                 )
             }
@@ -187,18 +217,23 @@ fun AddPersonDialog(onDismiss: () -> Unit, onConfirm: (String, String) -> Unit) 
                 Text("Select Color", style = MaterialTheme.typography.labelMedium)
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    // Just show a few colors for brevity, in real app would be a grid
                     colors.take(8).forEach { color ->
+                        val isSelected = selectedColor == color
                         Box(
                             modifier = Modifier
                                 .size(32.dp)
-                                .background(Color(android.graphics.Color.parseColor(color)), CircleShape)
+                                .clickable { selectedColor = color }
                                 .then(
-                                    if (selectedColor == color) Modifier.background(Color.Black.copy(alpha = 0.3f), CircleShape) else Modifier
+                                    if (isSelected) Modifier.background(MaterialTheme.colorScheme.primary, CircleShape).padding(3.dp)
+                                    else Modifier
                                 )
-                                .padding(4.dp)
-                                .background(Color(android.graphics.Color.parseColor(color)), CircleShape)
-                        )
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color(android.graphics.Color.parseColor(color)), CircleShape)
+                            )
+                        }
                     }
                 }
             }
