@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 
 interface FinanceRepository {
     fun getMonthlyData(monthYear: String): Flow<MonthlyData>
+    fun getAllLoanTransactions(): Flow<List<Transaction>>
 
     /**
      * Makes sure every wallet has a [com.example.myapplication.data.model.WalletMonthlyConfig]

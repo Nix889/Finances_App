@@ -26,6 +26,7 @@ import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.ui.viewmodel.FinanceViewModel
 import com.example.myapplication.LocalPrivacyMode
+import com.example.myapplication.util.CategoryIcons
 import com.example.myapplication.util.formatCurrency
 import com.example.myapplication.util.formatCurrencyOrMask
 
@@ -173,7 +174,7 @@ fun CategoryItem(
                         modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.Category, contentDescription = null, tint = color)
+                            Icon(CategoryIcons.getIconByName(category.iconName), contentDescription = null, tint = color)
                         }
                     }
                     Spacer(modifier = Modifier.width(16.dp))
@@ -251,6 +252,7 @@ fun CategoryEditDialog(
 ) {
     var name by remember { mutableStateOf(category?.name ?: "") }
     var selectedType by remember { mutableStateOf(category?.type ?: defaultType) }
+    var selectedIconName by remember { mutableStateOf(category?.iconName ?: "Category") }
     val colors = listOf(
         "#F44336", "#E91E63", "#9C27B0", "#673AB7", "#3F51B5", "#2196F3", "#03A9F4", "#00BCD4", "#009688", "#4CAF50",
         "#8BC34A", "#CDDC39", "#FFEB3B", "#FFC107", "#FF9800", "#FF5722", "#795548", "#9E9E9E", "#607D8B"
@@ -289,11 +291,23 @@ fun CategoryEditDialog(
                         ) {}
                     }
                 }
+
+                Text("Icon")
+                LazyRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(CategoryIcons.iconList) { (iconName, iconVector) ->
+                        val isSelected = selectedIconName == iconName
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { selectedIconName = iconName },
+                            label = { Icon(iconVector, contentDescription = iconName, modifier = Modifier.size(20.dp)) }
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(name, "Category", selectedColor, selectedType) },
+                onClick = { onConfirm(name, selectedIconName, selectedColor, selectedType) },
                 enabled = name.isNotBlank()
             ) {
                 Text("Save")

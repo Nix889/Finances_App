@@ -35,6 +35,7 @@ import com.example.myapplication.ui.components.IncomeColor
 import com.example.myapplication.ui.components.SectionHeader
 import com.example.myapplication.ui.components.StandardTransactionAmount
 import com.example.myapplication.ui.components.transactionDisplayLabel
+import com.example.myapplication.util.CategoryIcons
 import com.example.myapplication.util.formatCurrency
 import java.time.Instant
 import java.time.LocalDateTime
@@ -146,6 +147,7 @@ fun TransactionListScreen(
                         transaction = transaction,
                         categoryName = transactionDisplayLabel(transaction, monthlyData.categories, monthlyData.wallets),
                         walletName = wallet?.name ?: "Unknown",
+                        categories = monthlyData.categories,
                         onClick = { editingTransaction = transaction }
                     )
                 }
@@ -228,10 +230,23 @@ fun TransactionCard(
     transaction: Transaction,
     categoryName: String,
     walletName: String,
+    categories: List<Category>,
     onClick: () -> Unit
 ) {
     val date = LocalDateTime.ofInstant(Instant.ofEpochMilli(transaction.dateTimestamp), ZoneId.systemDefault())
     val formatter = DateTimeFormatter.ofPattern("MMM dd, HH:mm")
+
+    val category = categories.find { it.id == transaction.categoryId }
+    val icon = if (category != null) {
+        CategoryIcons.getIconByName(category.iconName)
+    } else {
+        when(transaction.type) {
+            TransactionType.INCOME -> Icons.AutoMirrored.Filled.TrendingUp
+            TransactionType.EXPENSE -> Icons.AutoMirrored.Filled.TrendingDown
+            TransactionType.TRANSFER -> Icons.Default.SwapHoriz
+            else -> Icons.Default.History
+        }
+    }
 
     Card(
         modifier = Modifier
@@ -251,12 +266,7 @@ fun TransactionCard(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        when(transaction.type) {
-                            TransactionType.INCOME -> Icons.AutoMirrored.Filled.TrendingUp
-                            TransactionType.EXPENSE -> Icons.AutoMirrored.Filled.TrendingDown
-                            TransactionType.TRANSFER -> Icons.Default.SwapHoriz
-                            else -> Icons.Default.History
-                        },
+                        icon,
                         contentDescription = null,
                         modifier = Modifier.size(20.dp),
                         tint = MaterialTheme.colorScheme.primary
@@ -266,11 +276,22 @@ fun TransactionCard(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    categoryName,
+                    transaction.concept.ifEmpty { categoryName },
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.bodyLarge
                 )
-                Text("$walletName • ${date.format(formatter)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val subtext = buildString {
+                    append(categoryName)
+                    append(" • ")
+                    append(walletName)
+                    append(" • ")
+                    append(date.format(formatter))
+                    if (transaction.note.isNotBlank()) {
+                        append(" • ")
+                        append(transaction.note)
+                    }
+                }
+                Text(subtext, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             StandardTransactionAmount(transaction)
         }
@@ -288,6 +309,13 @@ fun TransactionEditDialog(
     onDelete: () -> Unit
 ) {
     var amount by remember { mutableStateOf(transaction.amount.toString()) }
+    var concept by remember { 
+        mutableStateOf(
+            transaction.concept.ifEmpty {
+                transactionDisplayLabel(transaction, categories, wallets)
+            }
+        ) 
+    }
     var note by remember { mutableStateOf(transaction.note) }
     var selectedWalletId by remember { mutableStateOf(transaction.walletId) }
     var selectedCategoryId by remember { mutableStateOf(transaction.categoryId) }
@@ -295,10 +323,13 @@ fun TransactionEditDialog(
 
     var showDatePicker by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    
+    val requiresCategory = transaction.type == TransactionType.EXPENSE || transaction.type == TransactionType.INCOME
     val isTransfer = transaction.type == TransactionType.TRANSFER
+    
     val amountValue = amount.toDoubleOrNull()
     val isValid = amountValue != null && amountValue > 0.0 && selectedWalletId.isNotBlank() &&
-        (isTransfer || selectedCategoryId.isNotBlank())
+        (!requiresCategory || selectedCategoryId.isNotBlank())
 
     val date = LocalDateTime.ofInstant(Instant.ofEpochMilli(dateTimestamp), ZoneId.systemDefault())
     val dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
@@ -350,6 +381,15 @@ fun TransactionEditDialog(
                         prefix = { Text("$") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                item {
+                    OutlinedTextField(
+                        value = concept,
+                        onValueChange = { concept = it },
+                        label = { Text("Concept") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
                     )
                 }
                 item {
@@ -406,7 +446,7 @@ fun TransactionEditDialog(
                         }
                     }
                 }
-                if (!isTransfer) {
+                if (requiresCategory) {
                     item {
                         Text("Category", style = MaterialTheme.typography.labelLarge)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -438,13 +478,14 @@ fun TransactionEditDialog(
                 onClick = {
                     onConfirm(transaction.copy(
                         amount = amountValue ?: transaction.amount,
+                        concept = concept,
                         note = note,
                         walletId = selectedWalletId,
                         categoryId = selectedCategoryId,
                         dateTimestamp = dateTimestamp
                     ))
                 },
-                enabled = isValid
+                enabled = isValid && concept.isNotBlank()
             ) {
                 Text("Save")
             }

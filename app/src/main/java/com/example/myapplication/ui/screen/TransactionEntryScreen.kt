@@ -35,6 +35,7 @@ fun TransactionEntryScreen(
     // rememberSaveable (not remember) so a half-filled entry survives rotation or the OS
     // reclaiming the process while the app is backgrounded, instead of silently vanishing.
     var amount by rememberSaveable { mutableStateOf("") }
+    var concept by rememberSaveable { mutableStateOf("") }
     var note by rememberSaveable { mutableStateOf("") }
     var selectedType by rememberSaveable { mutableStateOf(TransactionType.EXPENSE) }
     var selectedWalletId by rememberSaveable { mutableStateOf("") }
@@ -54,6 +55,45 @@ fun TransactionEntryScreen(
         val filtered = monthlyData.categories.filter { it.type == selectedType }
         if (selectedCategoryId.isEmpty() || monthlyData.categories.none { it.id == selectedCategoryId && it.type == selectedType }) {
             selectedCategoryId = filtered.firstOrNull()?.id ?: ""
+        }
+    }
+
+    LaunchedEffect(selectedCategoryId) {
+        if (selectedType != TransactionType.TRANSFER && selectedType != TransactionType.LOAN_GIVEN && selectedType != TransactionType.LOAN_TAKEN) {
+            monthlyData.categories.find { it.id == selectedCategoryId }?.let {
+                concept = it.name
+            }
+        }
+    }
+
+    LaunchedEffect(selectedType) {
+        when (selectedType) {
+            TransactionType.TRANSFER -> concept = "Transfer"
+            TransactionType.LOAN_GIVEN -> {
+                val person = monthlyData.persons.find { it.id == selectedPersonId }
+                concept = if (person != null) "Loan to ${person.name}" else "Loan given"
+            }
+            TransactionType.LOAN_TAKEN -> {
+                val person = monthlyData.persons.find { it.id == selectedPersonId }
+                concept = if (person != null) "Loan from ${person.name}" else "Loan received"
+            }
+            else -> {
+                monthlyData.categories.find { it.id == selectedCategoryId }?.let {
+                    concept = it.name
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(selectedPersonId) {
+        if (selectedType == TransactionType.LOAN_GIVEN) {
+            monthlyData.persons.find { it.id == selectedPersonId }?.let {
+                concept = "Loan to ${it.name}"
+            }
+        } else if (selectedType == TransactionType.LOAN_TAKEN) {
+            monthlyData.persons.find { it.id == selectedPersonId }?.let {
+                concept = "Loan from ${it.name}"
+            }
         }
     }
 
@@ -103,6 +143,15 @@ fun TransactionEntryScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth(),
                 textStyle = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                singleLine = true
+            )
+
+            // Concept Field
+            OutlinedTextField(
+                value = concept,
+                onValueChange = { concept = it },
+                label = { Text("Concept") },
+                modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
 
@@ -241,13 +290,13 @@ fun TransactionEntryScreen(
                                 // No real Category applies to a loan - categoryId is left blank
                                 // rather than a magic "LOAN" string; transactionDisplayLabel()
                                 // special-cases LOAN_GIVEN/LOAN_TAKEN for display everywhere.
-                                viewModel.addTransaction(amt, note, "", selectedWalletId, selectedType, selectedPersonId)
+                                viewModel.addTransaction(amt, note, "", selectedWalletId, selectedType, selectedPersonId, concept = concept)
                                 onNavigateBack()
                             }
                         }
                         else -> {
                             if (amt > 0 && selectedWalletId.isNotEmpty() && selectedCategoryId.isNotEmpty()) {
-                                viewModel.addTransaction(amt, note, selectedCategoryId, selectedWalletId, selectedType)
+                                viewModel.addTransaction(amt, note, selectedCategoryId, selectedWalletId, selectedType, concept = concept)
                                 onNavigateBack()
                             }
                         }
@@ -257,7 +306,7 @@ fun TransactionEntryScreen(
                     .fillMaxWidth()
                     .height(56.dp),
                 shape = RoundedCornerShape(16.dp),
-                enabled = when (selectedType) {
+                enabled = concept.isNotBlank() && when (selectedType) {
                     TransactionType.TRANSFER -> amount.isNotEmpty() && selectedWalletId.isNotEmpty() && toWalletId.isNotEmpty()
                     TransactionType.LOAN_GIVEN, TransactionType.LOAN_TAKEN -> amount.isNotEmpty() && selectedWalletId.isNotEmpty() && selectedPersonId.isNotEmpty()
                     else -> amount.isNotEmpty() && selectedWalletId.isNotEmpty() && selectedCategoryId.isNotEmpty()

@@ -21,5 +21,6 @@ data class Transaction(
     val walletId: String,
     val type: TransactionType,
     val personId: String? = null,
-    val monthYear: String = "" // For easy filtering by month
+    val monthYear: String = "", // For easy filtering by month
+    val concept: String = ""
 )

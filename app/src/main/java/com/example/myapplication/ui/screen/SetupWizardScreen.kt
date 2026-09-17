@@ -25,6 +25,7 @@ import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.model.Wallet
 import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import com.example.myapplication.util.CategoryIcons
 
 private const val TOTAL_STEPS = 2
 
@@ -243,7 +244,16 @@ fun CategoriesStep(selected: MutableList<Category>) {
                     colors = if (isSelected) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer) else CardDefaults.cardColors()
                 ) {
                     Row(Modifier.padding(16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Surface(Modifier.size(32.dp), shape = CircleShape, color = Color(android.graphics.Color.parseColor(category.colorHex))) {}
+                        Surface(Modifier.size(32.dp), shape = CircleShape, color = Color(android.graphics.Color.parseColor(category.colorHex))) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    CategoryIcons.getIconByName(category.iconName),
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                         Spacer(Modifier.width(16.dp))
                         Text(category.name, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.weight(1f))

@@ -15,7 +15,7 @@ import com.example.myapplication.data.model.*
         SavingGoal::class,
         CategoryBudget::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 @TypeConverters(Converters::class)

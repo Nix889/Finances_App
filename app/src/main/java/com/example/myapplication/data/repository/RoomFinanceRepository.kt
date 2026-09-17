@@ -6,13 +6,18 @@ import com.example.myapplication.data.local.FinanceDao
 import com.example.myapplication.data.model.*
 import com.example.myapplication.util.round
 import kotlinx.coroutines.flow.*
+import java.time.Instant
 import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 class RoomFinanceRepository(
     private val db: AppDatabase
 ) : FinanceRepository {
 
     private val dao: FinanceDao = db.financeDao()
+
+    override fun getAllLoanTransactions(): Flow<List<Transaction>> = dao.getAllLoanTransactions()
 
     override fun getMonthlyData(monthYear: String): Flow<MonthlyData> {
         return combine(
@@ -192,12 +197,54 @@ class RoomFinanceRepository(
         }
     }
 
+    private suspend fun recalculateFutureMonths(walletId: String, startMonthStr: String) {
+        var currentMonth = YearMonth.parse(startMonthStr)
+        val endMonth = YearMonth.now().plusMonths(1)
+        while (!currentMonth.isAfter(endMonth)) {
+            val currentStr = currentMonth.toString()
+            val existingConfig = dao.getConfigForWalletMonth(walletId, currentStr)
+            if (existingConfig != null) {
+                val recalculatedInitial = rollForwardBalance(walletId, currentStr)
+                dao.insertWalletConfig(existingConfig.copy(initialBalance = recalculatedInitial))
+            }
+            currentMonth = currentMonth.plusMonths(1)
+        }
+    }
+
     override suspend fun insertTransaction(transaction: Transaction) {
-        dao.insertTransaction(transaction)
+        db.withTransaction {
+            val original = dao.getTransactionById(transaction.id)
+            
+            // Recompute the correct monthYear tag from transaction's timestamp dynamically
+            val correctMonthYear = Instant.ofEpochMilli(transaction.dateTimestamp)
+                .atZone(ZoneId.systemDefault())
+                .toLocalDate()
+                .format(DateTimeFormatter.ofPattern("yyyy-MM"))
+            
+            val finalTransaction = transaction.copy(monthYear = correctMonthYear)
+            dao.insertTransaction(finalTransaction)
+
+            // Cascade roll-forwards for any historical updates
+            if (original != null) {
+                val oldestMonth = if (original.monthYear < finalTransaction.monthYear) original.monthYear else finalTransaction.monthYear
+                recalculateFutureMonths(original.walletId, oldestMonth)
+                if (original.walletId != finalTransaction.walletId) {
+                    recalculateFutureMonths(finalTransaction.walletId, oldestMonth)
+                }
+            } else {
+                recalculateFutureMonths(finalTransaction.walletId, correctMonthYear)
+            }
+        }
     }
 
     override suspend fun deleteTransaction(transactionId: String) {
-        dao.deleteTransactionById(transactionId)
+        db.withTransaction {
+            val original = dao.getTransactionById(transactionId)
+            if (original != null) {
+                dao.deleteTransactionById(transactionId)
+                recalculateFutureMonths(original.walletId, original.monthYear)
+            }
+        }
     }
 
     override suspend fun addCategory(category: Category) {

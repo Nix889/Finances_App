@@ -30,6 +30,10 @@ import com.example.myapplication.LocalPrivacyMode
 import com.example.myapplication.util.formatCurrency
 import com.example.myapplication.util.formatCurrencyOrMask
 import com.example.myapplication.util.readableForegroundOn
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -38,8 +42,10 @@ fun LoanManagementScreen(
     onOpenDrawer: () -> Unit
 ) {
     val monthlyData by viewModel.monthlyData.collectAsState()
+    val allLoanTransactions by viewModel.allLoanTransactions.collectAsState()
     var showAddPersonDialog by remember { mutableStateOf(false) }
     var deletingPerson by remember { mutableStateOf<Person?>(null) }
+    var viewingPersonHistory by remember { mutableStateOf<Person?>(null) }
 
     Scaffold(
         topBar = {
@@ -60,7 +66,7 @@ fun LoanManagementScreen(
     ) { padding ->
         Column(modifier = Modifier.padding(padding)) {
             // Overview Summary
-            LoanSummaryCard(monthlyData.persons, monthlyData.transactions)
+            LoanSummaryCard(monthlyData.persons, allLoanTransactions)
 
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 item {
@@ -75,7 +81,7 @@ fun LoanManagementScreen(
                     }
                 }
                 items(monthlyData.persons) { person ->
-                    val transactions = monthlyData.transactions.filter { it.personId == person.id }
+                    val transactions = allLoanTransactions.filter { it.personId == person.id }
                     val balance = transactions.sumOf {
                         when (it.type) {
                             TransactionType.LOAN_GIVEN -> it.amount
@@ -87,6 +93,7 @@ fun LoanManagementScreen(
                     PersonItem(
                         person = person,
                         balance = balance,
+                        onClick = { viewingPersonHistory = person },
                         onDelete = { deletingPerson = person }
                     )
                 }
@@ -110,6 +117,44 @@ fun LoanManagementScreen(
             message = "This removes ${person.name} from your people list. Any loan transactions already recorded with them will stay in your history. This cannot be undone.",
             onConfirm = { viewModel.deletePerson(person.id) },
             onDismiss = { deletingPerson = null }
+        )
+    }
+
+    viewingPersonHistory?.let { person ->
+        val transactions = allLoanTransactions.filter { it.personId == person.id }
+        AlertDialog(
+            onDismissRequest = { viewingPersonHistory = null },
+            title = { Text("History with ${person.name}") },
+            text = {
+                if (transactions.isEmpty()) {
+                    Text("No transactions recorded yet.")
+                } else {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 400.dp)) {
+                        items(transactions.sortedByDescending { it.dateTimestamp }) { tx ->
+                            val date = LocalDateTime.ofInstant(Instant.ofEpochMilli(tx.dateTimestamp), ZoneId.systemDefault())
+                            val formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+                            val isGiven = tx.type == TransactionType.LOAN_GIVEN
+                            ListItem(
+                                headlineContent = { Text(tx.concept.ifEmpty { if (isGiven) "Loan Given" else "Loan Received" }) },
+                                supportingContent = { Text(buildString {
+                                    append(date.format(formatter))
+                                    if (tx.note.isNotBlank()) append(" • ").append(tx.note)
+                                }) },
+                                trailingContent = {
+                                    Text(
+                                        text = (if (isGiven) "+" else "-") + formatCurrency(tx.amount),
+                                        color = if (isGiven) IncomeColor else ExpenseColor,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { viewingPersonHistory = null }) { Text("Close") }
+            }
         )
     }
 }
@@ -159,10 +204,11 @@ fun LoanSummaryCard(persons: List<Person>, transactions: List<com.example.myappl
 }
 
 @Composable
-fun PersonItem(person: Person, balance: Double, onDelete: () -> Unit) {
+fun PersonItem(person: Person, balance: Double, onClick: () -> Unit, onDelete: () -> Unit) {
     val isPrivacyMode = LocalPrivacyMode.current
     val personColor = try { Color(android.graphics.Color.parseColor(person.colorHex)) } catch (e: Exception) { Color.Gray }
     ListItem(
+        modifier = Modifier.clickable { onClick() },
         headlineContent = { Text(person.name) },
         supportingContent = {
             val text = when {

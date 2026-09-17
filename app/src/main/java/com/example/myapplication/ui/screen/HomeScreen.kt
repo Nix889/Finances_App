@@ -23,6 +23,10 @@ import com.example.myapplication.data.model.MonthlyData
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.model.Wallet
+import com.example.myapplication.data.model.Category
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.automirrored.filled.TrendingDown
+import androidx.compose.material.icons.filled.SwapHoriz
 import com.example.myapplication.ui.viewmodel.FinanceViewModel
 import com.example.myapplication.ui.components.EmptyState
 import com.example.myapplication.ui.components.HeroCardCornerRadius
@@ -34,6 +38,7 @@ import com.example.myapplication.util.formatCurrencyOrMask
 
 import androidx.compose.material.icons.filled.Menu
 import com.example.myapplication.LocalPrivacyMode
+import com.example.myapplication.util.CategoryIcons
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -113,9 +118,10 @@ fun HomeScreen(
                 items(monthlyData.transactions.reversed().take(10)) { transaction ->
                     val wallet = monthlyData.wallets.find { it.id == transaction.walletId }
                     TransactionItem(
-                        transaction,
-                        transactionDisplayLabel(transaction, monthlyData.categories, monthlyData.wallets),
-                        wallet?.name ?: "Unknown"
+                        transaction = transaction,
+                        categoryName = transactionDisplayLabel(transaction, monthlyData.categories, monthlyData.wallets),
+                        walletName = wallet?.name ?: "Unknown",
+                        categories = monthlyData.categories
                     )
                 }
             }
@@ -219,14 +225,37 @@ fun WalletSmallCard(wallet: Wallet, balance: Double, modifier: Modifier = Modifi
 }
 
 @Composable
-fun TransactionItem(transaction: Transaction, categoryName: String, walletName: String) {
+fun TransactionItem(transaction: Transaction, categoryName: String, walletName: String, categories: List<Category>) {
     val isPrivacyMode = LocalPrivacyMode.current
+
+    val category = categories.find { it.id == transaction.categoryId }
+    val icon = if (category != null) {
+        CategoryIcons.getIconByName(category.iconName)
+    } else {
+        when(transaction.type) {
+            TransactionType.INCOME -> Icons.AutoMirrored.Filled.TrendingUp
+            TransactionType.EXPENSE -> Icons.AutoMirrored.Filled.TrendingDown
+            TransactionType.TRANSFER -> Icons.Default.SwapHoriz
+            else -> Icons.Default.History
+        }
+    }
     
     ListItem(
         headlineContent = {
-            Text(categoryName, fontWeight = FontWeight.SemiBold)
+            Text(transaction.concept.ifEmpty { categoryName }, fontWeight = FontWeight.SemiBold)
         },
-        supportingContent = { Text("$walletName • ${transaction.note}") },
+        supportingContent = {
+            val subtext = buildString {
+                append(categoryName)
+                append(" • ")
+                append(walletName)
+                if (transaction.note.isNotBlank()) {
+                    append(" • ")
+                    append(transaction.note)
+                }
+            }
+            Text(subtext)
+        },
         trailingContent = {
             if (isPrivacyMode) {
                 Text("••••", fontWeight = FontWeight.Bold)
@@ -241,7 +270,7 @@ fun TransactionItem(transaction: Transaction, categoryName: String, walletName: 
                 modifier = Modifier.size(48.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.History, contentDescription = null)
+                    Icon(icon, contentDescription = null)
                 }
             }
         }

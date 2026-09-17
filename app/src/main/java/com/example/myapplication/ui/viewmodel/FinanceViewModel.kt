@@ -36,6 +36,9 @@ class FinanceViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MonthlyData(_currentMonthYear.value))
 
+    val allLoanTransactions: StateFlow<List<Transaction>> = repository.getAllLoanTransactions()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     fun changeMonth(monthYear: String) {
         _currentMonthYear.value = monthYear
     }
@@ -143,13 +146,13 @@ class FinanceViewModel(
                 categoryId = toWalletId, // Use categoryId to store the target wallet ID for transfers
                 walletId = fromWalletId, // Source
                 type = TransactionType.TRANSFER,
-                monthYear = currentMonthYear.value
+                concept = "Transfer"
             )
             repository.insertTransaction(transferTransaction)
         }
     }
 
-    fun addTransaction(amount: Double, note: String, categoryId: String, walletId: String, type: TransactionType, personId: String? = null) {
+    fun addTransaction(amount: Double, note: String, categoryId: String, walletId: String, type: TransactionType, personId: String? = null, concept: String = "") {
         viewModelScope.launch {
             val roundedAmount = amount.round()
             val newTransaction = Transaction(
@@ -160,7 +163,7 @@ class FinanceViewModel(
                 walletId = walletId,
                 type = type,
                 personId = personId,
-                monthYear = currentMonthYear.value
+                concept = concept
             )
             repository.insertTransaction(newTransaction)
         }

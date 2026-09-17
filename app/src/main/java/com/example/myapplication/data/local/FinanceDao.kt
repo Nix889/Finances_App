@@ -2,6 +2,7 @@ package com.example.myapplication.data.local
 
 import androidx.room.*
 import com.example.myapplication.data.model.*
+import com.example.myapplication.data.model.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -47,6 +48,9 @@ interface FinanceDao {
     @Query("SELECT * FROM transactions WHERE monthYear = :monthYear")
     fun getTransactionsByMonth(monthYear: String): Flow<List<com.example.myapplication.data.model.Transaction>>
 
+    @Query("SELECT * FROM transactions WHERE type IN ('LOAN_GIVEN', 'LOAN_TAKEN')")
+    fun getAllLoanTransactions(): Flow<List<Transaction>>
+
     @Query("SELECT * FROM transactions WHERE monthYear BETWEEN :startMonthYear AND :endMonthYear")
     fun getTransactionsForRange(startMonthYear: String, endMonthYear: String): Flow<List<com.example.myapplication.data.model.Transaction>>
 
@@ -58,6 +62,9 @@ interface FinanceDao {
 
     @Update
     suspend fun updateTransaction(transaction: com.example.myapplication.data.model.Transaction)
+
+    @Query("SELECT * FROM transactions WHERE id = :id")
+    suspend fun getTransactionById(id: String): Transaction?
 
     @Query("DELETE FROM transactions WHERE id = :id")
     suspend fun deleteTransactionById(id: String)
