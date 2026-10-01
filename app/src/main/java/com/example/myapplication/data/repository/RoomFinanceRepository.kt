@@ -332,6 +332,8 @@ class RoomFinanceRepository(
         }
     }
 
+    override suspend fun getTransactionById(transactionId: String): Transaction? = dao.getTransactionById(transactionId)
+
     override suspend fun deleteTransaction(transactionId: String) = deleteTransactions(listOf(transactionId))
 
     override suspend fun deleteTransactions(transactionIds: List<String>) {

@@ -64,23 +64,32 @@ class TransactionDraft(
     val evaluatedAmount: Double
         get() = MathEvaluator.evaluate(amountExpression)
 
-    val isValid: Boolean
-        get() {
-            val amt = evaluatedAmount
-            if (amt <= 0.0 || walletId.isEmpty()) return false
-            return when (type) {
-                TransactionType.TRANSFER -> toWalletId.isNotEmpty() && toWalletId != walletId
-                TransactionType.LOAN_GIVEN, TransactionType.LOAN_TAKEN -> personId.isNotEmpty()
-                else -> categoryId.isNotEmpty()
-            } && concept.isNotBlank()
+    /** The first thing blocking save (shown as a hint above the Save button), or null if valid. */
+    val firstProblem: String?
+        get() = when {
+            evaluatedAmount <= 0.0 -> "Enter an amount"
+            walletId.isEmpty() -> if (type == TransactionType.TRANSFER) "Choose the source wallet" else "Choose a wallet"
+            type == TransactionType.TRANSFER && toWalletId.isEmpty() -> "Choose the destination wallet"
+            type == TransactionType.TRANSFER && toWalletId == walletId -> "Source and destination must differ"
+            (type == TransactionType.LOAN_GIVEN || type == TransactionType.LOAN_TAKEN) && personId.isEmpty() -> "Choose a person"
+            type != TransactionType.TRANSFER && type != TransactionType.LOAN_GIVEN &&
+                type != TransactionType.LOAN_TAKEN && categoryId.isEmpty() -> "Choose a category"
+            else -> null
         }
+
+    val isValid: Boolean
+        get() = firstProblem == null
+
+    /** True when the user has typed or changed anything worth warning about before discarding. */
+    val hasInput: Boolean
+        get() = amountExpression.isNotEmpty() || note.isNotBlank()
 
     /**
      * Builds the persisted [Transaction]. When [existing] is given (edit mode) its id and any
      * fields the form does not own are preserved, and every field the form does own - including
      * type and person - is written back.
      */
-    fun toTransaction(existing: Transaction? = null): Transaction {
+    fun toTransaction(existing: Transaction? = null, fallbackConcept: String = ""): Transaction {
         val base = existing ?: Transaction(
             amount = 0.0, note = "", dateTimestamp = dateTimestamp, categoryId = "",
             walletId = walletId, type = type
@@ -91,7 +100,7 @@ class TransactionDraft(
             dateTimestamp = dateTimestamp,
             walletId = walletId,
             type = type,
-            concept = concept
+            concept = concept.ifBlank { fallbackConcept }
         )
         return when (type) {
             TransactionType.TRANSFER -> common.copy(
@@ -146,14 +155,20 @@ fun TransactionFormContent(
     keypadVisible: Boolean,
     onAmountClick: () -> Unit,
     onTextInputFocused: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** The saved row when editing; used to compute balances as if it had not been applied yet. */
+    original: Transaction? = null
 ) {
     val monthlyData by viewModel.monthlyData.collectAsState()
     var showDatePicker by remember { mutableStateOf(false) }
+    var showAddPerson by remember { mutableStateOf(false) }
+    val recentCategoryIds by remember(draft.type) { viewModel.recentCategoryIds(draft.type) }
+        .collectAsState(initial = emptyList())
 
     // Initialize defaults
     LaunchedEffect(monthlyData.wallets) {
-        if (draft.walletId.isEmpty() && monthlyData.wallets.isNotEmpty()) {
+        // Also covers a remembered default wallet that has since been deleted.
+        if (monthlyData.wallets.isNotEmpty() && monthlyData.wallets.none { it.id == draft.walletId }) {
             draft.walletId = monthlyData.wallets.first().id
         }
     }
@@ -179,9 +194,9 @@ fun TransactionFormContent(
 
     // Keep the auto-generated concept in sync with category/subcategory/type/person, but never
     // overwrite text the user typed themselves.
-    var lastPreset by remember { mutableStateOf(getPresetConceptName(draft, monthlyData)) }
+    var lastPreset by remember { mutableStateOf(presetConceptName(draft, monthlyData)) }
     LaunchedEffect(draft.categoryId, draft.subCategoryId, draft.type, draft.personId, monthlyData.categories, monthlyData.persons) {
-        val preset = getPresetConceptName(draft, monthlyData)
+        val preset = presetConceptName(draft, monthlyData)
         if (draft.concept.isBlank() || draft.concept == lastPreset) {
             draft.concept = preset
         }
@@ -273,6 +288,8 @@ fun TransactionFormContent(
 
                 Text("To Wallet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 WalletSelectorRow(monthlyData, monthlyData.wallets.filter { it.id != draft.walletId }, draft.toWalletId) { draft.toWalletId = it }
+
+                TransferPreview(draft, monthlyData, original)
             } else if (draft.type == TransactionType.LOAN_GIVEN || draft.type == TransactionType.LOAN_TAKEN) {
                 Text("Select Person", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -285,6 +302,13 @@ fun TransactionFormContent(
                             leadingIcon = if (isSelected) { { Icon(Icons.Default.Check, null, Modifier.size(18.dp)) } } else null
                         )
                     }
+                    item {
+                        AssistChip(
+                            onClick = { showAddPerson = true },
+                            label = { Text("New person") },
+                            leadingIcon = { Icon(Icons.Default.Add, null, Modifier.size(18.dp)) }
+                        )
+                    }
                 }
 
                 Text("Select Wallet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -292,6 +316,21 @@ fun TransactionFormContent(
             } else {
                 Text("Select Category", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 val filteredCategories = monthlyData.categories.filter { it.type == draft.type }
+                val recentCategories = recentCategoryIds.mapNotNull { id -> filteredCategories.find { it.id == id } }
+                if (recentCategories.size >= 2 && filteredCategories.size > recentCategories.size) {
+                    Text("Recent", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(recentCategories) { category ->
+                            FilterChip(
+                                selected = category.id == draft.categoryId,
+                                onClick = { draft.categoryId = category.id },
+                                label = { Text(category.name) },
+                                leadingIcon = { Icon(CategoryIcons.getIconByName(category.iconName), null, Modifier.size(18.dp)) }
+                            )
+                        }
+                    }
+                    Text("All categories", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     filteredCategories.forEach { category ->
                         val isSelected = category.id == draft.categoryId
@@ -357,9 +396,10 @@ fun TransactionFormContent(
             OutlinedTextField(
                 value = draft.concept,
                 onValueChange = { draft.concept = it },
-                label = { Text("Concept") },
+                label = { Text("Concept (optional)") },
+                supportingText = { Text("Defaults to the category name") },
                 trailingIcon = {
-                    IconButton(onClick = { draft.concept = getPresetConceptName(draft, monthlyData) }) {
+                    IconButton(onClick = { draft.concept = presetConceptName(draft, monthlyData) }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Reset Concept")
                     }
                 },
@@ -378,6 +418,16 @@ fun TransactionFormContent(
                     .onFocusChanged { if (it.isFocused) onTextInputFocused() }
             )
         }
+    }
+
+    if (showAddPerson) {
+        AddPersonDialog(
+            onDismiss = { showAddPerson = false },
+            onConfirm = { name, colorHex ->
+                draft.personId = viewModel.addPerson(name, colorHex)
+                showAddPerson = false
+            }
+        )
     }
 
     if (showDatePicker) {
@@ -506,7 +556,7 @@ fun TypeSegmentButton(
     }
 }
 
-private fun getPresetConceptName(draft: TransactionDraft, monthlyData: MonthlyData): String {
+fun presetConceptName(draft: TransactionDraft, monthlyData: MonthlyData): String {
     return when (draft.type) {
         TransactionType.TRANSFER -> "Transfer"
         TransactionType.LOAN_GIVEN -> {
@@ -524,6 +574,52 @@ private fun getPresetConceptName(draft: TransactionDraft, monthlyData: MonthlyDa
             } else {
                 monthlyData.categories.find { it.id == draft.categoryId }?.name ?: ""
             }
+        }
+    }
+}
+
+/** Balance effect of a transaction on one wallet. */
+private fun effectOn(walletId: String, type: TransactionType, from: String, to: String, amount: Double): Double = when (type) {
+    TransactionType.INCOME, TransactionType.LOAN_TAKEN, TransactionType.ADJUSTMENT -> if (from == walletId) amount else 0.0
+    TransactionType.EXPENSE, TransactionType.LOAN_GIVEN -> if (from == walletId) -amount else 0.0
+    TransactionType.TRANSFER -> (if (from == walletId) -amount else 0.0) + (if (to == walletId) amount else 0.0)
+}
+
+/** "Cash: $120.00 -> $70.00" lines for both wallets, plus a non-blocking overdraft warning. */
+@Composable
+private fun TransferPreview(draft: TransactionDraft, monthlyData: MonthlyData, original: Transaction?) {
+    val amount = draft.evaluatedAmount
+    if (amount <= 0.0 || draft.walletId.isEmpty() || draft.toWalletId.isEmpty() || draft.toWalletId == draft.walletId) return
+
+    fun before(walletId: String): Double {
+        val current = monthlyData.getWalletBalance(walletId)
+        // When editing, the saved row is already counted in the balance; take it back out first.
+        val saved = original?.let { effectOn(walletId, it.type, it.walletId, it.categoryId, it.amount) } ?: 0.0
+        return current - saved
+    }
+
+    val lines = listOf(draft.walletId, draft.toWalletId).mapNotNull { id ->
+        val wallet = monthlyData.wallets.find { it.id == id } ?: return@mapNotNull null
+        val b = before(id)
+        val a = b + effectOn(id, TransactionType.TRANSFER, draft.walletId, draft.toWalletId, amount)
+        Triple(wallet.name, b, a)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        lines.forEach { (name, b, a) ->
+            Text(
+                "$name: ${formatCurrency(b)} \u2192 ${formatCurrency(a)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        val source = lines.firstOrNull()
+        if (source != null && source.third < 0.0) {
+            Text(
+                "This will leave ${source.first} overdrawn",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }

@@ -34,8 +34,11 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import com.example.myapplication.data.model.Transaction
-import com.example.myapplication.ui.components.ConfirmDeleteDialog
+import com.example.myapplication.util.EntryDefaults
+import java.math.BigDecimal
+import java.math.RoundingMode
 import com.example.myapplication.ui.components.NumericKeypad
 import com.example.myapplication.ui.viewmodel.FinanceViewModel
 import com.example.myapplication.util.formatCurrency
@@ -72,17 +75,26 @@ fun TransactionEntryScreen(
         }
     }
 
+    val context = LocalContext.current
+    val defaults = remember { EntryDefaults(context) }
+    fun newDraft() = TransactionDraft(initialType = defaults.lastType, initialWalletId = defaults.lastWalletId)
+
     val drafts = remember(original?.id) {
-        mutableStateListOf(original?.let { TransactionDraft.from(it) } ?: TransactionDraft())
+        mutableStateListOf(original?.let { TransactionDraft.from(it) } ?: newDraft())
     }
     val pagerState = rememberPagerState(pageCount = { drafts.size })
     val scope = rememberCoroutineScope()
 
     var isSubmitting by remember { mutableStateOf(false) }
     var keypadVisible by remember { mutableStateOf(false) }
-    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showDiscardConfirm by remember { mutableStateOf(false) }
 
     BackHandler(enabled = keypadVisible) { keypadVisible = false }
+
+    // Only a multi-draft batch is worth a "discard?" prompt; a single draft closes silently.
+    val needsDiscardPrompt = !isEditing && drafts.size > 1 && drafts.any { it.hasInput }
+    BackHandler(enabled = needsDiscardPrompt && !keypadVisible) { showDiscardConfirm = true }
+    val requestBack = { if (needsDiscardPrompt) showDiscardConfirm = true else onNavigateBack() }
 
     // --- Collapsing batch strip -------------------------------------------------------------
     // Scrolling the form down hides the strip; any upward scroll brings it straight back
@@ -108,14 +120,29 @@ fun TransactionEntryScreen(
             val draft = drafts[0]
             if (!draft.isValid) return
             isSubmitting = true
-            viewModel.updateTransaction(draft.toTransaction(base))
+            viewModel.updateTransaction(
+                draft.toTransaction(base, presetConceptName(draft, monthlyData)),
+                original = base
+            )
         } else {
             val valid = drafts.filter { it.isValid }
             if (valid.isEmpty()) return
             isSubmitting = true
-            viewModel.addTransactions(valid.map { it.toTransaction() })
+            viewModel.addTransactions(valid.map { it.toTransaction(fallbackConcept = presetConceptName(it, monthlyData)) })
+            valid.last().let { defaults.remember(it.walletId, it.type) }
         }
         onNavigateBack()
+    }
+
+    // Saves the visible draft and swaps in a fresh one, staying on the screen for rapid logging.
+    fun saveAndNew() {
+        val page = pagerState.currentPage
+        val draft = drafts.getOrNull(page) ?: return
+        if (!draft.isValid) return
+        viewModel.addTransactions(listOf(draft.toTransaction(fallbackConcept = presetConceptName(draft, monthlyData))))
+        defaults.remember(draft.walletId, draft.type)
+        drafts[page] = newDraft()
+        stripOffsetPx = 0f
     }
 
     Column(
@@ -139,13 +166,22 @@ fun TransactionEntryScreen(
                 )
             },
             navigationIcon = {
-                IconButton(onClick = onNavigateBack, enabled = !isSubmitting) {
+                IconButton(onClick = requestBack, enabled = !isSubmitting) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                 }
             },
             actions = {
                 if (isEditing) {
-                    IconButton(onClick = { showDeleteConfirm = true }, enabled = !isSubmitting && original != null) {
+                    IconButton(
+                        onClick = {
+                            original?.let {
+                                isSubmitting = true
+                                viewModel.deleteTransaction(it.id)
+                                onNavigateBack()
+                            }
+                        },
+                        enabled = !isSubmitting && original != null
+                    ) {
                         Icon(Icons.Default.Delete, contentDescription = "Delete transaction", tint = MaterialTheme.colorScheme.error)
                     }
                 }
@@ -197,14 +233,18 @@ fun TransactionEntryScreen(
                 modifier = Modifier.weight(1f).fillMaxWidth()
             ) { page ->
                 val draft = drafts.getOrNull(page) ?: return@HorizontalPager
-                TransactionFormContent(
-                    draft = draft,
-                    viewModel = viewModel,
-                    keypadVisible = keypadVisible,
-                    onAmountClick = { keypadVisible = true },
-                    onTextInputFocused = { keypadVisible = false },
-                    modifier = Modifier.fillMaxSize()
-                )
+                // key(draft): a replaced draft (Save & new) must not inherit the old form's state.
+                key(draft) {
+                    TransactionFormContent(
+                        draft = draft,
+                        viewModel = viewModel,
+                        keypadVisible = keypadVisible,
+                        onAmountClick = { keypadVisible = true },
+                        onTextInputFocused = { keypadVisible = false },
+                        modifier = Modifier.fillMaxSize(),
+                        original = original
+                    )
+                }
             }
         }
 
@@ -241,7 +281,16 @@ fun TransactionEntryScreen(
                         }
                         NumericKeypad(
                             currentValue = current.amountExpression,
-                            onValueChange = { current.amountExpression = it }
+                            onValueChange = { current.amountExpression = it },
+                            onEquals = {
+                                val result = current.evaluatedAmount
+                                if (result > 0.0) {
+                                    current.amountExpression = BigDecimal.valueOf(result)
+                                        .setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+                                }
+                            },
+                            onSaveAndNew = if (isEditing) null else ::saveAndNew,
+                            saveAndNewEnabled = current.isValid
                         )
                     }
                 }
@@ -254,21 +303,24 @@ fun TransactionEntryScreen(
                 batchSize = drafts.size,
                 validCount = drafts.count { it.isValid },
                 canSave = if (isEditing) drafts[0].isValid else drafts.any { it.isValid },
+                hint = drafts.getOrNull(if (isEditing) 0 else pagerState.currentPage)?.firstProblem,
                 isSubmitting = isSubmitting,
                 onSave = ::save
             )
         }
     }
 
-    if (showDeleteConfirm && original != null) {
-        ConfirmDeleteDialog(
-            title = "Delete transaction?",
-            message = "This permanently deletes this transaction. This cannot be undone.",
-            onConfirm = {
-                viewModel.deleteTransaction(original!!.id)
-                onNavigateBack()
+    if (showDiscardConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDiscardConfirm = false },
+            title = { Text("Discard transactions?") },
+            text = { Text("${drafts.size} unsaved transactions will be lost.") },
+            confirmButton = {
+                TextButton(onClick = { showDiscardConfirm = false; onNavigateBack() }) { Text("Discard") }
             },
-            onDismiss = { showDeleteConfirm = false }
+            dismissButton = {
+                TextButton(onClick = { showDiscardConfirm = false }) { Text("Keep editing") }
+            }
         )
     }
 }
@@ -348,15 +400,24 @@ private fun ActionBar(
     validCount: Int,
     canSave: Boolean,
     isSubmitting: Boolean,
-    onSave: () -> Unit
+    onSave: () -> Unit,
+    hint: String? = null
 ) {
     Surface(tonalElevation = 8.dp, shadowElevation = 8.dp) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (hint != null) {
+            Text(
+                hint,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
         Button(
             onClick = onSave,
             enabled = canSave && !isSubmitting,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
                 .height(50.dp),
             shape = RoundedCornerShape(12.dp)
         ) {
@@ -373,6 +434,7 @@ private fun ActionBar(
                     }
                 )
             }
+        }
         }
     }
 }

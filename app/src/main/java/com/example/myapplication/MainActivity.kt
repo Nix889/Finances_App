@@ -351,6 +351,19 @@ fun MainApp(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background
         ) {
+            val snackbarHostState = remember { SnackbarHostState() }
+            LaunchedEffect(financeViewModel) {
+                financeViewModel.undoEvents.collect { event ->
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    val result = snackbarHostState.showSnackbar(
+                        message = event.message,
+                        actionLabel = "Undo",
+                        duration = SnackbarDuration.Long
+                    )
+                    if (result == SnackbarResult.ActionPerformed) event.undo()
+                }
+            }
+            Box(Modifier.fillMaxSize()) {
             NavHost(
                 navController = navController,
                 startDestination = Screen.Home.route
@@ -417,6 +430,11 @@ fun MainApp(
                         onNavigateBack = { navController.popBackStack() }
                     )
                 }
+            }
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding()
+            )
             }
         }
     }

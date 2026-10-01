@@ -18,9 +18,16 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flatMapLatest
 import java.time.YearMonth
 
+/** A reversible action the UI can offer through a snackbar ("Saved · Undo"). */
+data class UndoEvent(val message: String, val undo: () -> Unit)
+
 class FinanceViewModel(
     private val repository: FinanceRepository
 ) : ViewModel() {
+
+    private val _undoEvents = MutableSharedFlow<UndoEvent>(extraBufferCapacity = 8)
+    /** Collected once at the app root, which shows the snackbar and runs [UndoEvent.undo]. */
+    val undoEvents: SharedFlow<UndoEvent> = _undoEvents.asSharedFlow()
 
     private val _currentMonthYear = MutableStateFlow(LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM")))
     val currentMonthYear: StateFlow<String> = _currentMonthYear.asStateFlow()
@@ -286,7 +293,11 @@ class FinanceViewModel(
 
     fun deleteTransaction(transactionId: String) {
         viewModelScope.launch {
+            val original = repository.getTransactionById(transactionId) ?: return@launch
             repository.deleteTransaction(transactionId)
+            _undoEvents.tryEmit(UndoEvent("Transaction deleted") {
+                viewModelScope.launch { repository.insertTransaction(original) }
+            })
         }
     }
 
@@ -294,7 +305,30 @@ class FinanceViewModel(
         viewModelScope.launch {
             val rounded = transactions.map { it.copy(amount = it.amount.round()) }
             repository.insertTransactions(rounded)
+            val ids = rounded.map { it.id }
+            _undoEvents.tryEmit(UndoEvent(if (ids.size == 1) "Transaction saved" else "${ids.size} transactions saved") {
+                viewModelScope.launch { repository.deleteTransactions(ids) }
+            })
         }
+    }
+
+    /**
+     * Most-used categories for [type] over roughly the last 90 days (top [limit]); drives the
+     * "Recent" chip row in the entry form.
+     */
+    fun recentCategoryIds(type: TransactionType, limit: Int = 5): Flow<List<String>> {
+        val end = YearMonth.now()
+        val cutoff = System.currentTimeMillis() - 90L * 24 * 60 * 60 * 1000
+        return repository.getTransactionsForRange(end.minusMonths(3).toString(), end.toString())
+            .map { txs ->
+                txs.filter { it.type == type && it.categoryId.isNotBlank() && it.dateTimestamp >= cutoff }
+                    .groupingBy { it.categoryId }
+                    .eachCount()
+                    .entries
+                    .sortedByDescending { it.value }
+                    .take(limit)
+                    .map { it.key }
+            }
     }
 
     fun getTendencyAmount(categoryId: String, subCategoryId: String?): Double? {
@@ -305,18 +339,24 @@ class FinanceViewModel(
         return txs.map { it.amount }.average()
     }
 
-    fun updateTransaction(updatedTransaction: Transaction) {
+    /** @param original the row before the edit; when given, an Undo is offered that restores it. */
+    fun updateTransaction(updatedTransaction: Transaction, original: Transaction? = null) {
         viewModelScope.launch {
             val finalTransaction = updatedTransaction.copy(amount = updatedTransaction.amount.round())
             repository.insertTransaction(finalTransaction)
+            if (original != null) {
+                _undoEvents.tryEmit(UndoEvent("Changes saved") {
+                    viewModelScope.launch { repository.insertTransaction(original) }
+                })
+            }
         }
     }
 
-    fun addPerson(name: String, colorHex: String) {
-        viewModelScope.launch {
-            val newPerson = Person(name = name, colorHex = colorHex)
-            repository.addPerson(newPerson)
-        }
+    /** @return the new person's id, so callers can select it immediately. */
+    fun addPerson(name: String, colorHex: String): String {
+        val newPerson = Person(name = name, colorHex = colorHex)
+        viewModelScope.launch { repository.addPerson(newPerson) }
+        return newPerson.id
     }
 
     fun deletePerson(personId: String) {
