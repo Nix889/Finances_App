@@ -15,7 +15,14 @@ import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import com.example.myapplication.util.readableForegroundOn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -134,6 +141,31 @@ class TransactionDraft(
         )
     }
 }
+
+private fun draftToList(d: TransactionDraft): List<Any> = listOf(
+    d.type.name, d.walletId, d.toWalletId, d.personId, d.categoryId, d.subCategoryId ?: "",
+    d.savingGoalId ?: "", d.amountExpression, d.concept, d.note, d.dateTimestamp
+)
+
+private fun draftFromList(l: List<Any>) = TransactionDraft(
+    initialType = TransactionType.valueOf(l[0] as String),
+    initialWalletId = l[1] as String,
+    initialToWalletId = l[2] as String,
+    initialPersonId = l[3] as String,
+    initialCategoryId = l[4] as String,
+    initialSubCategoryId = (l[5] as String).ifEmpty { null },
+    initialSavingGoalId = (l[6] as String).ifEmpty { null },
+    initialAmount = l[7] as String,
+    initialConcept = l[8] as String,
+    initialNote = l[9] as String,
+    initialTimestamp = l[10] as Long
+)
+
+/** Lets the batch of drafts survive rotation and process death via rememberSaveable. */
+val TransactionDraftListSaver = listSaver<SnapshotStateList<TransactionDraft>, List<Any>>(
+    save = { drafts -> drafts.map { draftToList(it) } },
+    restore = { saved -> mutableStateListOf<TransactionDraft>().apply { saved.forEach { add(draftFromList(it)) } } }
+)
 
 private fun typeColor(type: TransactionType): Color = when (type) {
     TransactionType.INCOME -> IncomeColor
@@ -516,10 +548,25 @@ private fun AmountDisplay(
     val accent = typeColor(draft.type)
     val hasOperator = draft.amountExpression.any { it == '+' || it == '-' || it == '*' || it == '/' }
 
+    val spoken = remember(draft.amountExpression) {
+        draft.amountExpression
+            .replace("*", " times ").replace("+", " plus ").replace("-", " minus ").replace("/", " divided by ")
+            .ifEmpty { "zero" }
+    }
+    val description = if (hasOperator) {
+        "Amount, $spoken, equals ${formatCurrency(draft.evaluatedAmount)}"
+    } else {
+        "Amount, $spoken dollars"
+    }
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button, onClickLabel = "Edit amount", onClick = onClick),
+            .clickable(role = Role.Button, onClickLabel = "Edit amount", onClick = onClick)
+            // Announces the new value (and evaluated result) whenever it changes while typing.
+            .semantics {
+                contentDescription = description
+                liveRegion = LiveRegionMode.Polite
+            },
         shape = RoundedCornerShape(16.dp),
         color = accent.copy(alpha = 0.08f),
         border = BorderStroke(if (active) 2.dp else 1.dp, if (active) accent else accent.copy(alpha = 0.35f))
@@ -590,7 +637,7 @@ fun TypeSegmentButton(
         modifier = modifier.height(48.dp),
         shape = RoundedCornerShape(12.dp),
         color = if (isSelected) color else color.copy(alpha = 0.1f),
-        contentColor = if (isSelected) Color.White else color,
+        contentColor = if (isSelected) readableForegroundOn(color) else color,
         border = if (isSelected) null else BorderStroke(1.dp, color)
     ) {
         Row(
