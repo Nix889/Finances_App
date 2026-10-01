@@ -51,6 +51,9 @@ interface FinanceDao {
     @Query("SELECT * FROM transactions WHERE type IN ('LOAN_GIVEN', 'LOAN_TAKEN')")
     fun getAllLoanTransactions(): Flow<List<Transaction>>
 
+    @Query("SELECT * FROM transactions WHERE savingGoalId IS NOT NULL")
+    fun getAllSavingGoalTransactions(): Flow<List<Transaction>>
+
     @Query("SELECT * FROM transactions WHERE monthYear BETWEEN :startMonthYear AND :endMonthYear")
     fun getTransactionsForRange(startMonthYear: String, endMonthYear: String): Flow<List<Transaction>>
 

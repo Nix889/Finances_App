@@ -48,6 +48,11 @@ class FinanceViewModel(
     val allLoanTransactions: StateFlow<List<Transaction>> = repository.getAllLoanTransactions()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** goalId -> all-time net amount contributed by transactions linked to that goal. */
+    val savingGoalContributions: StateFlow<Map<String, Double>> = repository.getAllSavingGoalTransactions()
+        .map { it.savedPerGoal() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
     fun changeMonth(monthYear: String) {
         _currentMonthYear.value = monthYear
     }

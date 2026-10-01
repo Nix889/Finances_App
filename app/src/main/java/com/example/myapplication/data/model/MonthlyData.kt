@@ -125,13 +125,22 @@ data class MonthlyData(
     fun getSavingGoalMonthlySaved(goalId: String): Double {
         return transactions
             .filter { it.savingGoalId == goalId }
-            .sumOf { tx ->
-                when (tx.type) {
-                    TransactionType.EXPENSE, TransactionType.TRANSFER -> tx.amount
-                    TransactionType.INCOME -> -tx.amount
-                    else -> tx.amount
-                }
-            }
+            .sumOf { it.savingContribution() }
             .round()
     }
 }
+
+/**
+ * Signed amount a transaction contributes to its saving goal: money put aside (expense/transfer)
+ * counts up, a withdrawal recorded as income counts down.
+ */
+fun Transaction.savingContribution(): Double = when (type) {
+    TransactionType.INCOME -> -amount
+    else -> amount
+}
+
+/** goalId -> all-time net contribution from linked transactions. */
+fun List<Transaction>.savedPerGoal(): Map<String, Double> =
+    filter { it.savingGoalId != null }
+        .groupBy { it.savingGoalId!! }
+        .mapValues { (_, txs) -> txs.sumOf { it.savingContribution() }.round() }

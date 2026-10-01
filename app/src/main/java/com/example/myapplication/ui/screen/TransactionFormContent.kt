@@ -1,5 +1,6 @@
 package com.example.myapplication.ui.screen
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -14,6 +15,7 @@ import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -107,7 +109,7 @@ class TransactionDraft(
                 categoryId = toWalletId, personId = null, subCategoryId = null, savingGoalId = null
             )
             TransactionType.LOAN_GIVEN, TransactionType.LOAN_TAKEN -> common.copy(
-                categoryId = "", personId = personId, subCategoryId = null, savingGoalId = savingGoalId
+                categoryId = "", personId = personId, subCategoryId = null, savingGoalId = null
             )
             else -> common.copy(
                 categoryId = categoryId, personId = null, subCategoryId = subCategoryId, savingGoalId = savingGoalId
@@ -184,8 +186,10 @@ fun TransactionFormContent(
     // Only apply the default subcategory when the category actually *changes*. Running this on
     // first composition would overwrite the subcategory of a transaction that is being edited.
     var lastCategoryId by remember { mutableStateOf(draft.categoryId) }
-    LaunchedEffect(draft.categoryId, monthlyData.subcategories) {
-        if (draft.categoryId != lastCategoryId) {
+    LaunchedEffect(draft.categoryId, draft.subCategoryId, monthlyData.subcategories) {
+        // Every category has a real "General" subcategory, so "no subcategory" is never a state.
+        val categoryChanged = draft.categoryId != lastCategoryId
+        if (categoryChanged || (draft.categoryId.isNotEmpty() && draft.subCategoryId == null)) {
             lastCategoryId = draft.categoryId
             val generalSub = monthlyData.subcategories.find { it.categoryId == draft.categoryId && it.name == "General" }
             draft.subCategoryId = generalSub?.id ?: monthlyData.subcategories.firstOrNull { it.categoryId == draft.categoryId }?.id
@@ -211,6 +215,16 @@ fun TransactionFormContent(
     val formattedDate = remember(draft.dateTimestamp) {
         LocalDateTime.ofInstant(Instant.ofEpochMilli(draft.dateTimestamp), ZoneId.systemDefault())
             .format(DateTimeFormatter.ofPattern("MMM dd, yyyy HH:mm"))
+    }
+
+    val dateSummary = remember(draft.dateTimestamp) {
+        val dt = LocalDateTime.ofInstant(Instant.ofEpochMilli(draft.dateTimestamp), ZoneId.systemDefault())
+        val day = when (dt.toLocalDate()) {
+            java.time.LocalDate.now() -> "Today"
+            java.time.LocalDate.now().minusDays(1) -> "Yesterday"
+            else -> dt.format(DateTimeFormatter.ofPattern("MMM dd, yyyy"))
+        }
+        "$day, ${dt.format(DateTimeFormatter.ofPattern("HH:mm"))}"
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -348,13 +362,8 @@ fun TransactionFormContent(
 
                 val availableSubcategories = monthlyData.subcategories.filter { it.categoryId == draft.categoryId }
                 if (availableSubcategories.isNotEmpty()) {
-                    Text("Subcategory (Optional)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Subcategory", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = draft.subCategoryId == null,
-                            onClick = { draft.subCategoryId = null },
-                            label = { Text("General") }
-                        )
                         availableSubcategories.forEach { sub ->
                             val isSelected = sub.id == draft.subCategoryId
                             FilterChip(
@@ -370,9 +379,41 @@ fun TransactionFormContent(
                 WalletSelectorRow(monthlyData, monthlyData.wallets, draft.walletId) { draft.walletId = it }
             }
 
-            // 3. Date & Time Picker with Quick Pills
-            Text("Date & Time", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // 2b. Optional saving goal link (not for loans)
+            if (draft.type != TransactionType.LOAN_GIVEN && draft.type != TransactionType.LOAN_TAKEN) {
+                val goals = monthlyData.savingGoals.filter {
+                    // Under the Savings category, only offer goals of the chosen savings subcategory.
+                    draft.categoryId != "cat_savings_system" || it.savingCategoryId == draft.subCategoryId
+                }
+                if (goals.isNotEmpty()) {
+                    Text("Savings goal (optional)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            FilterChip(
+                                selected = draft.savingGoalId == null,
+                                onClick = { draft.savingGoalId = null },
+                                label = { Text("None") }
+                            )
+                        }
+                        items(goals) { goal ->
+                            FilterChip(
+                                selected = draft.savingGoalId == goal.id,
+                                onClick = { draft.savingGoalId = goal.id },
+                                label = { Text(goal.name) },
+                                leadingIcon = { Icon(Icons.Default.Savings, null, Modifier.size(18.dp)) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 3. Date & Time (collapsed into a summary row)
+            CollapsibleSection(
+                title = "Date & time",
+                summary = dateSummary,
+                icon = Icons.Default.CalendarToday
+            ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SuggestionChip(
                     onClick = { draft.dateTimestamp = System.currentTimeMillis() },
                     label = { Text("Now") }
@@ -390,6 +431,7 @@ fun TransactionFormContent(
                     label = { Text(formattedDate) },
                     icon = { Icon(Icons.Default.CalendarToday, null, Modifier.size(16.dp)) }
                 )
+                }
             }
 
             // 4. Concept & Note (these use the system keyboard; the amount keypad steps aside)
@@ -409,14 +451,21 @@ fun TransactionFormContent(
                 singleLine = true
             )
 
-            OutlinedTextField(
-                value = draft.note,
-                onValueChange = { draft.note = it },
-                label = { Text("Note (Optional)") },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { if (it.isFocused) onTextInputFocused() }
-            )
+            CollapsibleSection(
+                title = "Note",
+                summary = draft.note.ifBlank { "Add a note" },
+                icon = Icons.Default.Notes,
+                initiallyExpanded = draft.note.isNotBlank()
+            ) {
+                OutlinedTextField(
+                    value = draft.note,
+                    onValueChange = { draft.note = it },
+                    label = { Text("Note") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { if (it.isFocused) onTextInputFocused() }
+                )
+            }
         }
     }
 
@@ -620,6 +669,50 @@ private fun TransferPreview(draft: TransactionDraft, monthlyData: MonthlyData, o
                 color = MaterialTheme.colorScheme.error,
                 fontWeight = FontWeight.Bold
             )
+        }
+    }
+}
+
+/** One-line summary row that expands in place; keeps rarely changed fields out of the way. */
+@Composable
+private fun CollapsibleSection(
+    title: String,
+    summary: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    initiallyExpanded: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button, onClickLabel = if (expanded) "Collapse $title" else "Edit $title") { expanded = !expanded }
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(summary, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Icon(
+                    if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            AnimatedVisibility(visible = expanded) {
+                Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) { content() }
+            }
         }
     }
 }

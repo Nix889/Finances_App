@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import com.example.myapplication.data.model.Transaction
+import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.util.EntryDefaults
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -193,6 +194,12 @@ fun TransactionEntryScreen(
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
+            return@Column
+        }
+
+        // Balance adjustments are created by the system; show them read-only (delete stays in the app bar).
+        original?.takeIf { it.type == TransactionType.ADJUSTMENT }?.let { adjustment ->
+            AdjustmentReadOnly(adjustment, monthlyData, Modifier.weight(1f))
             return@Column
         }
 
@@ -436,5 +443,24 @@ private fun ActionBar(
             }
         }
         }
+    }
+}
+
+@Composable
+private fun AdjustmentReadOnly(tx: Transaction, monthlyData: com.example.myapplication.data.model.MonthlyData, modifier: Modifier = Modifier) {
+    val wallet = monthlyData.wallets.find { it.id == tx.walletId }?.name ?: "Unknown wallet"
+    val date = java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(tx.dateTimestamp), java.time.ZoneId.systemDefault())
+        .format(java.time.format.DateTimeFormatter.ofPattern("MMM dd, yyyy HH:mm"))
+    Column(modifier = modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Balance adjustment", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(formatCurrency(tx.amount), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        Text("Wallet: $wallet", style = MaterialTheme.typography.bodyLarge)
+        Text("Date: $date", style = MaterialTheme.typography.bodyLarge)
+        if (tx.note.isNotBlank()) Text("Note: ${tx.note}", style = MaterialTheme.typography.bodyLarge)
+        Text(
+            "Adjustments are created automatically to correct a wallet balance and cannot be edited. You can delete it from the top bar.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }

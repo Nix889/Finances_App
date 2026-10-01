@@ -42,6 +42,7 @@ fun SavingGoalsScreen(
     onNavigateBack: () -> Unit
 ) {
     val monthlyData by viewModel.monthlyData.collectAsState()
+    val contributions by viewModel.savingGoalContributions.collectAsState()
     var showAddGoalDialog by remember { mutableStateOf(false) }
     var showAddCategoryDialog by remember { mutableStateOf(false) }
     var editingCategory by remember { mutableStateOf<SavingCategory?>(null) }
@@ -109,13 +110,14 @@ fun SavingGoalsScreen(
             items(monthlyData.savingCategories) { category ->
                 val catBudget = monthlyData.getSavingCategoryBudget(category.id)
                 val catGoals = monthlyData.savingGoals.filter { it.savingCategoryId == category.id }
-                val catSpentOrSaved = catGoals.sumOf { it.currentAmount }
+                val catSpentOrSaved = catGoals.sumOf { it.currentAmount + (contributions[it.id] ?: 0.0) }
 
                 SavingCategoryCard(
                     category = category,
                     budget = catBudget,
                     saved = catSpentOrSaved,
                     goals = catGoals,
+                    contributions = contributions,
                     savingsPool = savingsPool,
                     onEditCategory = { editingCategory = category },
                     onDeleteCategory = { deletingCategory = category },
@@ -201,6 +203,7 @@ fun SavingCategoryCard(
     budget: Double,
     saved: Double,
     goals: List<SavingGoal>,
+    contributions: Map<String, Double>,
     savingsPool: Double,
     onEditCategory: () -> Unit,
     onDeleteCategory: () -> Unit,
@@ -258,7 +261,7 @@ fun SavingCategoryCard(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text("Saving Goals", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 goals.forEach { goal ->
-                    SavingGoalSubItem(goal = goal, onDelete = { onDeleteGoal(goal) }, onUpdate = onUpdateGoal)
+                    SavingGoalSubItem(goal = goal, linked = contributions[goal.id] ?: 0.0, onDelete = { onDeleteGoal(goal) }, onUpdate = onUpdateGoal)
                 }
             } else {
                 Text("No goals in this subcategory yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -270,12 +273,15 @@ fun SavingCategoryCard(
 @Composable
 fun SavingGoalSubItem(
     goal: SavingGoal,
+    /** Net amount from transactions linked to this goal; added to the manual [SavingGoal.currentAmount]. */
+    linked: Double,
     onDelete: () -> Unit,
     onUpdate: (SavingGoal) -> Unit
 ) {
     var showUpdateDialog by remember { mutableStateOf(false) }
     val isPrivacyMode = LocalPrivacyMode.current
-    val isAchieved = goal.currentAmount >= goal.targetAmount
+    val progress = goal.currentAmount + linked
+    val isAchieved = progress >= goal.targetAmount
 
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -301,7 +307,7 @@ fun SavingGoalSubItem(
                 }
             }
             Text(
-                "${formatCurrencyOrMask(goal.currentAmount, isPrivacyMode)} of ${formatCurrencyOrMask(goal.targetAmount, isPrivacyMode)}",
+                "${formatCurrencyOrMask(progress, isPrivacyMode)} of ${formatCurrencyOrMask(goal.targetAmount, isPrivacyMode)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -318,10 +324,11 @@ fun SavingGoalSubItem(
 
     if (showUpdateDialog) {
         UpdateSavingGoalAmountDialog(
-            currentAmount = goal.currentAmount,
+            currentAmount = progress,
             onDismiss = { showUpdateDialog = false },
-            onConfirm = { newAmount ->
-                onUpdate(goal.copy(currentAmount = newAmount))
+            onConfirm = { newTotal ->
+                // The user types the total they want shown; linked transactions stay on top of the manual base.
+                onUpdate(goal.copy(currentAmount = newTotal - linked))
                 showUpdateDialog = false
             }
         )

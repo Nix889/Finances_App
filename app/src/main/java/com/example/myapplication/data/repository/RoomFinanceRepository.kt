@@ -20,6 +20,8 @@ class RoomFinanceRepository(
 
     override fun getAllLoanTransactions(): Flow<List<Transaction>> = dao.getAllLoanTransactions()
 
+    override fun getAllSavingGoalTransactions(): Flow<List<Transaction>> = dao.getAllSavingGoalTransactions()
+
     override fun getMonthlyData(monthYear: String): Flow<MonthlyData> {
         return combine(
             dao.getAllWallets(),
