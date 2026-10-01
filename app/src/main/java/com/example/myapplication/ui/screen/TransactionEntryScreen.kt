@@ -1,499 +1,378 @@
 package com.example.myapplication.ui.screen
 
-import androidx.compose.foundation.BorderStroke
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.automirrored.filled.NavigateBefore
+import androidx.compose.material.icons.automirrored.filled.NavigateNext
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.example.myapplication.ui.components.ExpenseColor
-import com.example.myapplication.ui.components.IncomeColor
-import com.example.myapplication.ui.components.LoanColor
-import com.example.myapplication.ui.components.TransferColor
-import com.example.myapplication.data.model.TransactionType
+import com.example.myapplication.data.model.Transaction
+import com.example.myapplication.ui.components.ConfirmDeleteDialog
+import com.example.myapplication.ui.components.NumericKeypad
 import com.example.myapplication.ui.viewmodel.FinanceViewModel
-import java.time.Instant
-import java.time.LocalDateTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import com.example.myapplication.util.formatCurrency
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/**
+ * Single screen for adding (single or batch) and editing a transaction.
+ *
+ * Layout, top to bottom:
+ *  1. Pinned top app bar (back, title, delete when editing)
+ *  2. Collapsing batch strip - hides while the form scrolls down, returns on scroll up
+ *  3. Pager of forms (each with a pinned amount display)
+ *  4. Docked amount keypad - takes space from the form instead of covering it
+ *  5. Primary action bar (hidden while the keypad is up; the keypad has its own Done)
+ *
+ * @param transactionId when non-null the screen edits that transaction instead of creating.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TransactionEntryScreen(
     viewModel: FinanceViewModel,
+    transactionId: String? = null,
     onNavigateBack: () -> Unit
 ) {
+    val isEditing = transactionId != null
     val monthlyData by viewModel.monthlyData.collectAsState()
-    
-    // rememberSaveable (not remember) so a half-filled entry survives rotation or the OS
-    // reclaiming the process while the app is backgrounded, instead of silently vanishing.
-    var amount by rememberSaveable { mutableStateOf("") }
-    var concept by rememberSaveable { mutableStateOf("") }
-    var note by rememberSaveable { mutableStateOf("") }
-    var selectedType by rememberSaveable { mutableStateOf(TransactionType.EXPENSE) }
-    var selectedWalletId by rememberSaveable { mutableStateOf("") }
-    var selectedCategoryId by rememberSaveable { mutableStateOf("") }
-    var selectedSubCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
-    var selectedPersonId by rememberSaveable { mutableStateOf("") }
-    var selectedSavingGoalId by rememberSaveable { mutableStateOf<String?>(null) }
-    var toWalletId by rememberSaveable { mutableStateOf("") }
 
-    var dateTimestamp by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
-    var showDatePicker by remember { mutableStateOf(false) }
-
-    val formattedDate = remember(dateTimestamp) {
-        LocalDateTime.ofInstant(Instant.ofEpochMilli(dateTimestamp), ZoneId.systemDefault())
-            .format(DateTimeFormatter.ofPattern("MMM dd, yyyy HH:mm"))
+    // In edit mode wait for the transaction to be available, then freeze a copy to edit.
+    var original by remember { mutableStateOf<Transaction?>(null) }
+    LaunchedEffect(transactionId, monthlyData.transactions) {
+        if (transactionId != null && original == null) {
+            original = monthlyData.transactions.find { it.id == transactionId }
+        }
     }
 
-    // Helper to calculate default preset concept name
-    fun getPresetConceptName(): String {
-        return when (selectedType) {
-            TransactionType.TRANSFER -> "Transfer"
-            TransactionType.LOAN_GIVEN -> {
-                val person = monthlyData.persons.find { it.id == selectedPersonId }
-                if (person != null) "Loan to ${person.name}" else "Loan given"
+    val drafts = remember(original?.id) {
+        mutableStateListOf(original?.let { TransactionDraft.from(it) } ?: TransactionDraft())
+    }
+    val pagerState = rememberPagerState(pageCount = { drafts.size })
+    val scope = rememberCoroutineScope()
+
+    var isSubmitting by remember { mutableStateOf(false) }
+    var keypadVisible by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = keypadVisible) { keypadVisible = false }
+
+    // --- Collapsing batch strip -------------------------------------------------------------
+    // Scrolling the form down hides the strip; any upward scroll brings it straight back
+    // ("enter always"). The strip is laid out at its natural height and only its visible height
+    // shrinks, so the pager below grows into the freed space.
+    var stripOffsetPx by remember { mutableFloatStateOf(0f) }
+    var stripHeightPx by remember { mutableFloatStateOf(0f) }
+    val stripConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                stripOffsetPx = (stripOffsetPx + available.y).coerceIn(-stripHeightPx, 0f)
+                return Offset.Zero
             }
-            TransactionType.LOAN_TAKEN -> {
-                val person = monthlyData.persons.find { it.id == selectedPersonId }
-                if (person != null) "Loan from ${person.name}" else "Loan received"
-            }
-            else -> {
-                val subcategory = monthlyData.subcategories.find { it.id == selectedSubCategoryId }
-                if (subcategory != null) {
-                    subcategory.name
-                } else {
-                    monthlyData.categories.find { it.id == selectedCategoryId }?.name ?: ""
+        }
+    }
+    // Always show the strip again when the user changes page or the batch size changes.
+    LaunchedEffect(pagerState.currentPage, drafts.size) { stripOffsetPx = 0f }
+
+    fun save() {
+        if (isSubmitting) return
+        if (isEditing) {
+            val base = original ?: return
+            val draft = drafts[0]
+            if (!draft.isValid) return
+            isSubmitting = true
+            viewModel.updateTransaction(draft.toTransaction(base))
+        } else {
+            val valid = drafts.filter { it.isValid }
+            if (valid.isEmpty()) return
+            isSubmitting = true
+            viewModel.addTransactions(valid.map { it.toTransaction() })
+        }
+        onNavigateBack()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
+    ) {
+        TopAppBar(
+            title = {
+                Text(
+                    text = when {
+                        isEditing -> "Edit Transaction"
+                        drafts.size > 1 -> "Transactions (${pagerState.currentPage + 1}/${drafts.size})"
+                        else -> "New Transaction"
+                    },
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            navigationIcon = {
+                IconButton(onClick = onNavigateBack, enabled = !isSubmitting) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                 }
-            }
-        }
-    }
-
-    // Initialize defaults
-    LaunchedEffect(monthlyData.wallets) {
-        if (selectedWalletId.isEmpty() && monthlyData.wallets.isNotEmpty()) {
-            selectedWalletId = monthlyData.wallets.first().id
-        }
-    }
-
-    // Set default category when list is available
-    LaunchedEffect(monthlyData.categories, selectedType) {
-        val filtered = monthlyData.categories.filter { it.type == selectedType }
-        if (selectedCategoryId.isEmpty() || monthlyData.categories.none { it.id == selectedCategoryId && it.type == selectedType }) {
-            selectedCategoryId = filtered.firstOrNull()?.id ?: ""
-            selectedSubCategoryId = null
-        }
-    }
-
-    // When category or type changes, default subcategory to General
-    LaunchedEffect(selectedCategoryId) {
-        val generalSub = monthlyData.subcategories.find { it.categoryId == selectedCategoryId && it.name == "General" }
-        selectedSubCategoryId = generalSub?.id ?: monthlyData.subcategories.firstOrNull { it.categoryId == selectedCategoryId }?.id
-        if (concept.isBlank()) {
-            concept = getPresetConceptName()
-        }
-    }
-
-    LaunchedEffect(selectedSubCategoryId) {
-        if (concept.isBlank()) {
-            concept = getPresetConceptName()
-        }
-    }
-
-    LaunchedEffect(selectedType) {
-        selectedSubCategoryId = null
-        if (concept.isBlank()) {
-            concept = getPresetConceptName()
-        }
-    }
-
-    LaunchedEffect(selectedPersonId) {
-        if (concept.isBlank()) {
-            concept = getPresetConceptName()
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { 
-                    Text(
-                        text = when(selectedType) {
-                            TransactionType.TRANSFER -> "New Transfer"
-                            TransactionType.LOAN_GIVEN -> "Lend Money"
-                            TransactionType.LOAN_TAKEN -> "Borrow Money"
-                            else -> "New Transaction"
-                        },
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            },
+            actions = {
+                if (isEditing) {
+                    IconButton(onClick = { showDeleteConfirm = true }, enabled = !isSubmitting && original != null) {
+                        Icon(Icons.Default.Delete, contentDescription = "Delete transaction", tint = MaterialTheme.colorScheme.error)
                     }
                 }
-            )
+            },
+            windowInsets = WindowInsets(0)
+        )
+
+        if (isEditing && original == null) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            return@Column
         }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Amount Field
-            OutlinedTextField(
-                value = amount,
-                onValueChange = { input ->
-                    val sanitized = input.replace(',', '.')
-                    if (sanitized.isEmpty() || sanitized.all { char -> char.isDigit() || char == '.' }) {
-                        if (sanitized.count { it == '.' } <= 1) {
-                            amount = sanitized
+
+        Column(modifier = Modifier.weight(1f).nestedScroll(stripConnection)) {
+            if (!isEditing) {
+                Box(
+                    modifier = Modifier
+                        .clipToBounds()
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints)
+                            val visible = (placeable.height + stripOffsetPx).roundToInt().coerceAtLeast(0)
+                            layout(placeable.width, visible) {
+                                placeable.placeRelative(0, stripOffsetPx.roundToInt())
+                            }
                         }
-                    }
-                },
-                label = { Text("Amount") },
-                prefix = { Text("$") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth(),
-                textStyle = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                singleLine = true
-            )
-
-            // Concept Field with Reset Button
-            OutlinedTextField(
-                value = concept,
-                onValueChange = { concept = it },
-                label = { Text("Concept") },
-                trailingIcon = {
-                    IconButton(onClick = { concept = getPresetConceptName() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Reset Concept")
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-
-            // Date Picker Field
-            OutlinedCard(
-                onClick = { showDatePicker = true },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp).fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.CalendarToday, contentDescription = null)
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text("Date & Time", style = MaterialTheme.typography.labelMedium)
-                            Text(formattedDate, style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
-                    Icon(Icons.Default.Edit, contentDescription = "Edit Date", modifier = Modifier.size(20.dp))
-                }
-            }
-
-            // Type Selector
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                TransactionTypeButton(
-                    text = "Expense",
-                    isSelected = selectedType == TransactionType.EXPENSE,
-                    onClick = { selectedType = TransactionType.EXPENSE },
-                    color = ExpenseColor,
-                    modifier = Modifier.weight(1f)
-                )
-                TransactionTypeButton(
-                    text = "Income",
-                    isSelected = selectedType == TransactionType.INCOME,
-                    onClick = { selectedType = TransactionType.INCOME },
-                    color = IncomeColor,
-                    modifier = Modifier.weight(1f)
-                )
-                TransactionTypeButton(
-                    text = "Transfer",
-                    isSelected = selectedType == TransactionType.TRANSFER,
-                    onClick = { selectedType = TransactionType.TRANSFER },
-                    color = TransferColor,
-                    modifier = Modifier.weight(1f)
-                )
-                TransactionTypeButton(
-                    text = "Lend",
-                    isSelected = selectedType == TransactionType.LOAN_GIVEN,
-                    onClick = { selectedType = TransactionType.LOAN_GIVEN },
-                    color = LoanColor,
-                    modifier = Modifier.weight(1f)
-                )
-                TransactionTypeButton(
-                    text = "Borrow",
-                    isSelected = selectedType == TransactionType.LOAN_TAKEN,
-                    onClick = { selectedType = TransactionType.LOAN_TAKEN },
-                    color = LoanColor,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Text(if (selectedType == TransactionType.TRANSFER) "From Wallet" else "Select Wallet", style = MaterialTheme.typography.titleMedium)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(monthlyData.wallets) { wallet ->
-                    val isSelected = wallet.id == selectedWalletId
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { selectedWalletId = wallet.id },
-                        label = { Text(wallet.name) },
-                        leadingIcon = if (isSelected) {
-                            { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                        } else null
+                    BatchStrip(
+                        drafts = drafts,
+                        pagerState = pagerState,
+                        enabled = !isSubmitting,
+                        onSelect = { page -> scope.launch { pagerState.animateScrollToPage(page) } },
+                        onAdd = {
+                            drafts.add(TransactionDraft())
+                            scope.launch { pagerState.animateScrollToPage(drafts.size - 1) }
+                        },
+                        onRemoveCurrent = {
+                            val toRemove = pagerState.currentPage
+                            drafts.removeAt(toRemove)
+                            scope.launch { pagerState.animateScrollToPage((toRemove - 1).coerceAtLeast(0)) }
+                        },
+                        modifier = Modifier.onSizeChanged { stripHeightPx = it.height.toFloat() }
                     )
                 }
             }
 
-            if (selectedType == TransactionType.TRANSFER) {
-                Text("To Wallet", style = MaterialTheme.typography.titleMedium)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(monthlyData.wallets) { wallet ->
-                        if (wallet.id != selectedWalletId) {
-                            val isSelected = wallet.id == toWalletId
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { toWalletId = wallet.id },
-                                label = { Text(wallet.name) },
-                                leadingIcon = if (isSelected) {
-                                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                                } else null
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            ) { page ->
+                val draft = drafts.getOrNull(page) ?: return@HorizontalPager
+                TransactionFormContent(
+                    draft = draft,
+                    viewModel = viewModel,
+                    keypadVisible = keypadVisible,
+                    onAmountClick = { keypadVisible = true },
+                    onTextInputFocused = { keypadVisible = false },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+
+        // Docked keypad: it is a sibling below the pager, so the pager's viewport shrinks and the
+        // pinned amount display can never end up underneath it.
+        AnimatedVisibility(
+            visible = keypadVisible,
+            enter = expandVertically(),
+            exit = shrinkVertically()
+        ) {
+            val current = drafts.getOrNull(pagerState.currentPage)
+            if (current != null) {
+                Surface(
+                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                    tonalElevation = 12.dp,
+                    shadowElevation = 12.dp,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Amount",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(start = 4.dp)
                             )
+                            TextButton(onClick = { keypadVisible = false }) {
+                                Text("Done", fontWeight = FontWeight.Bold)
+                            }
                         }
-                    }
-                }
-            } else if (selectedType == TransactionType.LOAN_GIVEN || selectedType == TransactionType.LOAN_TAKEN) {
-                Text("Select Person", style = MaterialTheme.typography.titleMedium)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(monthlyData.persons) { person ->
-                        val isSelected = person.id == selectedPersonId
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { selectedPersonId = person.id },
-                            label = { Text(person.name) },
-                            leadingIcon = if (isSelected) {
-                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                            } else null
+                        NumericKeypad(
+                            currentValue = current.amountExpression,
+                            onValueChange = { current.amountExpression = it }
                         )
                     }
+                }
+            }
+        }
+
+        if (!keypadVisible) {
+            ActionBar(
+                isEditing = isEditing,
+                batchSize = drafts.size,
+                validCount = drafts.count { it.isValid },
+                canSave = if (isEditing) drafts[0].isValid else drafts.any { it.isValid },
+                isSubmitting = isSubmitting,
+                onSave = ::save
+            )
+        }
+    }
+
+    if (showDeleteConfirm && original != null) {
+        ConfirmDeleteDialog(
+            title = "Delete transaction?",
+            message = "This permanently deletes this transaction. This cannot be undone.",
+            onConfirm = {
+                viewModel.deleteTransaction(original!!.id)
+                onNavigateBack()
+            },
+            onDismiss = { showDeleteConfirm = false }
+        )
+    }
+}
+
+/** Batch navigation: prev / numbered draft chips / next, plus add and remove-current. */
+@Composable
+private fun BatchStrip(
+    drafts: List<TransactionDraft>,
+    pagerState: PagerState,
+    enabled: Boolean,
+    onSelect: (Int) -> Unit,
+    onAdd: () -> Unit,
+    onRemoveCurrent: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val current = pagerState.currentPage
+    val listState = rememberLazyListState()
+    LaunchedEffect(current) { listState.animateScrollToItem(current) }
+
+    Surface(modifier = modifier.fillMaxWidth(), tonalElevation = 2.dp) {
+        Row(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (drafts.size > 1) {
+                IconButton(onClick = { onSelect(current - 1) }, enabled = enabled && current > 0) {
+                    Icon(Icons.AutoMirrored.Filled.NavigateBefore, contentDescription = "Previous transaction")
+                }
+                LazyRow(
+                    state = listState,
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    itemsIndexed(drafts) { index, draft ->
+                        val amount = draft.evaluatedAmount
+                        FilterChip(
+                            selected = index == current,
+                            onClick = { onSelect(index) },
+                            enabled = enabled,
+                            label = { Text(if (amount > 0.0) "${index + 1} · ${formatCurrency(amount)}" else "${index + 1}") },
+                            leadingIcon = {
+                                Icon(
+                                    if (draft.isValid) Icons.Default.Done else Icons.Default.ErrorOutline,
+                                    contentDescription = if (draft.isValid) "Ready" else "Incomplete",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        )
+                    }
+                }
+                IconButton(onClick = { onSelect(current + 1) }, enabled = enabled && current < drafts.size - 1) {
+                    Icon(Icons.AutoMirrored.Filled.NavigateNext, contentDescription = "Next transaction")
+                }
+                IconButton(onClick = onRemoveCurrent, enabled = enabled) {
+                    Icon(Icons.Default.Delete, contentDescription = "Remove this transaction")
+                }
+                IconButton(onClick = onAdd, enabled = enabled) {
+                    Icon(Icons.Default.Add, contentDescription = "Add another transaction")
                 }
             } else {
-                Text("Select Category", style = MaterialTheme.typography.titleMedium)
-                val filteredCategories = monthlyData.categories.filter { it.type == selectedType }
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    filteredCategories.forEach { category ->
-                        val isSelected = category.id == selectedCategoryId
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { selectedCategoryId = category.id },
-                            label = { Text(category.name) },
-                            leadingIcon = if (isSelected) {
-                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                            } else null
-                        )
-                    }
-                }
-
-                // Subcategory Selection (Optional)
-                val availableSubcategories = monthlyData.subcategories.filter { it.categoryId == selectedCategoryId }
-                if (availableSubcategories.isNotEmpty()) {
-                    Text("Select Subcategory (Optional)", style = MaterialTheme.typography.titleMedium)
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterChip(
-                            selected = selectedSubCategoryId == null,
-                            onClick = { selectedSubCategoryId = null },
-                            label = { Text("None / General") },
-                            leadingIcon = if (selectedSubCategoryId == null) {
-                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                            } else null
-                        )
-                        availableSubcategories.forEach { sub ->
-                            val isSelected = sub.id == selectedSubCategoryId
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { selectedSubCategoryId = sub.id },
-                                label = { Text(sub.name) },
-                                leadingIcon = if (isSelected) {
-                                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                                } else null
-                            )
-                        }
-                    }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onAdd, enabled = enabled) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Add another")
                 }
             }
-
-            if (monthlyData.savingGoals.isNotEmpty()) {
-                Text("Link to Saving Goal (Optional)", style = MaterialTheme.typography.titleMedium)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item {
-                        FilterChip(
-                            selected = selectedSavingGoalId == null,
-                            onClick = { selectedSavingGoalId = null },
-                            label = { Text("None") },
-                            leadingIcon = if (selectedSavingGoalId == null) {
-                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                            } else null
-                        )
-                    }
-                    items(monthlyData.savingGoals) { goal ->
-                        val isSelected = goal.id == selectedSavingGoalId
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { selectedSavingGoalId = goal.id },
-                            label = { Text(goal.name) },
-                            leadingIcon = if (isSelected) {
-                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                            } else null
-                        )
-                    }
-                }
-            }
-
-            OutlinedTextField(
-                value = note,
-                onValueChange = { note = it },
-                label = { Text("Note (Optional)") },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Button(
-                onClick = {
-                    val amt = amount.toDoubleOrNull() ?: 0.0
-                    when (selectedType) {
-                        TransactionType.TRANSFER -> {
-                            if (amt > 0 && selectedWalletId.isNotEmpty() && toWalletId.isNotEmpty()) {
-                                viewModel.addTransfer(amt, note, selectedWalletId, toWalletId, timestamp = dateTimestamp)
-                                onNavigateBack()
-                            }
-                        }
-                        TransactionType.LOAN_GIVEN, TransactionType.LOAN_TAKEN -> {
-                            if (amt > 0 && selectedWalletId.isNotEmpty() && selectedPersonId.isNotEmpty()) {
-                                viewModel.addTransaction(
-                                    amount = amt,
-                                    note = note,
-                                    categoryId = "",
-                                    walletId = selectedWalletId,
-                                    type = selectedType,
-                                    personId = selectedPersonId,
-                                    concept = concept,
-                                    timestamp = dateTimestamp,
-                                    savingGoalId = selectedSavingGoalId
-                                )
-                                onNavigateBack()
-                            }
-                        }
-                        else -> {
-                            if (amt > 0 && selectedWalletId.isNotEmpty() && selectedCategoryId.isNotEmpty()) {
-                                viewModel.addTransaction(
-                                    amount = amt,
-                                    note = note,
-                                    categoryId = selectedCategoryId,
-                                    walletId = selectedWalletId,
-                                    type = selectedType,
-                                    concept = concept,
-                                    subCategoryId = selectedSubCategoryId,
-                                    timestamp = dateTimestamp,
-                                    savingGoalId = selectedSavingGoalId
-                                )
-                                onNavigateBack()
-                            }
-                        }
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-                shape = RoundedCornerShape(16.dp),
-                enabled = concept.isNotBlank() && when (selectedType) {
-                    TransactionType.TRANSFER -> amount.isNotEmpty() && selectedWalletId.isNotEmpty() && toWalletId.isNotEmpty()
-                    TransactionType.LOAN_GIVEN, TransactionType.LOAN_TAKEN -> amount.isNotEmpty() && selectedWalletId.isNotEmpty() && selectedPersonId.isNotEmpty()
-                    else -> amount.isNotEmpty() && selectedWalletId.isNotEmpty() && selectedCategoryId.isNotEmpty()
-                }
-            ) {
-                Text("Confirm", style = MaterialTheme.typography.titleMedium)
-            }
-        }
-    }
-
-    if (showDatePicker) {
-        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = dateTimestamp)
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    datePickerState.selectedDateMillis?.let { millis ->
-                        val oldDateTime = LocalDateTime.ofInstant(Instant.ofEpochMilli(dateTimestamp), ZoneId.systemDefault())
-                        val newDate = Instant.ofEpochMilli(millis).atZone(ZoneId.of("UTC")).toLocalDate()
-                        val newDateTime = oldDateTime.withYear(newDate.year).withMonth(newDate.monthValue).withDayOfMonth(newDate.dayOfMonth)
-                        dateTimestamp = newDateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                    }
-                    showDatePicker = false
-                }) { Text("OK") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
-            }
-        ) {
-            DatePicker(state = datePickerState)
         }
     }
 }
 
 @Composable
-fun TransactionTypeButton(
-    text: String,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    color: Color,
-    modifier: Modifier = Modifier
+private fun ActionBar(
+    isEditing: Boolean,
+    batchSize: Int,
+    validCount: Int,
+    canSave: Boolean,
+    isSubmitting: Boolean,
+    onSave: () -> Unit
 ) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier.height(48.dp),
-        shape = RoundedCornerShape(12.dp),
-        color = if (isSelected) color else color.copy(alpha = 0.1f),
-        contentColor = if (isSelected) Color.White else color,
-        border = if (isSelected) null else BorderStroke(1.dp, color)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(text, fontWeight = FontWeight.Bold)
+    Surface(tonalElevation = 8.dp, shadowElevation = 8.dp) {
+        Button(
+            onClick = onSave,
+            enabled = canSave && !isSubmitting,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+                .height(50.dp),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            if (isSubmitting) {
+                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(Icons.Default.Done, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    when {
+                        isEditing -> "Save Changes"
+                        batchSize > 1 -> "Save All ($validCount)"
+                        else -> "Confirm"
+                    }
+                )
+            }
         }
     }
 }

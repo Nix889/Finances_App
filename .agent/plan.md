@@ -1,3 +1,5 @@
+> **Historical document.** This is the original build plan (Tasks 1-8). It predates the move from JSON files to Room, so references to JSON storage, a storage-directory picker and `JsonFinanceRepository` are obsolete (removed; see `REMEDIATION_SUMMARY.md`). For the current design see `docs/App_Architecture.md`; for in-progress work see `.artifacts/`.
+
 # Project Plan
 
 Add a setup feature for the first time using the app:

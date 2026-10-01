@@ -22,6 +22,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import androidx.navigation.compose.*
 import androidx.room.Room
 import com.example.myapplication.data.local.AppDatabase
@@ -362,9 +364,17 @@ fun MainApp(
                         onOpenDrawer = { scope.launch { drawerState.open() } }
                     )
                 }
-                composable(Screen.TransactionEntry.route) {
+                composable(
+                    route = Screen.TransactionEntry.PATTERN,
+                    arguments = listOf(navArgument(Screen.TransactionEntry.ARG_ID) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    })
+                ) { backStackEntry ->
                     TransactionEntryScreen(
                         viewModel = financeViewModel,
+                        transactionId = backStackEntry.arguments?.getString(Screen.TransactionEntry.ARG_ID),
                         onNavigateBack = { navController.popBackStack() }
                     )
                 }
@@ -396,7 +406,9 @@ fun MainApp(
                 composable(Screen.TransactionList.route) {
                     TransactionListScreen(
                         viewModel = financeViewModel,
-                        onOpenDrawer = { scope.launch { drawerState.open() } }
+                        onOpenDrawer = { scope.launch { drawerState.open() } },
+                        onNavigateToTransactionEntry = { navController.navigate(Screen.TransactionEntry.route) },
+                        onNavigateToEditTransaction = { id -> navController.navigate(Screen.TransactionEntry.edit(id)) }
                     )
                 }
                 composable("saving_goals") {

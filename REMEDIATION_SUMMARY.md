@@ -1,5 +1,7 @@
 # Remediation Summary — Vibrant Finance Manager
 
+> **Status note (2026-10-01):** this summary reflects the state right after the audit remediation (Room schema v5). Later work (expense subcategories, the savings rebuild, per-month budgets, batch transaction entry; schema now v11) is documented in `docs/`. Git history is no longer the single "remediation" commit described below.
+
 Implements the fixes from `AUDIT_REPORT.md`. 42 files changed (+1652/-957 lines). Verified with:
 `./gradlew assembleDebug assembleRelease testDebugUnitTest lintDebug` — all pass, 0 lint errors, 13/13 unit tests pass.
 Debug APK: 20.2MB. **Release APK (minified): 2.6MB** — down from an unminified build that would have shipped ~9 unused libraries.

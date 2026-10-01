@@ -44,6 +44,7 @@ interface FinanceRepository {
     suspend fun deleteWallet(walletId: String, alsoDeleteTransactions: Boolean)
 
     suspend fun insertTransaction(transaction: Transaction)
+    suspend fun insertTransactions(transactions: List<Transaction>)
     suspend fun deleteTransaction(transactionId: String)
 
     suspend fun addCategory(category: Category)

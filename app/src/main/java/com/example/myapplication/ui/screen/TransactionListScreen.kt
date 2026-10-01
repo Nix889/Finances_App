@@ -47,11 +47,12 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun TransactionListScreen(
     viewModel: FinanceViewModel,
-    onOpenDrawer: () -> Unit
+    onOpenDrawer: () -> Unit,
+    onNavigateToTransactionEntry: () -> Unit,
+    onNavigateToEditTransaction: (String) -> Unit
 ) {
     val monthlyData by viewModel.monthlyData.collectAsState()
-    var editingTransaction by remember { mutableStateOf<Transaction?>(null) }
-    
+
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategoryId by remember { mutableStateOf<String?>(null) }
     var selectedSubCategoryId by remember { mutableStateOf<String?>(null) }
@@ -67,6 +68,11 @@ fun TransactionListScreen(
                     }
                 }
             )
+        },
+        floatingActionButton = {
+            FloatingActionButton(onClick = onNavigateToTransactionEntry) {
+                Icon(Icons.Default.Add, contentDescription = "Add Transaction")
+            }
         }
     ) { padding ->
         Column(modifier = Modifier.padding(padding)) {
@@ -194,30 +200,13 @@ fun TransactionListScreen(
                         categoryName = transactionDisplayLabel(transaction, monthlyData.categories, monthlyData.wallets, monthlyData.subcategories),
                         walletName = wallet?.name ?: "Unknown",
                         categories = monthlyData.categories,
-                        onClick = { editingTransaction = transaction }
+                        onClick = { onNavigateToEditTransaction(transaction.id) }
                     )
                 }
             }
         }
     }
 
-    if (editingTransaction != null) {
-        TransactionEditDialog(
-            transaction = editingTransaction!!,
-            categories = monthlyData.categories,
-            subcategories = monthlyData.subcategories,
-            wallets = monthlyData.wallets,
-            onDismiss = { editingTransaction = null },
-            onConfirm = { updated ->
-                viewModel.updateTransaction(updated)
-                editingTransaction = null
-            },
-            onDelete = {
-                viewModel.deleteTransaction(editingTransaction!!.id)
-                editingTransaction = null
-            }
-        )
-    }
 }
 
 @Composable

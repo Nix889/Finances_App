@@ -8,6 +8,8 @@ The app uses a dual-lock system (Pattern + Biometric) implemented in `MainActivi
 ### Security Features:
 - **Hashing**: The unlock pattern is never stored as an image or a list of dots. It is "Hashed" using a "Salt" (random string) in `PatternSecurity.kt`. This means even if someone gets the database, they cannot reverse-engineer your pattern.
 - **Lockout Timer**: After 5 failed attempts, the app locks the user out for a period (starting at 30 seconds and increasing up to 5 minutes). This prevents "brute force" attacks.
+- **Recovery**: "Forgot pattern?" performs a full local wipe (`util/AppReset.kt`) after double confirmation, since the hash cannot be reversed.
+- **Re-lock timer**: uses `SystemClock.elapsedRealtime()`, so changing the device clock does not bypass it.
 - **Biometrics**: Uses standard Android BiometricPrompt (Fingerprint/Face) as a shortcut if the user has a pattern set.
 
 ---
@@ -23,4 +25,8 @@ The app uses a dual-lock system (Pattern + Biometric) implemented in `MainActivi
 
 ## 3. Data Integrity
 - **Rounding Precision**: The app uses `Double` for storage but treats it as a fixed-point decimal by calling `.round()` after every operation. This ensures that `$1.10 + $2.20` equals `$3.30` exactly, avoiding computer math errors like `$3.3000000000000003`.
-- **Database Migrations**: When the app structure changes (e.g., you add a new column to the database), the `Migrations.kt` file ensures your existing data is safely moved to the new structure without being lost.
+- **Backups**: `android:allowBackup="false"`, so the database and preferences are not included in Auto Backup or `adb backup`.
+- **Permissions & dependencies**: no `INTERNET` permission and no networking libraries; the app is fully local.
+- **Release build**: minified and resource-shrunk, with ProGuard rules for Moshi.
+- **Known gaps**: the Room database is **not encrypted at rest** (SQLCipher with a Keystore-wrapped passphrase is a planned follow-up), and money is stored as `Double`.
+- **Database Migrations**: When the app structure changes (e.g., you add a new column to the database), the explicit migrations in `Migrations.kt` (schema v4 to v11 so far) ensure your existing data is safely moved to the new structure without being lost.

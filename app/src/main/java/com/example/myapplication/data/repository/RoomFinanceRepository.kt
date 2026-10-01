@@ -7,6 +7,7 @@ import com.example.myapplication.data.model.*
 import com.example.myapplication.util.round
 import kotlinx.coroutines.flow.*
 import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -324,6 +325,37 @@ class RoomFinanceRepository(
                 }
             } else {
                 recalculateChain(finalTransaction.walletId, correctMonthYear)
+            }
+        }
+    }
+
+    override suspend fun insertTransactions(transactions: List<Transaction>) {
+        db.withTransaction {
+            val affectedWallets = mutableSetOf<String>()
+            val affectedMonths = mutableMapOf<String, String>() // walletId -> earliestMonth
+
+            for (transaction in transactions) {
+                val correctMonthYear = Instant.ofEpochMilli(transaction.dateTimestamp)
+                    .atZone(ZoneId.systemDefault())
+                    .toLocalDate()
+                    .format(DateTimeFormatter.ofPattern("yyyy-MM"))
+
+                val finalTransaction = transaction.copy(monthYear = correctMonthYear)
+                dao.insertTransaction(finalTransaction)
+
+                affectedWallets.add(finalTransaction.walletId)
+                if (finalTransaction.type == TransactionType.TRANSFER && finalTransaction.categoryId.isNotBlank()) {
+                    affectedWallets.add(finalTransaction.categoryId) // target wallet for transfer
+                }
+                val currentOldest = affectedMonths[finalTransaction.walletId]
+                if (currentOldest == null || correctMonthYear < currentOldest) {
+                    affectedMonths[finalTransaction.walletId] = correctMonthYear
+                }
+            }
+
+            for (walletId in affectedWallets) {
+                val oldest = affectedMonths[walletId] ?: LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM"))
+                recalculateChain(walletId, oldest)
             }
         }
     }

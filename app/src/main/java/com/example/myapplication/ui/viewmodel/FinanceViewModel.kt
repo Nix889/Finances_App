@@ -290,6 +290,21 @@ class FinanceViewModel(
         }
     }
 
+    fun addTransactions(transactions: List<Transaction>) {
+        viewModelScope.launch {
+            val rounded = transactions.map { it.copy(amount = it.amount.round()) }
+            repository.insertTransactions(rounded)
+        }
+    }
+
+    fun getTendencyAmount(categoryId: String, subCategoryId: String?): Double? {
+        val txs = monthlyData.value.transactions.filter {
+            it.categoryId == categoryId && (subCategoryId == null || it.subCategoryId == subCategoryId) && it.amount > 0.0
+        }
+        if (txs.isEmpty()) return null
+        return txs.map { it.amount }.average()
+    }
+
     fun updateTransaction(updatedTransaction: Transaction) {
         viewModelScope.launch {
             val finalTransaction = updatedTransaction.copy(amount = updatedTransaction.amount.round())

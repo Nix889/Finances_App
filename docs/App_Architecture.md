@@ -24,6 +24,17 @@ Unlike a simple list of transactions, this app organizes data **by month**.
 > [!IMPORTANT]
 > Because balances are carried forward, changing a transaction in an *old* month will eventually require a "re-sync" of the initial balances for all subsequent months.
 
+### Data entities (Room schema v11)
+`Wallet`, `WalletMonthlyConfig`, `Transaction`, `Category`, `Subcategory` (FK to Category, cascade delete), `Person`, `SavingGoal`, `SavingCategory`, `CategoryBudget`, `SubcategoryBudget`, `SavingCategoryBudget`, `MonthlySavingTarget`.
+
+- **Transaction types**: `INCOME`, `EXPENSE`, `TRANSFER`, `LOAN_GIVEN`, `LOAN_TAKEN`, `ADJUSTMENT` (adds to balance like income).
+- **Transactions** carry optional `subCategoryId`, `savingGoalId`, `personId` and a `concept`; indexed on `monthYear`, `walletId`, `categoryId`, `subCategoryId`, `personId`, `savingGoalId`.
+- **Budgets are per month**: category, subcategory (optionally as a percentage) and saving-category budgets, plus monthly saving-goal targets. On a new month the user is asked (`MonthlyBudgetConfirmationDialog`) whether to copy budgets from the previous month (`copyBudgetsFromPreviousMonth`).
+- **Savings** are organised as `SavingCategory` -> `SavingGoal`, with their own budgets and targets (the "Savings rebuild").
+- **Writes are targeted**: ViewModel mutators call single-entity repository/DAO methods inside `db.withTransaction`. Do not reintroduce the old "snapshot -> wipe month -> reinsert" pattern (it caused lost updates).
+- **Migrations**: explicit `Migration`s 4->5 ... 10->11 in `Migrations.kt` (`ALL_MIGRATIONS`); schema JSONs live in `app/schemas/`. `fallbackToDestructiveMigration()` is not used.
+- **`reconcileGeneralSubcategories()`** runs when a month is seeded, to keep the default "General" subcategories consistent.
+
 ---
 
 ## 3. State Management (StateFlow)
@@ -37,4 +48,18 @@ The app uses `StateFlow` to ensure the UI is always up-to-date.
 ## 4. Key Logic Concepts
 - **Rounding**: All financial calculations MUST use the `.round()` extension (found in `Money.kt`). This prevents floating-point errors (e.g., getting `10.0000000004` instead of `10.00`).
 - **Privacy Mode**: Controlled via `LocalPrivacyMode`. When enabled, it masks amounts (e.g., `$1,200` becomes `••••`) in the UI, but doesn't change the underlying data.
+- **Math input**: the transaction keypad (`ui/components/NumericKeypad.kt`) accepts expressions (`+ - * /`) evaluated by `util/MathEvaluator.kt`; a malformed expression falls back to the plain number or 0.
 - **Security Flag**: The app uses `FLAG_SECURE` in `MainActivity`, which prevents the Android system from taking screenshots or showing the app's content in the "Recents" screen.
+
+---
+
+## 5. Transaction Entry Flow
+Adding (single or batch) and editing share one screen, `TransactionEntryScreen`, which hosts one `TransactionFormContent` per draft in a `HorizontalPager`.
+
+- **Routes**: `transaction_entry` creates; `transaction_entry?transactionId={id}` edits (`Screen.TransactionEntry.edit(id)`). The Transaction List opens the edit route when a row is tapped.
+- **Layout (top to bottom)**: pinned app bar -> collapsing batch strip (hides on scroll down, returns on scroll up; create mode only) -> pager of forms -> docked keypad -> action bar (hidden while the keypad is open).
+- **Amount visibility rule**: each form pins its `AmountDisplay` above the scrolling fields, and the keypad is a *sibling below the pager*, not an overlay. Do not turn the keypad back into an overlay.
+- **Keyboards**: the amount uses the custom `NumericKeypad` (+ `MathEvaluator`); Concept/Note use the system keyboard (`imePadding()` on the screen) and focusing them hides the keypad.
+- **Drafts**: `TransactionDraft` holds form state; `TransactionDraft.from(tx)` / `toTransaction(existing)` are the only conversions between drafts and `Transaction`. Batch save goes through `FinanceViewModel#addTransactions`; edit save through `updateTransaction`.
+
+See `docs/Transaction_UX_Review.md` for the UX analysis and the prioritised improvement backlog.

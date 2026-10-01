@@ -14,9 +14,9 @@ If you want an AI agent to help you modify the app, copy-paste the relevant inst
 > "I want to add a feature for [Feature Description, e.g., 'Tracking Subscriptions'].
 > **Steps:**
 > 1. **Model:** Add a new data class in `data/model/`.
-> 2. **Database:** Update `FinanceDao` and `AppDatabase`. If needed, add a migration in `Migrations.kt`.
+> 2. **Database:** Update `FinanceDao` and `AppDatabase`. Bump `version` (currently 11), add a `Migration` in `Migrations.kt`, append it to `ALL_MIGRATIONS`, and keep the exported schema JSON in `app/schemas/`. Never use destructive fallback.
 > 3. **Repository:** Update `FinanceRepository` (interface) and `RoomFinanceRepository` (implementation).
-> 4. **ViewModel:** Expose a function in `FinanceViewModel` for the new feature.
+> 4. **ViewModel:** Expose a function in `FinanceViewModel` for the new feature. Use targeted single-entity writes, not rewrite-the-whole-month.
 > 5. **UI:** Create a new Screen in `ui/screen/` and add it to `ui/navigation/Screen.kt` and `MainActivity.kt`."
 
 ## Playbook 3: Changing Calculation Logic
@@ -26,7 +26,8 @@ If you want an AI agent to help you modify the app, copy-paste the relevant inst
 > **Rules:**
 > 1. ALL currency math must use `.round()` from `Money.kt`.
 > 2. Primary balance logic is in `MonthlyData.getWalletBalance`.
-> 3. Verify that changes don't break the 'carry forward' logic in `RoomFinanceRepository.rollForwardBalance`."
+> 3. Verify that changes don't break the 'carry forward' logic (`ensureMonthSeeded` in `RoomFinanceRepository`).
+> 4. Add or update unit tests (see `MonthlyDataTest`, `MoneyTest`)."
 
 ## Playbook 4: Security or Auth Changes
 > "I want to modify the [Login/Security] flow.
@@ -34,3 +35,12 @@ If you want an AI agent to help you modify the app, copy-paste the relevant inst
 > 1. Authentication logic is handled in `MainActivity.kt` (using Pattern/Biometric).
 > 2. Pattern hashing logic is in `util/PatternSecurity.kt`.
 > 3. Biometric wrappers are in `util/BiometricAuth.kt`."
+
+## Playbook 5: Changing Transaction Entry
+> "I want to change how transactions are entered/edited.
+> **Context:**
+> 1. The form lives in `ui/screen/TransactionFormContent.kt`; it is hosted by `TransactionEntryScreen`, which handles create, batch and edit (`transactionId` route argument).
+> 2. Amount input uses `NumericKeypad` + `MathEvaluator`.
+> 3. Batch saves go through `FinanceViewModel#addTransactions` -> `insertTransactions` (atomic).
+> 4. Keep the amount display pinned and the keypad docked below the pager (never an overlay). Use `TransactionDraft.toTransaction` for conversions.
+> 5. See `docs/Transaction_UX_Review.md` for the improvement backlog."

@@ -8,18 +8,25 @@ Use this map to find the specific files that control the features you want to mo
 | :--- | :--- | :--- |
 | **Home Dashboard** | `ui/screen/HomeScreen.kt` | `FinanceViewModel#monthlyData` |
 | **Transactions List** | `ui/screen/TransactionListScreen.kt` | `FinanceViewModel#getTransactionsForRange` |
-| **Adding Transactions** | `ui/screen/TransactionEntryScreen.kt` | `FinanceViewModel#insertTransaction` |
+| **Adding Transactions** | `ui/screen/TransactionEntryScreen.kt` (create, batch and edit; routes in `ui/navigation/Screen.kt`), form in `ui/screen/TransactionFormContent.kt`, keypad in `ui/components/NumericKeypad.kt` | `FinanceViewModel#addTransaction`, `addTransactions` (batch), `updateTransaction`, `getTendencyAmount` |
+| **Transfers** | Transaction entry (TRANSFER type) | `FinanceViewModel#addTransfer` |
+| **Loans & Debts** | `ui/screen/LoanManagementScreen.kt` | `FinanceViewModel#addPerson`, `deletePerson` |
 | **Statistics & Charts** | `ui/screen/StatisticsScreen.kt` | `FinanceViewModel#monthlyData` |
 | **Wallets Management** | `ui/screen/WalletManagementScreen.kt` | `FinanceViewModel#addWallet`, `deleteWallet` |
-| **Categories & Budgets** | `ui/screen/CategoryManagementScreen.kt` | `FinanceViewModel#updateCategoryBudget` |
-| **Savings Goals** | `ui/screen/SavingGoalsScreen.kt` | `FinanceViewModel#addSavingGoal` |
-| **Setup Wizard** | `ui/screen/SetupWizardScreen.kt` | `FinanceViewModel#seedInitialData` |
+| **Categories, Subcategories & Budgets** | `ui/screen/CategoryManagementScreen.kt` | `FinanceViewModel#updateCategoryBudget`, `addSubcategory`, `updateSubcategoryBudget` |
+| **Savings (categories, goals, targets)** | `ui/screen/SavingGoalsScreen.kt` (route `saving_goals`) | `FinanceViewModel#addSavingCategory`, `addSavingGoal`, `updateSavingCategoryBudget`, `updateMonthlySavingTarget` |
+| **Monthly budget carry-over prompt** | `ui/components/MonthlyBudgetConfirmationDialog.kt` | `FinanceViewModel#checkMonthlyBudgetConfirmation`, `confirmMonthlyBudget` |
+| **Setup Wizard** (2 steps: wallets, categories) | `ui/screen/SetupWizardScreen.kt` | `FinanceViewModel#seedInitialData` |
+| **App lock** | `ui/screen/PatternLockScreen.kt`, `MainActivity.kt` | `util/PatternSecurity.kt`, `util/BiometricAuth.kt` |
 
 ---
 
 ## 2. Shared Utilities
 These files provide "helper" functions used across the whole app:
 - **Currency Formatting**: `util/CurrencyFormat.kt` — Controls how money amounts look (e.g., "$1,000.00").
+- **Expression Evaluator**: `util/MathEvaluator.kt` parses `+ - * /` for the keypad; `ui/components/NumericKeypad.kt` is its UI.
+- **Category Icons**: `util/CategoryIcons.kt` maps icon names to vector icons.
+- **App Reset**: `util/AppReset.kt` does the full local wipe (used by "Forgot pattern?").
 - **Money Math**: `util/Money.kt` — Contains the `.round()` extension used for all math.
 - **Shared UI Parts**: `ui/components/SharedComponents.kt` — Reusable buttons, cards, and headers.
 - **Navigation**: `ui/navigation/Screen.kt` — Defines the "routes" between different screens.
@@ -27,6 +34,10 @@ These files provide "helper" functions used across the whole app:
 ---
 
 ## 3. Data Storage (The "Brain")
-- **Database Definition**: `data/local/AppDatabase.kt`
+- **Database Definition**: `data/local/AppDatabase.kt` (version 11, schemas exported to `app/schemas/`)
+- **Migrations**: `data/local/Migrations.kt`. Add a new `Migration` and append it to `ALL_MIGRATIONS` on every schema bump.
+- **Models**: `data/model/*.kt` (`MonthlyData.kt` holds the derived-balance logic).
+- **Legacy JSON import**: `data/repository/MigratingFinanceRepository.kt` wraps `RoomFinanceRepository` and does the one-time import of old JSON files.
+- **Tests**: `app/src/test/.../MoneyTest`, `MonthlyDataTest`, `PatternSecurityTest` (none yet for `MathEvaluator` or batch entry).
 - **SQL Queries**: `data/local/FinanceDao.kt` — Where the raw database commands live.
 - **Repository Implementation**: `data/repository/RoomFinanceRepository.kt` — Orchestrates how data is saved (including the "seed/roll forward" logic).
