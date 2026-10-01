@@ -1,6 +1,13 @@
 package com.example.myapplication.ui.screen
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import com.example.myapplication.LocalPrivacyMode
+import com.example.myapplication.util.formatCurrencyOrMask
+import java.time.LocalDate
+import java.time.YearMonth
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -43,20 +50,48 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun TransactionListScreen(
     viewModel: FinanceViewModel,
     onOpenDrawer: () -> Unit,
     onNavigateToTransactionEntry: () -> Unit,
-    onNavigateToEditTransaction: (String) -> Unit
+    onNavigateToEditTransaction: (String) -> Unit,
+    onNavigateToDuplicateTransaction: (String) -> Unit
 ) {
     val monthlyData by viewModel.monthlyData.collectAsState()
+    val monthYear by viewModel.currentMonthYear.collectAsState()
+    val isPrivacyMode = LocalPrivacyMode.current
 
     var searchQuery by remember { mutableStateOf("") }
-    var selectedCategoryId by remember { mutableStateOf<String?>(null) }
-    var selectedSubCategoryId by remember { mutableStateOf<String?>(null) }
-    var selectedWalletId by remember { mutableStateOf<String?>(null) }
+    var filters by remember { mutableStateOf(TransactionFilters()) }
+    var showFilters by remember { mutableStateOf(false) }
+    var showChart by remember { mutableStateOf(false) }
+    var menuForId by remember { mutableStateOf<String?>(null) }
+
+    val filteredTransactions = remember(monthlyData, searchQuery, filters) {
+        val query = searchQuery.trim()
+        monthlyData.transactions
+            .filter { transaction ->
+                if (!filters.matches(transaction)) return@filter false
+                if (query.isEmpty()) return@filter true
+                val label = transactionDisplayLabel(transaction, monthlyData.categories, monthlyData.wallets, monthlyData.subcategories)
+                val walletName = monthlyData.wallets.find { it.id == transaction.walletId }?.name.orEmpty()
+                val subcategoryName = monthlyData.subcategories.find { it.id == transaction.subCategoryId }?.name.orEmpty()
+                transaction.note.contains(query, ignoreCase = true) ||
+                    transaction.concept.contains(query, ignoreCase = true) ||
+                    label.contains(query, ignoreCase = true) ||
+                    walletName.contains(query, ignoreCase = true) ||
+                    subcategoryName.contains(query, ignoreCase = true) ||
+                    formatCurrency(transaction.amount).contains(query, ignoreCase = true)
+            }
+            .sortedByDescending { it.dateTimestamp }
+    }
+
+    val zone = ZoneId.systemDefault()
+    val grouped = remember(filteredTransactions) {
+        filteredTransactions.groupBy { Instant.ofEpochMilli(it.dateTimestamp).atZone(zone).toLocalDate() }
+    }
 
     Scaffold(
         topBar = {
@@ -76,115 +111,70 @@ fun TransactionListScreen(
         }
     ) { padding ->
         Column(modifier = Modifier.padding(padding)) {
-            // Filter Bar
-            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+            // Month selector
+            val ym = YearMonth.parse(monthYear)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                IconButton(onClick = { viewModel.changeMonth(ym.minusMonths(1).toString()) }) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous month")
+                }
+                Text(
+                    ym.format(DateTimeFormatter.ofPattern("MMMM yyyy")),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                IconButton(onClick = { viewModel.changeMonth(ym.plusMonths(1).toString()) }) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next month")
+                }
+            }
+
+            // Search + filters button
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     placeholder = { Text("Search transactions...") },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.weight(1f),
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     trailingIcon = if (searchQuery.isNotEmpty()) {
-                        { IconButton(onClick = { searchQuery = "" }) { Icon(Icons.Default.Clear, contentDescription = null) } }
+                        { IconButton(onClick = { searchQuery = "" }) { Icon(Icons.Default.Clear, contentDescription = "Clear search") } }
                     } else null,
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp)
                 )
-                
-                // Category Filter Chips
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    item {
-                        FilterChip(
-                            selected = selectedCategoryId == null,
-                            onClick = {
-                                selectedCategoryId = null
-                                selectedSubCategoryId = null
-                            },
-                            label = { Text("All Categories") }
-                        )
-                    }
-                    items(monthlyData.categories) { category ->
-                        FilterChip(
-                            selected = selectedCategoryId == category.id,
-                            onClick = {
-                                selectedCategoryId = category.id
-                                selectedSubCategoryId = null
-                            },
-                            label = { Text(category.name) }
-                        )
-                    }
-                }
-
-                // Subcategory Filter Chips (when a Category is selected)
-                if (selectedCategoryId != null) {
-                    val availableSubcategories = monthlyData.subcategories.filter { it.categoryId == selectedCategoryId }
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        item {
-                            FilterChip(
-                                selected = selectedSubCategoryId == null,
-                                onClick = { selectedSubCategoryId = null },
-                                label = { Text("All Subcategories") }
-                            )
-                        }
-                        item {
-                            FilterChip(
-                                selected = selectedSubCategoryId == "",
-                                onClick = { selectedSubCategoryId = "" },
-                                label = { Text("General") }
-                            )
-                        }
-                        items(availableSubcategories) { sub ->
-                            FilterChip(
-                                selected = selectedSubCategoryId == sub.id,
-                                onClick = { selectedSubCategoryId = sub.id },
-                                label = { Text(sub.name) }
-                            )
-                        }
+                BadgedBox(badge = {
+                    if (filters.activeCount > 0) Badge { Text(filters.activeCount.toString()) }
+                }) {
+                    FilledTonalIconButton(onClick = { showFilters = true }) {
+                        Icon(Icons.Default.FilterList, contentDescription = "Filters")
                     }
                 }
             }
 
-            // Transaction Chart (Daily Activity)
-            DailyActivityChart(monthlyData.transactions)
+            // Collapsible daily chart (starts collapsed to leave room for the list)
+            TextButton(
+                onClick = { showChart = !showChart },
+                modifier = Modifier.padding(horizontal = 8.dp)
+            ) {
+                Text(if (showChart) "Hide daily activity" else "Show daily activity")
+                Icon(if (showChart) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null)
+            }
+            AnimatedVisibility(visible = showChart) {
+                DailyActivityChart(monthlyData.transactions)
+            }
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 88.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                item {
-                    SectionHeader(title = "History")
-                }
-
-                val filteredTransactions = monthlyData.transactions
-                    .filter { transaction ->
-                        val label = transactionDisplayLabel(transaction, monthlyData.categories, monthlyData.wallets, monthlyData.subcategories)
-                        val walletName = monthlyData.wallets.find { it.id == transaction.walletId }?.name.orEmpty()
-                        val subcategoryName = monthlyData.subcategories.find { it.id == transaction.subCategoryId }?.name.orEmpty()
-                        val amountText = formatCurrency(transaction.amount)
-                        val query = searchQuery.trim()
-                        val matchesSearch = query.isEmpty() ||
-                            transaction.note.contains(query, ignoreCase = true) ||
-                            transaction.concept.contains(query, ignoreCase = true) ||
-                            label.contains(query, ignoreCase = true) ||
-                            walletName.contains(query, ignoreCase = true) ||
-                            subcategoryName.contains(query, ignoreCase = true) ||
-                            amountText.contains(query, ignoreCase = true)
-                        
-                        val matchesCategory = selectedCategoryId == null || transaction.categoryId == selectedCategoryId
-                        val matchesSubCategory = selectedSubCategoryId == null || (if (selectedSubCategoryId == "") transaction.subCategoryId.isNullOrEmpty() else transaction.subCategoryId == selectedSubCategoryId)
-                        val matchesWallet = selectedWalletId == null || transaction.walletId == selectedWalletId
-                        
-                        matchesSearch && matchesCategory && matchesSubCategory && matchesWallet
-                    }
-                    .sortedByDescending { it.dateTimestamp }
-
                 if (filteredTransactions.isEmpty()) {
                     item {
                         EmptyState(
@@ -192,21 +182,87 @@ fun TransactionListScreen(
                         )
                     }
                 }
-                items(filteredTransactions) { transaction ->
-                    val wallet = monthlyData.wallets.find { it.id == transaction.walletId }
-
-                    TransactionCard(
-                        transaction = transaction,
-                        categoryName = transactionDisplayLabel(transaction, monthlyData.categories, monthlyData.wallets, monthlyData.subcategories),
-                        walletName = wallet?.name ?: "Unknown",
-                        categories = monthlyData.categories,
-                        onClick = { onNavigateToEditTransaction(transaction.id) }
-                    )
+                grouped.forEach { (day, dayTransactions) ->
+                    stickyHeader(key = "day-$day") {
+                        DayHeader(day, dayTransactions, isPrivacyMode)
+                    }
+                    items(dayTransactions, key = { it.id }) { transaction ->
+                        val wallet = monthlyData.wallets.find { it.id == transaction.walletId }
+                        Box {
+                            TransactionCard(
+                                transaction = transaction,
+                                categoryName = transactionDisplayLabel(transaction, monthlyData.categories, monthlyData.wallets, monthlyData.subcategories),
+                                walletName = wallet?.name ?: "Unknown",
+                                categories = monthlyData.categories,
+                                onClick = { onNavigateToEditTransaction(transaction.id) },
+                                onLongClick = { menuForId = transaction.id }
+                            )
+                            DropdownMenu(
+                                expanded = menuForId == transaction.id,
+                                onDismissRequest = { menuForId = null }
+                            ) {
+                                if (transaction.type != TransactionType.ADJUSTMENT) {
+                                    DropdownMenuItem(
+                                        text = { Text("Duplicate") },
+                                        leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                                        onClick = {
+                                            menuForId = null
+                                            onNavigateToDuplicateTransaction(transaction.id)
+                                        }
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                    onClick = {
+                                        menuForId = null
+                                        viewModel.deleteTransaction(transaction.id)
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 
+    if (showFilters) {
+        TransactionFilterSheet(
+            filters = filters,
+            monthlyData = monthlyData,
+            onFiltersChange = { filters = it },
+            onDismiss = { showFilters = false }
+        )
+    }
+}
+
+/** Sticky "Today / Yesterday / Mon, Sep 12" header with that day's net total (transfers excluded). */
+@Composable
+private fun DayHeader(day: LocalDate, transactions: List<Transaction>, isPrivacyMode: Boolean) {
+    val today = LocalDate.now()
+    val label = when (day) {
+        today -> "Today"
+        today.minusDays(1) -> "Yesterday"
+        else -> day.format(DateTimeFormatter.ofPattern("EEE, MMM d"))
+    }
+    val net = transactions
+        .filter { it.type != TransactionType.TRANSFER }
+        .sumOf { if (it.type == TransactionType.INCOME || it.type == TransactionType.LOAN_TAKEN) it.amount else -it.amount }
+    Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(
+                formatCurrencyOrMask(net, isPrivacyMode),
+                style = MaterialTheme.typography.labelLarge,
+                color = if (net >= 0) IncomeColor else ExpenseColor
+            )
+        }
+    }
 }
 
 @Composable
@@ -261,13 +317,15 @@ fun DailyActivityChart(transactions: List<Transaction>) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TransactionCard(
     transaction: Transaction,
     categoryName: String,
     walletName: String,
     categories: List<Category>,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
 ) {
     val date = LocalDateTime.ofInstant(Instant.ofEpochMilli(transaction.dateTimestamp), ZoneId.systemDefault())
     val formatter = DateTimeFormatter.ofPattern("MMM dd, HH:mm")
@@ -287,7 +345,7 @@ fun TransactionCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() },
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
@@ -331,267 +389,5 @@ fun TransactionCard(
             }
             StandardTransactionAmount(transaction)
         }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
-@Composable
-fun TransactionEditDialog(
-    transaction: Transaction,
-    categories: List<Category>,
-    subcategories: List<Subcategory>,
-    wallets: List<Wallet>,
-    onDismiss: () -> Unit,
-    onConfirm: (Transaction) -> Unit,
-    onDelete: () -> Unit
-) {
-    var amount by remember { mutableStateOf(transaction.amount.toString()) }
-    var concept by remember { 
-        mutableStateOf(
-            transaction.concept.ifEmpty {
-                transactionDisplayLabel(transaction, categories, wallets, subcategories)
-            }
-        ) 
-    }
-    var note by remember { mutableStateOf(transaction.note) }
-    var selectedWalletId by remember { mutableStateOf(transaction.walletId) }
-    var selectedCategoryId by remember { mutableStateOf(transaction.categoryId) }
-    var selectedSubCategoryId by remember { mutableStateOf(transaction.subCategoryId) }
-    var dateTimestamp by remember { mutableStateOf(transaction.dateTimestamp) }
-
-    var showDatePicker by remember { mutableStateOf(false) }
-    var showDeleteConfirm by remember { mutableStateOf(false) }
-    
-    val requiresCategory = transaction.type == TransactionType.EXPENSE || transaction.type == TransactionType.INCOME
-    val isTransfer = transaction.type == TransactionType.TRANSFER
-
-    fun getPresetConceptName(): String {
-        return when (transaction.type) {
-            TransactionType.TRANSFER -> "Transfer"
-            TransactionType.LOAN_GIVEN -> "Loan given"
-            TransactionType.LOAN_TAKEN -> "Loan received"
-            else -> {
-                val subcategory = subcategories.find { it.id == selectedSubCategoryId }
-                if (subcategory != null) {
-                    subcategory.name
-                } else {
-                    categories.find { it.id == selectedCategoryId }?.name ?: ""
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(selectedCategoryId) {
-        if (concept.isBlank()) {
-            concept = getPresetConceptName()
-        }
-    }
-
-    LaunchedEffect(selectedSubCategoryId) {
-        if (concept.isBlank()) {
-            concept = getPresetConceptName()
-        }
-    }
-    
-    val amountValue = amount.toDoubleOrNull()
-    val isValid = amountValue != null && amountValue > 0.0 && selectedWalletId.isNotBlank() &&
-        (!requiresCategory || selectedCategoryId.isNotBlank())
-
-    val date = LocalDateTime.ofInstant(Instant.ofEpochMilli(dateTimestamp), ZoneId.systemDefault())
-    val dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
-
-    if (showDatePicker) {
-        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = dateTimestamp)
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    datePickerState.selectedDateMillis?.let { millis ->
-                        val selectedDateUtc = Instant.ofEpochMilli(millis).atZone(ZoneId.of("UTC")).toLocalDate()
-                        val updatedDateTime = date.withYear(selectedDateUtc.year)
-                            .withMonth(selectedDateUtc.monthValue)
-                            .withDayOfMonth(selectedDateUtc.dayOfMonth)
-                        
-                        dateTimestamp = updatedDateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                    }
-                    showDatePicker = false
-                }) { Text("OK") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
-            }
-        ) {
-            DatePicker(state = datePickerState)
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Edit Transaction") },
-        text = {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item {
-                    OutlinedTextField(
-                        value = amount,
-                        onValueChange = { input ->
-                            val sanitized = input.replace(',', '.')
-                            if (sanitized.isEmpty() || sanitized.all { char -> char.isDigit() || char == '.' }) {
-                                if (sanitized.count { it == '.' } <= 1) {
-                                    amount = sanitized
-                                }
-                            }
-                        },
-                        label = { Text("Amount") },
-                        prefix = { Text("$") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                item {
-                    OutlinedTextField(
-                        value = concept,
-                        onValueChange = { concept = it },
-                        label = { Text("Concept") },
-                        trailingIcon = {
-                            IconButton(onClick = { concept = getPresetConceptName() }) {
-                                Icon(Icons.Default.Refresh, contentDescription = "Reset Concept")
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-                }
-                item {
-                    OutlinedTextField(
-                        value = note,
-                        onValueChange = { note = it },
-                        label = { Text("Note") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text("Date & Time", style = MaterialTheme.typography.labelLarge)
-                            Text(date.format(dateFormatter), style = MaterialTheme.typography.bodyMedium)
-                        }
-                        IconButton(onClick = { showDatePicker = true }) {
-                            Icon(Icons.Default.CalendarToday, contentDescription = "Select Date")
-                        }
-                    }
-                    
-                    Spacer(modifier = Modifier.height(8.dp))
-                    
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf(-24, -1, 1, 24).forEach { hours ->
-                            val label = if (hours > 0) "+${hours}h" else "${hours}h"
-                            SuggestionChip(
-                                onClick = { dateTimestamp += hours * 3600000L },
-                                label = { Text(label) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-                item {
-                    Text("Wallet", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        wallets.filter { !isTransfer || it.id != transaction.categoryId }.forEach { wallet ->
-                            FilterChip(
-                                selected = selectedWalletId == wallet.id,
-                                onClick = { selectedWalletId = wallet.id },
-                                label = { Text(wallet.name) }
-                            )
-                        }
-                    }
-                }
-                if (requiresCategory) {
-                    item {
-                        Text("Category", style = MaterialTheme.typography.labelLarge)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            categories.filter { it.type == transaction.type }.forEach { category ->
-                                FilterChip(
-                                    selected = selectedCategoryId == category.id,
-                                    onClick = { 
-                                        selectedCategoryId = category.id 
-                                        selectedSubCategoryId = null
-                                    },
-                                    label = { Text(category.name) }
-                                )
-                            }
-                        }
-                    }
-
-                    val availableSubcategories = subcategories.filter { it.categoryId == selectedCategoryId }
-                    if (availableSubcategories.isNotEmpty()) {
-                        item {
-                            Text("Subcategory (Optional)", style = MaterialTheme.typography.labelLarge)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                FilterChip(
-                                    selected = selectedSubCategoryId == null,
-                                    onClick = { selectedSubCategoryId = null },
-                                    label = { Text("None / General") }
-                                )
-                                availableSubcategories.forEach { sub ->
-                                    FilterChip(
-                                        selected = selectedSubCategoryId == sub.id,
-                                        onClick = { selectedSubCategoryId = sub.id },
-                                        label = { Text(sub.name) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                item {
-                    Button(
-                        onClick = { showDeleteConfirm = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Delete, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Delete Transaction")
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onConfirm(transaction.copy(
-                        amount = amountValue ?: transaction.amount,
-                        concept = concept,
-                        note = note,
-                        walletId = selectedWalletId,
-                        categoryId = selectedCategoryId,
-                        subCategoryId = if (requiresCategory) selectedSubCategoryId else null,
-                        dateTimestamp = dateTimestamp
-                    ))
-                },
-                enabled = isValid && concept.isNotBlank()
-            ) {
-                Text("Save")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        }
-    )
-
-    if (showDeleteConfirm) {
-        ConfirmDeleteDialog(
-            title = "Delete transaction?",
-            message = "This permanently deletes this transaction. This cannot be undone.",
-            onConfirm = onDelete,
-            onDismiss = { showDeleteConfirm = false }
-        )
     }
 }

@@ -4,9 +4,11 @@ sealed class Screen(val route: String) {
     object Home : Screen("home")
     object TransactionEntry : Screen("transaction_entry") {
         const val ARG_ID = "transactionId"
-        /** NavHost pattern: the id is optional, so plain `route` creates and [edit] edits. */
-        const val PATTERN = "transaction_entry?transactionId={transactionId}"
+        const val ARG_DUPLICATE_ID = "duplicateId"
+        /** NavHost pattern: both ids are optional, so plain `route` creates, [edit] edits, [duplicate] copies. */
+        const val PATTERN = "transaction_entry?transactionId={transactionId}&duplicateId={duplicateId}"
         fun edit(transactionId: String) = "transaction_entry?transactionId=$transactionId"
+        fun duplicate(transactionId: String) = "transaction_entry?duplicateId=$transactionId"
     }
     object Statistics : Screen("statistics")
     object CategoryManagement : Screen("category_management")

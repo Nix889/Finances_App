@@ -379,15 +379,23 @@ fun MainApp(
                 }
                 composable(
                     route = Screen.TransactionEntry.PATTERN,
-                    arguments = listOf(navArgument(Screen.TransactionEntry.ARG_ID) {
-                        type = NavType.StringType
-                        nullable = true
-                        defaultValue = null
-                    })
+                    arguments = listOf(
+                        navArgument(Screen.TransactionEntry.ARG_ID) {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        },
+                        navArgument(Screen.TransactionEntry.ARG_DUPLICATE_ID) {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        }
+                    )
                 ) { backStackEntry ->
                     TransactionEntryScreen(
                         viewModel = financeViewModel,
                         transactionId = backStackEntry.arguments?.getString(Screen.TransactionEntry.ARG_ID),
+                        duplicateId = backStackEntry.arguments?.getString(Screen.TransactionEntry.ARG_DUPLICATE_ID),
                         onNavigateBack = { navController.popBackStack() }
                     )
                 }
@@ -421,7 +429,8 @@ fun MainApp(
                         viewModel = financeViewModel,
                         onOpenDrawer = { scope.launch { drawerState.open() } },
                         onNavigateToTransactionEntry = { navController.navigate(Screen.TransactionEntry.route) },
-                        onNavigateToEditTransaction = { id -> navController.navigate(Screen.TransactionEntry.edit(id)) }
+                        onNavigateToEditTransaction = { id -> navController.navigate(Screen.TransactionEntry.edit(id)) },
+                        onNavigateToDuplicateTransaction = { id -> navController.navigate(Screen.TransactionEntry.duplicate(id)) }
                     )
                 }
                 composable("saving_goals") {

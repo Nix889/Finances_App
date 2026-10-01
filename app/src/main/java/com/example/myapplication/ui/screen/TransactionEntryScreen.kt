@@ -63,25 +63,34 @@ import kotlin.math.roundToInt
 fun TransactionEntryScreen(
     viewModel: FinanceViewModel,
     transactionId: String? = null,
+    /** When set, creates a *new* transaction prefilled from this one (date = now). */
+    duplicateId: String? = null,
     onNavigateBack: () -> Unit
 ) {
     val isEditing = transactionId != null
+    val seedId = transactionId ?: duplicateId
     val monthlyData by viewModel.monthlyData.collectAsState()
 
-    // In edit mode wait for the transaction to be available, then freeze a copy to edit.
-    var original by remember { mutableStateOf<Transaction?>(null) }
-    LaunchedEffect(transactionId, monthlyData.transactions) {
-        if (transactionId != null && original == null) {
-            original = monthlyData.transactions.find { it.id == transactionId }
+    // Wait for the source transaction to be available, then freeze a copy of it.
+    var seed by remember { mutableStateOf<Transaction?>(null) }
+    LaunchedEffect(seedId, monthlyData.transactions) {
+        if (seedId != null && seed == null) {
+            seed = monthlyData.transactions.find { it.id == seedId }
         }
     }
+    // Only an edit keeps the original (to update/undo it); a duplicate saves as a brand-new row.
+    val original = if (isEditing) seed else null
 
     val context = LocalContext.current
     val defaults = remember { EntryDefaults(context) }
     fun newDraft() = TransactionDraft(initialType = defaults.lastType, initialWalletId = defaults.lastWalletId)
 
-    val drafts = remember(original?.id) {
-        mutableStateListOf(original?.let { TransactionDraft.from(it) } ?: newDraft())
+    val drafts = remember(seed?.id) {
+        mutableStateListOf(
+            seed?.let { source ->
+                TransactionDraft.from(source).also { if (!isEditing) it.dateTimestamp = System.currentTimeMillis() }
+            } ?: newDraft()
+        )
     }
     val pagerState = rememberPagerState(pageCount = { drafts.size })
     val scope = rememberCoroutineScope()
@@ -159,6 +168,7 @@ fun TransactionEntryScreen(
                 Text(
                     text = when {
                         isEditing -> "Edit Transaction"
+                        duplicateId != null && drafts.size == 1 -> "Duplicate Transaction"
                         drafts.size > 1 -> "Transactions (${pagerState.currentPage + 1}/${drafts.size})"
                         else -> "New Transaction"
                     },
@@ -190,7 +200,7 @@ fun TransactionEntryScreen(
             windowInsets = WindowInsets(0)
         )
 
-        if (isEditing && original == null) {
+        if (seedId != null && seed == null) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
