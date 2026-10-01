@@ -46,6 +46,7 @@ interface FinanceRepository {
     suspend fun insertTransaction(transaction: Transaction)
     suspend fun insertTransactions(transactions: List<Transaction>)
     suspend fun deleteTransaction(transactionId: String)
+    suspend fun deleteTransactions(transactionIds: List<String>)
 
     suspend fun addCategory(category: Category)
     suspend fun updateCategory(category: Category)

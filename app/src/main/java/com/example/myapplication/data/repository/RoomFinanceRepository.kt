@@ -275,11 +275,15 @@ class RoomFinanceRepository(
 
     override suspend fun deleteWallet(walletId: String, alsoDeleteTransactions: Boolean) {
         db.withTransaction {
-            if (alsoDeleteTransactions) {
+            // Deleting a wallet's transfers changes the *other* wallet's balance too.
+            val partnerRecalc = if (alsoDeleteTransactions) {
+                val removed = dao.getWalletTransactionsForRange(walletId, "0000-00", "9999-99")
                 dao.deleteTransactionsForWallet(walletId)
-            }
+                recalculationStartMonths(removed.map { it to null }) - walletId
+            } else emptyMap()
             dao.deleteWalletConfigsForWallet(walletId)
             dao.deleteWalletById(walletId)
+            recalculateAll(partnerRecalc)
         }
     }
 
@@ -303,70 +307,42 @@ class RoomFinanceRepository(
         }
     }
 
-    override suspend fun insertTransaction(transaction: Transaction) {
-        db.withTransaction {
-            val original = dao.getTransactionById(transaction.id)
-            
-            // Recompute the correct monthYear tag from transaction's timestamp dynamically
-            val correctMonthYear = Instant.ofEpochMilli(transaction.dateTimestamp)
-                .atZone(ZoneId.systemDefault())
-                .toLocalDate()
-                .format(DateTimeFormatter.ofPattern("yyyy-MM"))
-            
-            val finalTransaction = transaction.copy(monthYear = correctMonthYear)
-            dao.insertTransaction(finalTransaction)
+    private fun monthOf(timestamp: Long): String = Instant.ofEpochMilli(timestamp)
+        .atZone(ZoneId.systemDefault())
+        .toLocalDate()
+        .format(DateTimeFormatter.ofPattern("yyyy-MM"))
 
-            // Cascade roll-forwards for any historical updates
-            if (original != null) {
-                val oldestMonth = if (original.monthYear < finalTransaction.monthYear) original.monthYear else finalTransaction.monthYear
-                recalculateChain(original.walletId, oldestMonth)
-                if (original.walletId != finalTransaction.walletId) {
-                    recalculateChain(finalTransaction.walletId, oldestMonth)
-                }
-            } else {
-                recalculateChain(finalTransaction.walletId, correctMonthYear)
-            }
-        }
+    private suspend fun recalculateAll(startMonths: Map<String, String>) {
+        for ((walletId, month) in startMonths) recalculateChain(walletId, month)
     }
+
+    override suspend fun insertTransaction(transaction: Transaction) = insertTransactions(listOf(transaction))
 
     override suspend fun insertTransactions(transactions: List<Transaction>) {
         db.withTransaction {
-            val affectedWallets = mutableSetOf<String>()
-            val affectedMonths = mutableMapOf<String, String>() // walletId -> earliestMonth
-
+            val changes = mutableListOf<Pair<Transaction?, Transaction?>>()
             for (transaction in transactions) {
-                val correctMonthYear = Instant.ofEpochMilli(transaction.dateTimestamp)
-                    .atZone(ZoneId.systemDefault())
-                    .toLocalDate()
-                    .format(DateTimeFormatter.ofPattern("yyyy-MM"))
-
-                val finalTransaction = transaction.copy(monthYear = correctMonthYear)
-                dao.insertTransaction(finalTransaction)
-
-                affectedWallets.add(finalTransaction.walletId)
-                if (finalTransaction.type == TransactionType.TRANSFER && finalTransaction.categoryId.isNotBlank()) {
-                    affectedWallets.add(finalTransaction.categoryId) // target wallet for transfer
-                }
-                val currentOldest = affectedMonths[finalTransaction.walletId]
-                if (currentOldest == null || correctMonthYear < currentOldest) {
-                    affectedMonths[finalTransaction.walletId] = correctMonthYear
-                }
+                // Recompute the monthYear tag from the timestamp so it can never drift.
+                val final = transaction.copy(monthYear = monthOf(transaction.dateTimestamp))
+                val original = dao.getTransactionById(final.id)
+                dao.insertTransaction(final)
+                changes.add(original to final)
             }
-
-            for (walletId in affectedWallets) {
-                val oldest = affectedMonths[walletId] ?: LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM"))
-                recalculateChain(walletId, oldest)
-            }
+            recalculateAll(recalculationStartMonths(changes))
         }
     }
 
-    override suspend fun deleteTransaction(transactionId: String) {
+    override suspend fun deleteTransaction(transactionId: String) = deleteTransactions(listOf(transactionId))
+
+    override suspend fun deleteTransactions(transactionIds: List<String>) {
         db.withTransaction {
-            val original = dao.getTransactionById(transactionId)
-            if (original != null) {
-                dao.deleteTransactionById(transactionId)
-                recalculateChain(original.walletId, original.monthYear)
+            val changes = mutableListOf<Pair<Transaction?, Transaction?>>()
+            for (id in transactionIds) {
+                val original = dao.getTransactionById(id) ?: continue
+                dao.deleteTransactionById(id)
+                changes.add(original to null)
             }
+            recalculateAll(recalculationStartMonths(changes))
         }
     }
 
