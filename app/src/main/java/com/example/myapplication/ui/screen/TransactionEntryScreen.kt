@@ -1,13 +1,19 @@
 package com.example.myapplication.ui.screen
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -23,6 +29,10 @@ import com.example.myapplication.ui.components.LoanColor
 import com.example.myapplication.ui.components.TransferColor
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -40,8 +50,41 @@ fun TransactionEntryScreen(
     var selectedType by rememberSaveable { mutableStateOf(TransactionType.EXPENSE) }
     var selectedWalletId by rememberSaveable { mutableStateOf("") }
     var selectedCategoryId by rememberSaveable { mutableStateOf("") }
+    var selectedSubCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedPersonId by rememberSaveable { mutableStateOf("") }
+    var selectedSavingGoalId by rememberSaveable { mutableStateOf<String?>(null) }
     var toWalletId by rememberSaveable { mutableStateOf("") }
+
+    var dateTimestamp by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    val formattedDate = remember(dateTimestamp) {
+        LocalDateTime.ofInstant(Instant.ofEpochMilli(dateTimestamp), ZoneId.systemDefault())
+            .format(DateTimeFormatter.ofPattern("MMM dd, yyyy HH:mm"))
+    }
+
+    // Helper to calculate default preset concept name
+    fun getPresetConceptName(): String {
+        return when (selectedType) {
+            TransactionType.TRANSFER -> "Transfer"
+            TransactionType.LOAN_GIVEN -> {
+                val person = monthlyData.persons.find { it.id == selectedPersonId }
+                if (person != null) "Loan to ${person.name}" else "Loan given"
+            }
+            TransactionType.LOAN_TAKEN -> {
+                val person = monthlyData.persons.find { it.id == selectedPersonId }
+                if (person != null) "Loan from ${person.name}" else "Loan received"
+            }
+            else -> {
+                val subcategory = monthlyData.subcategories.find { it.id == selectedSubCategoryId }
+                if (subcategory != null) {
+                    subcategory.name
+                } else {
+                    monthlyData.categories.find { it.id == selectedCategoryId }?.name ?: ""
+                }
+            }
+        }
+    }
 
     // Initialize defaults
     LaunchedEffect(monthlyData.wallets) {
@@ -55,45 +98,35 @@ fun TransactionEntryScreen(
         val filtered = monthlyData.categories.filter { it.type == selectedType }
         if (selectedCategoryId.isEmpty() || monthlyData.categories.none { it.id == selectedCategoryId && it.type == selectedType }) {
             selectedCategoryId = filtered.firstOrNull()?.id ?: ""
+            selectedSubCategoryId = null
         }
     }
 
+    // When category or type changes, default subcategory to General
     LaunchedEffect(selectedCategoryId) {
-        if (selectedType != TransactionType.TRANSFER && selectedType != TransactionType.LOAN_GIVEN && selectedType != TransactionType.LOAN_TAKEN) {
-            monthlyData.categories.find { it.id == selectedCategoryId }?.let {
-                concept = it.name
-            }
+        val generalSub = monthlyData.subcategories.find { it.categoryId == selectedCategoryId && it.name == "General" }
+        selectedSubCategoryId = generalSub?.id ?: monthlyData.subcategories.firstOrNull { it.categoryId == selectedCategoryId }?.id
+        if (concept.isBlank()) {
+            concept = getPresetConceptName()
+        }
+    }
+
+    LaunchedEffect(selectedSubCategoryId) {
+        if (concept.isBlank()) {
+            concept = getPresetConceptName()
         }
     }
 
     LaunchedEffect(selectedType) {
-        when (selectedType) {
-            TransactionType.TRANSFER -> concept = "Transfer"
-            TransactionType.LOAN_GIVEN -> {
-                val person = monthlyData.persons.find { it.id == selectedPersonId }
-                concept = if (person != null) "Loan to ${person.name}" else "Loan given"
-            }
-            TransactionType.LOAN_TAKEN -> {
-                val person = monthlyData.persons.find { it.id == selectedPersonId }
-                concept = if (person != null) "Loan from ${person.name}" else "Loan received"
-            }
-            else -> {
-                monthlyData.categories.find { it.id == selectedCategoryId }?.let {
-                    concept = it.name
-                }
-            }
+        selectedSubCategoryId = null
+        if (concept.isBlank()) {
+            concept = getPresetConceptName()
         }
     }
 
     LaunchedEffect(selectedPersonId) {
-        if (selectedType == TransactionType.LOAN_GIVEN) {
-            monthlyData.persons.find { it.id == selectedPersonId }?.let {
-                concept = "Loan to ${it.name}"
-            }
-        } else if (selectedType == TransactionType.LOAN_TAKEN) {
-            monthlyData.persons.find { it.id == selectedPersonId }?.let {
-                concept = "Loan from ${it.name}"
-            }
+        if (concept.isBlank()) {
+            concept = getPresetConceptName()
         }
     }
 
@@ -124,7 +157,8 @@ fun TransactionEntryScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(16.dp),
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Amount Field
@@ -146,14 +180,41 @@ fun TransactionEntryScreen(
                 singleLine = true
             )
 
-            // Concept Field
+            // Concept Field with Reset Button
             OutlinedTextField(
                 value = concept,
                 onValueChange = { concept = it },
                 label = { Text("Concept") },
+                trailingIcon = {
+                    IconButton(onClick = { concept = getPresetConceptName() }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Reset Concept")
+                    }
+                },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
+
+            // Date Picker Field
+            OutlinedCard(
+                onClick = { showDatePicker = true },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp).fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.CalendarToday, contentDescription = null)
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text("Date & Time", style = MaterialTheme.typography.labelMedium)
+                            Text(formattedDate, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                    Icon(Icons.Default.Edit, contentDescription = "Edit Date", modifier = Modifier.size(20.dp))
+                }
+            }
 
             // Type Selector
             FlowRow(
@@ -264,6 +325,63 @@ fun TransactionEntryScreen(
                         )
                     }
                 }
+
+                // Subcategory Selection (Optional)
+                val availableSubcategories = monthlyData.subcategories.filter { it.categoryId == selectedCategoryId }
+                if (availableSubcategories.isNotEmpty()) {
+                    Text("Select Subcategory (Optional)", style = MaterialTheme.typography.titleMedium)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedSubCategoryId == null,
+                            onClick = { selectedSubCategoryId = null },
+                            label = { Text("None / General") },
+                            leadingIcon = if (selectedSubCategoryId == null) {
+                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                            } else null
+                        )
+                        availableSubcategories.forEach { sub ->
+                            val isSelected = sub.id == selectedSubCategoryId
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { selectedSubCategoryId = sub.id },
+                                label = { Text(sub.name) },
+                                leadingIcon = if (isSelected) {
+                                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                                } else null
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (monthlyData.savingGoals.isNotEmpty()) {
+                Text("Link to Saving Goal (Optional)", style = MaterialTheme.typography.titleMedium)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        FilterChip(
+                            selected = selectedSavingGoalId == null,
+                            onClick = { selectedSavingGoalId = null },
+                            label = { Text("None") },
+                            leadingIcon = if (selectedSavingGoalId == null) {
+                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                            } else null
+                        )
+                    }
+                    items(monthlyData.savingGoals) { goal ->
+                        val isSelected = goal.id == selectedSavingGoalId
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { selectedSavingGoalId = goal.id },
+                            label = { Text(goal.name) },
+                            leadingIcon = if (isSelected) {
+                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                            } else null
+                        )
+                    }
+                }
             }
 
             OutlinedTextField(
@@ -273,7 +391,7 @@ fun TransactionEntryScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.height(16.dp))
 
             Button(
                 onClick = {
@@ -281,22 +399,39 @@ fun TransactionEntryScreen(
                     when (selectedType) {
                         TransactionType.TRANSFER -> {
                             if (amt > 0 && selectedWalletId.isNotEmpty() && toWalletId.isNotEmpty()) {
-                                viewModel.addTransfer(amt, note, selectedWalletId, toWalletId)
+                                viewModel.addTransfer(amt, note, selectedWalletId, toWalletId, timestamp = dateTimestamp)
                                 onNavigateBack()
                             }
                         }
                         TransactionType.LOAN_GIVEN, TransactionType.LOAN_TAKEN -> {
                             if (amt > 0 && selectedWalletId.isNotEmpty() && selectedPersonId.isNotEmpty()) {
-                                // No real Category applies to a loan - categoryId is left blank
-                                // rather than a magic "LOAN" string; transactionDisplayLabel()
-                                // special-cases LOAN_GIVEN/LOAN_TAKEN for display everywhere.
-                                viewModel.addTransaction(amt, note, "", selectedWalletId, selectedType, selectedPersonId, concept = concept)
+                                viewModel.addTransaction(
+                                    amount = amt,
+                                    note = note,
+                                    categoryId = "",
+                                    walletId = selectedWalletId,
+                                    type = selectedType,
+                                    personId = selectedPersonId,
+                                    concept = concept,
+                                    timestamp = dateTimestamp,
+                                    savingGoalId = selectedSavingGoalId
+                                )
                                 onNavigateBack()
                             }
                         }
                         else -> {
                             if (amt > 0 && selectedWalletId.isNotEmpty() && selectedCategoryId.isNotEmpty()) {
-                                viewModel.addTransaction(amt, note, selectedCategoryId, selectedWalletId, selectedType, concept = concept)
+                                viewModel.addTransaction(
+                                    amount = amt,
+                                    note = note,
+                                    categoryId = selectedCategoryId,
+                                    walletId = selectedWalletId,
+                                    type = selectedType,
+                                    concept = concept,
+                                    subCategoryId = selectedSubCategoryId,
+                                    timestamp = dateTimestamp,
+                                    savingGoalId = selectedSavingGoalId
+                                )
                                 onNavigateBack()
                             }
                         }
@@ -316,6 +451,29 @@ fun TransactionEntryScreen(
             }
         }
     }
+
+    if (showDatePicker) {
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = dateTimestamp)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    datePickerState.selectedDateMillis?.let { millis ->
+                        val oldDateTime = LocalDateTime.ofInstant(Instant.ofEpochMilli(dateTimestamp), ZoneId.systemDefault())
+                        val newDate = Instant.ofEpochMilli(millis).atZone(ZoneId.of("UTC")).toLocalDate()
+                        val newDateTime = oldDateTime.withYear(newDate.year).withMonth(newDate.monthValue).withDayOfMonth(newDate.dayOfMonth)
+                        dateTimestamp = newDateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    }
+                    showDatePicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
 }
 
 @Composable
@@ -332,7 +490,7 @@ fun TransactionTypeButton(
         shape = RoundedCornerShape(12.dp),
         color = if (isSelected) color else color.copy(alpha = 0.1f),
         contentColor = if (isSelected) Color.White else color,
-        border = if (isSelected) null else androidx.compose.foundation.BorderStroke(1.dp, color)
+        border = if (isSelected) null else BorderStroke(1.dp, color)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(text, fontWeight = FontWeight.Bold)

@@ -25,4 +25,165 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
     }
 }
 
-val ALL_MIGRATIONS = arrayOf(MIGRATION_4_5, MIGRATION_5_6)
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        val now = System.currentTimeMillis()
+        db.execSQL("ALTER TABLE `wallets` ADD COLUMN `creationTimestamp` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `wallets` ADD COLUMN `initialBalance` REAL NOT NULL DEFAULT 0.0")
+        db.execSQL("""
+            UPDATE `wallets` SET `creationTimestamp` = (
+                SELECT COALESCE(MIN(dateTimestamp), $now)
+                FROM `transactions`
+                WHERE `transactions`.`walletId` = `wallets`.`id`
+            )
+        """)
+        db.execSQL("UPDATE `wallets` SET `creationTimestamp` = $now WHERE `creationTimestamp` = 0")
+        db.execSQL("""
+            UPDATE `wallets` SET `initialBalance` = IFNULL((
+                SELECT initialBalance 
+                FROM `wallet_monthly_configs` 
+                WHERE `wallet_monthly_configs`.`walletId` = `wallets`.`id`
+                ORDER BY `monthYear` ASC LIMIT 1
+            ), 0.0)
+        """)
+    }
+}
+
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `subcategories` (
+                `id` TEXT NOT NULL,
+                `categoryId` TEXT NOT NULL,
+                `name` TEXT NOT NULL,
+                `iconName` TEXT,
+                PRIMARY KEY(`id`),
+                FOREIGN KEY(`categoryId`) REFERENCES `categories`(`id`) ON DELETE CASCADE
+            )
+        """)
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_subcategories_categoryId` ON `subcategories` (`categoryId`)")
+
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `subcategory_budgets` (
+                `subCategoryId` TEXT NOT NULL,
+                `monthYear` TEXT NOT NULL,
+                `budgetAmount` REAL NOT NULL,
+                PRIMARY KEY(`subCategoryId`, `monthYear`)
+            )
+        """)
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_subcategory_budgets_monthYear` ON `subcategory_budgets` (`monthYear`)")
+
+        db.execSQL("ALTER TABLE `transactions` ADD COLUMN `subCategoryId` TEXT DEFAULT NULL")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_subCategoryId` ON `transactions` (`subCategoryId`)")
+    }
+}
+
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // 1. Ensure every category has a 'General' subcategory
+        db.execSQL("""
+            INSERT INTO `subcategories` (`id`, `categoryId`, `name`, `iconName`)
+            SELECT lower(hex(randomblob(16))), `id`, 'General', 'Category'
+            FROM `categories`
+            WHERE `id` NOT IN (
+                SELECT `categoryId` FROM `subcategories` WHERE `name` = 'General'
+            )
+        """)
+
+        // 2. Add percentage column to subcategory_budgets
+        db.execSQL("ALTER TABLE `subcategory_budgets` ADD COLUMN `percentage` REAL DEFAULT NULL")
+
+        // 3. Migrate legacy category_budgets to subcategory_budgets under General
+        db.execSQL("""
+            INSERT OR IGNORE INTO `subcategory_budgets` (`subCategoryId`, `monthYear`, `budgetAmount`, `percentage`)
+            SELECT s.`id`, cb.`monthYear`, cb.`budgetAmount`, NULL
+            FROM `category_budgets` cb
+            JOIN `subcategories` s ON s.`categoryId` = cb.`categoryId` AND s.`name` = 'General'
+            WHERE NOT EXISTS (
+                SELECT 1 FROM `subcategory_budgets` sb
+                JOIN `subcategories` s2 ON s2.`id` = sb.`subCategoryId`
+                WHERE s2.`categoryId` = cb.`categoryId` AND sb.`monthYear` = cb.`monthYear`
+            )
+        """)
+
+        // 4. Backfill NULL subCategoryId in transactions to the General subcategory
+        db.execSQL("""
+            UPDATE `transactions`
+            SET `subCategoryId` = (
+                SELECT `id` FROM `subcategories`
+                WHERE `subcategories`.`categoryId` = `transactions`.`categoryId` AND `subcategories`.`name` = 'General'
+                LIMIT 1
+            )
+            WHERE `subCategoryId` IS NULL AND `categoryId` IS NOT NULL AND `categoryId` != ''
+        """)
+
+        // 5. Create monthly_saving_targets table
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `monthly_saving_targets` (
+                `goalId` TEXT NOT NULL,
+                `monthYear` TEXT NOT NULL,
+                `targetAmount` REAL NOT NULL,
+                PRIMARY KEY(`goalId`, `monthYear`)
+            )
+        """)
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_monthly_saving_targets_monthYear` ON `monthly_saving_targets` (`monthYear`)")
+
+        // 6. Add savingGoalId to transactions
+        db.execSQL("ALTER TABLE `transactions` ADD COLUMN `savingGoalId` TEXT DEFAULT NULL")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_savingGoalId` ON `transactions` (`savingGoalId`)")
+    }
+}
+
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // 1. Create saving_categories table
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `saving_categories` (
+                `id` TEXT NOT NULL,
+                `name` TEXT NOT NULL,
+                `iconName` TEXT NOT NULL DEFAULT 'Savings',
+                `colorHex` TEXT NOT NULL DEFAULT '#4CAF50',
+                PRIMARY KEY(`id`)
+            )
+        """)
+
+        // 2. Insert default saving categories
+        db.execSQL("""
+            INSERT OR IGNORE INTO `saving_categories` (`id`, `name`, `iconName`, `colorHex`) VALUES
+            ('sc_emergency', 'Emergency Fund', 'Shield', '#F44336'),
+            ('sc_investments', 'Investments', 'TrendingUp', '#4CAF50'),
+            ('sc_shortterm', 'Short-Term Savings', 'Savings', '#2196F3')
+        """)
+
+        // 3. Create saving_category_budgets table
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `saving_category_budgets` (
+                `savingCategoryId` TEXT NOT NULL,
+                `monthYear` TEXT NOT NULL,
+                `budgetAmount` REAL NOT NULL,
+                `percentage` REAL DEFAULT NULL,
+                PRIMARY KEY(`savingCategoryId`, `monthYear`)
+            )
+        """)
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_saving_category_budgets_monthYear` ON `saving_category_budgets` (`monthYear`)")
+
+        // 4. Add savingCategoryId to saving_goals
+        db.execSQL("ALTER TABLE `saving_goals` ADD COLUMN `savingCategoryId` TEXT DEFAULT NULL")
+        db.execSQL("UPDATE `saving_goals` SET `savingCategoryId` = 'sc_shortterm' WHERE `savingCategoryId` IS NULL")
+    }
+}
+
+val MIGRATION_10_11 = object : Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""
+            INSERT OR IGNORE INTO `categories` (`id`, `name`, `iconName`, `colorHex`, `type`)
+            VALUES ('cat_savings_system', 'Savings', 'Savings', '#4CAF50', 'EXPENSE')
+        """)
+        db.execSQL("""
+            INSERT OR IGNORE INTO `subcategories` (`id`, `categoryId`, `name`, `iconName`)
+            VALUES ('sub_savings_general', 'cat_savings_system', 'General', 'Savings')
+        """)
+    }
+}
+
+val ALL_MIGRATIONS = arrayOf(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)

@@ -1,5 +1,6 @@
 package com.example.myapplication.ui.viewmodel
 
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -15,6 +16,7 @@ import java.time.format.DateTimeFormatter
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flatMapLatest
+import java.time.YearMonth
 
 class FinanceViewModel(
     private val repository: FinanceRepository
@@ -79,12 +81,19 @@ class FinanceViewModel(
 
             if (currentBalance != null) {
                 val current = monthlyData.value
-                // Correction: Adjust initialBalance so derived balance equals target currentBalance
                 val currentDerived = current.getWalletBalance(wallet.id)
-                val currentConfig = current.walletConfigs.find { it.walletId == wallet.id }
-                val currentInitial = currentConfig?.initialBalance ?: 0.0
                 val diff = currentBalance.round() - currentDerived
-                repository.updateWalletConfig(wallet.id, current.monthYear, (currentInitial + diff).round())
+                
+                if (diff != 0.0) {
+                    addTransaction(
+                        amount = diff,
+                        note = "Manual Balance Adjustment",
+                        categoryId = "",
+                        walletId = wallet.id,
+                        type = TransactionType.ADJUSTMENT,
+                        concept = "Balance Adjustment"
+                    )
+                }
             }
         }
     }
@@ -117,9 +126,65 @@ class FinanceViewModel(
         }
     }
 
-    fun addSavingGoal(name: String, targetAmount: Double, deadline: String? = null) {
+    fun addSubcategory(name: String, categoryId: String, iconName: String? = null) {
         viewModelScope.launch {
-            val newGoal = SavingGoal(name = name, targetAmount = targetAmount.round(), deadline = deadline)
+            val newSubcategory = Subcategory(name = name, categoryId = categoryId, iconName = iconName)
+            repository.addSubcategory(newSubcategory)
+        }
+    }
+
+    fun updateSubcategory(subcategory: Subcategory) {
+        viewModelScope.launch {
+            repository.updateSubcategory(subcategory)
+        }
+    }
+
+    fun deleteSubcategory(subCategoryId: String) {
+        viewModelScope.launch {
+            repository.deleteSubcategory(subCategoryId)
+        }
+    }
+
+    fun updateSubcategoryBudget(subCategoryId: String, budget: Double, percentage: Double? = null) {
+        viewModelScope.launch {
+            repository.updateSubcategoryBudget(subCategoryId, currentMonthYear.value, budget.round(), percentage)
+        }
+    }
+
+    fun updateMonthlySavingTarget(goalId: String, targetAmount: Double) {
+        viewModelScope.launch {
+            repository.updateMonthlySavingTarget(goalId, currentMonthYear.value, targetAmount.round())
+        }
+    }
+
+    fun updateSavingCategoryBudget(savingCategoryId: String, budget: Double, percentage: Double? = null) {
+        viewModelScope.launch {
+            repository.updateSavingCategoryBudget(savingCategoryId, currentMonthYear.value, budget.round(), percentage)
+        }
+    }
+
+    fun addSavingCategory(name: String, iconName: String = "Savings", colorHex: String = "#4CAF50") {
+        viewModelScope.launch {
+            val newCategory = SavingCategory(name = name, iconName = iconName, colorHex = colorHex)
+            repository.addSavingCategory(newCategory)
+        }
+    }
+
+    fun updateSavingCategory(savingCategory: SavingCategory) {
+        viewModelScope.launch {
+            repository.updateSavingCategory(savingCategory)
+        }
+    }
+
+    fun deleteSavingCategory(savingCategoryId: String) {
+        viewModelScope.launch {
+            repository.deleteSavingCategory(savingCategoryId)
+        }
+    }
+
+    fun addSavingGoal(name: String, targetAmount: Double, savingCategoryId: String, deadline: String? = null) {
+        viewModelScope.launch {
+            val newGoal = SavingGoal(name = name, targetAmount = targetAmount.round(), savingCategoryId = savingCategoryId, deadline = deadline)
             repository.addSavingGoal(newGoal)
         }
     }
@@ -136,13 +201,13 @@ class FinanceViewModel(
         }
     }
 
-    fun addTransfer(amount: Double, note: String, fromWalletId: String, toWalletId: String) {
+    fun addTransfer(amount: Double, note: String, fromWalletId: String, toWalletId: String, timestamp: Long = System.currentTimeMillis()) {
         viewModelScope.launch {
             val roundedAmount = amount.round()
             val transferTransaction = Transaction(
                 amount = roundedAmount,
                 note = note,
-                dateTimestamp = System.currentTimeMillis(),
+                dateTimestamp = timestamp,
                 categoryId = toWalletId, // Use categoryId to store the target wallet ID for transfers
                 walletId = fromWalletId, // Source
                 type = TransactionType.TRANSFER,
@@ -152,18 +217,68 @@ class FinanceViewModel(
         }
     }
 
-    fun addTransaction(amount: Double, note: String, categoryId: String, walletId: String, type: TransactionType, personId: String? = null, concept: String = "") {
+    private val _showBudgetConfirmation = MutableStateFlow(false)
+    val showBudgetConfirmation: StateFlow<Boolean> = _showBudgetConfirmation.asStateFlow()
+
+    fun checkMonthlyBudgetConfirmation(context: Context) {
+        val prefs = context.getSharedPreferences("finance_prefs", Context.MODE_PRIVATE)
+        val lastConfirmed = prefs.getString("last_confirmed_budget_month", "")
+        val realWorldCurrentMonth = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM"))
+        if (currentMonthYear.value == realWorldCurrentMonth && lastConfirmed != realWorldCurrentMonth) {
+            _showBudgetConfirmation.value = true
+        }
+    }
+
+    fun confirmMonthlyBudget(context: Context, copyFromPreviousMonth: Boolean) {
+        val currentMonth = currentMonthYear.value
+        val prefs = context.getSharedPreferences("finance_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putString("last_confirmed_budget_month", currentMonth).apply()
+        _showBudgetConfirmation.value = false
+
+        if (copyFromPreviousMonth) {
+            viewModelScope.launch {
+                val prevMonth = try {
+                    YearMonth.parse(currentMonth).minusMonths(1).toString()
+                } catch (e: Exception) { "" }
+                if (prevMonth.isNotBlank()) {
+                    repository.copyBudgetsFromPreviousMonth(prevMonth, currentMonth)
+                }
+            }
+        }
+    }
+
+    fun dismissBudgetConfirmation(context: Context) {
+        val currentMonth = currentMonthYear.value
+        val prefs = context.getSharedPreferences("finance_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putString("last_confirmed_budget_month", currentMonth).apply()
+        _showBudgetConfirmation.value = false
+    }
+
+    fun addTransaction(
+        amount: Double,
+        note: String,
+        categoryId: String,
+        walletId: String,
+        type: TransactionType,
+        personId: String? = null,
+        concept: String = "",
+        subCategoryId: String? = null,
+        timestamp: Long = System.currentTimeMillis(),
+        savingGoalId: String? = null
+    ) {
         viewModelScope.launch {
             val roundedAmount = amount.round()
             val newTransaction = Transaction(
                 amount = roundedAmount,
                 note = note,
-                dateTimestamp = System.currentTimeMillis(),
+                dateTimestamp = timestamp,
                 categoryId = categoryId,
                 walletId = walletId,
                 type = type,
                 personId = personId,
-                concept = concept
+                concept = concept,
+                subCategoryId = subCategoryId,
+                savingGoalId = savingGoalId
             )
             repository.insertTransaction(newTransaction)
         }

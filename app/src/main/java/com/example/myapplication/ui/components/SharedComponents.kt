@@ -7,15 +7,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.myapplication.data.model.Category
+import com.example.myapplication.data.model.Subcategory
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.model.Wallet
 import com.example.myapplication.LocalPrivacyMode
 import com.example.myapplication.util.formatCurrency
 import com.example.myapplication.util.formatCurrencyOrMask
+import kotlin.math.abs
 
 /**
  * Resolves a human-readable label for a transaction's "what was this for" line.
@@ -25,7 +28,12 @@ import com.example.myapplication.util.formatCurrencyOrMask
  * fell back to "Unknown". Centralized here so every screen that displays a transaction list
  * resolves the same label the same way.
  */
-fun transactionDisplayLabel(transaction: Transaction, categories: List<Category>, wallets: List<Wallet>): String {
+fun transactionDisplayLabel(
+    transaction: Transaction,
+    categories: List<Category>,
+    wallets: List<Wallet>,
+    subcategories: List<Subcategory> = emptyList()
+): String {
     return when (transaction.type) {
         TransactionType.TRANSFER -> {
             val destinationName = wallets.find { it.id == transaction.categoryId }?.name
@@ -33,7 +41,16 @@ fun transactionDisplayLabel(transaction: Transaction, categories: List<Category>
         }
         TransactionType.LOAN_GIVEN -> "Loan given"
         TransactionType.LOAN_TAKEN -> "Loan received"
-        else -> categories.find { it.id == transaction.categoryId }?.name ?: "Uncategorized"
+        TransactionType.ADJUSTMENT -> "Balance Adjustment"
+        else -> {
+            val categoryName = categories.find { it.id == transaction.categoryId }?.name ?: "Uncategorized"
+            val subcategoryName = subcategories.find { it.id == transaction.subCategoryId }?.name
+            if (subcategoryName != null) {
+                "$categoryName • $subcategoryName"
+            } else {
+                categoryName
+            }
+        }
     }
 }
 
@@ -55,15 +72,17 @@ val NeutralColor = Color.Gray
 @Composable
 fun StandardTransactionAmount(
     transaction: Transaction,
-    style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.titleMedium
+    style: TextStyle = MaterialTheme.typography.titleMedium
 ) {
     val isPrivacyMode = LocalPrivacyMode.current
+    val isPositive = transaction.amount >= 0
     val color = when (transaction.type) {
         TransactionType.INCOME -> IncomeColor
         TransactionType.EXPENSE -> ExpenseColor
         TransactionType.TRANSFER -> NeutralColor
         TransactionType.LOAN_GIVEN -> ExpenseColor
         TransactionType.LOAN_TAKEN -> IncomeColor
+        TransactionType.ADJUSTMENT -> if (isPositive) IncomeColor else ExpenseColor
     }
 
     val prefix = when (transaction.type) {
@@ -72,10 +91,17 @@ fun StandardTransactionAmount(
         TransactionType.TRANSFER -> ""
         TransactionType.LOAN_GIVEN -> "-"
         TransactionType.LOAN_TAKEN -> "+"
+        TransactionType.ADJUSTMENT -> if (isPositive) "+" else "-"
+    }
+
+    val amountText = if (transaction.type == TransactionType.TRANSFER) {
+        formatCurrency(transaction.amount)
+    } else {
+        "$prefix${formatCurrency(abs(transaction.amount))}"
     }
 
     Text(
-        text = if (isPrivacyMode) "••••" else "$prefix${formatCurrency(transaction.amount)}",
+        text = if (isPrivacyMode) "••••" else amountText,
         color = color,
         fontWeight = FontWeight.Bold,
         style = style

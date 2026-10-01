@@ -1,5 +1,6 @@
 package com.example.myapplication.ui.screen
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -15,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -23,12 +25,14 @@ import com.example.myapplication.ui.components.ConfirmDeleteDialog
 import com.example.myapplication.ui.components.EmptyState
 import com.example.myapplication.ui.components.IconCornerRadius
 import com.example.myapplication.data.model.Category
+import com.example.myapplication.data.model.Subcategory
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.ui.viewmodel.FinanceViewModel
 import com.example.myapplication.LocalPrivacyMode
+import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.util.CategoryIcons
 import com.example.myapplication.util.formatCurrency
-import com.example.myapplication.util.formatCurrencyOrMask
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -42,6 +46,12 @@ fun CategoryManagementScreen(
     var selectedTab by remember { mutableStateOf(0) }
     var editingBudgetForCategory by remember { mutableStateOf<String?>(null) }
     var deletingCategory by remember { mutableStateOf<Category?>(null) }
+
+    // Subcategory state
+    var addingSubcategoryForParentId by remember { mutableStateOf<String?>(null) }
+    var editingSubcategory by remember { mutableStateOf<Subcategory?>(null) }
+    var deletingSubcategory by remember { mutableStateOf<Subcategory?>(null) }
+    var editingBudgetForSubcategory by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         topBar = {
@@ -83,18 +93,27 @@ fun CategoryManagementScreen(
                     }
                 }
                 items(filteredCategories) { category ->
-                    val budget = monthlyData.categoryBudgets[category.id] ?: 0.0
+                    val budget = monthlyData.getCategoryTotalBudget(category.id)
                     val spent = monthlyData.transactions
                         .filter { it.categoryId == category.id && it.type == TransactionType.EXPENSE }
                         .sumOf { it.amount }
+
+                    val childSubcategories = monthlyData.subcategories.filter { it.categoryId == category.id }
 
                     CategoryItem(
                         category = category,
                         budget = budget,
                         spent = spent,
+                        subcategories = childSubcategories,
+                        subcategoryBudgets = monthlyData.subcategoryBudgets,
+                        transactions = monthlyData.transactions,
                         onEdit = { editingCategory = category },
                         onDelete = { deletingCategory = category },
-                        onSetBudget = { editingBudgetForCategory = category.id }
+                        onSetBudget = { editingBudgetForCategory = category.id },
+                        onAddSubcategory = { addingSubcategoryForParentId = category.id },
+                        onEditSubcategory = { sub -> editingSubcategory = sub },
+                        onDeleteSubcategory = { sub -> deletingSubcategory = sub },
+                        onSetSubcategoryBudget = { subId -> editingBudgetForSubcategory = subId }
                     )
                 }
             }
@@ -103,9 +122,18 @@ fun CategoryManagementScreen(
         deletingCategory?.let { category ->
             ConfirmDeleteDialog(
                 title = "Delete ${category.name}?",
-                message = "This removes the category and its budget. Existing transactions that used it will keep showing as \"Unknown\" rather than being deleted. This cannot be undone.",
+                message = "This removes the category and its budget. Existing transactions that used it will keep showing as \"Uncategorized\" rather than being deleted. This cannot be undone.",
                 onConfirm = { viewModel.deleteCategory(category.id) },
                 onDismiss = { deletingCategory = null }
+            )
+        }
+
+        deletingSubcategory?.let { sub ->
+            ConfirmDeleteDialog(
+                title = "Delete ${sub.name}?",
+                message = "Existing transactions in this subcategory will fall back to General under the parent category. This cannot be undone.",
+                onConfirm = { viewModel.deleteSubcategory(sub.id) },
+                onDismiss = { deletingSubcategory = null }
             )
         }
 
@@ -129,16 +157,58 @@ fun CategoryManagementScreen(
             )
         }
 
+        if (addingSubcategoryForParentId != null || editingSubcategory != null) {
+            val parentCategoryId = addingSubcategoryForParentId ?: editingSubcategory?.categoryId ?: ""
+            SubcategoryEditDialog(
+                subcategory = editingSubcategory,
+                onDismiss = {
+                    addingSubcategoryForParentId = null
+                    editingSubcategory = null
+                },
+                onConfirm = { name, iconName ->
+                    if (editingSubcategory != null) {
+                        viewModel.updateSubcategory(editingSubcategory!!.copy(name = name, iconName = iconName))
+                    } else {
+                        viewModel.addSubcategory(name, parentCategoryId, iconName)
+                    }
+                    addingSubcategoryForParentId = null
+                    editingSubcategory = null
+                }
+            )
+        }
+
         if (editingBudgetForCategory != null) {
             val categoryId = editingBudgetForCategory!!
             val currentBudget = monthlyData.categoryBudgets[categoryId] ?: 0.0
             
             BudgetEditDialog(
+                title = "Set Monthly Category Budget",
                 currentBudget = currentBudget,
                 onDismiss = { editingBudgetForCategory = null },
                 onConfirm = { newBudget ->
                     viewModel.updateCategoryBudget(categoryId, newBudget)
                     editingBudgetForCategory = null
+                }
+            )
+        }
+
+        if (editingBudgetForSubcategory != null) {
+            val subId = editingBudgetForSubcategory!!
+            val subcategory = monthlyData.subcategories.find { it.id == subId }
+            val parentCategoryId = subcategory?.categoryId ?: ""
+            val catTotalBudget = monthlyData.getCategoryTotalBudget(parentCategoryId)
+            val currentBudget = monthlyData.subcategoryBudgets[subId] ?: 0.0
+            val currentPct = monthlyData.subcategoryBudgetPercentages[subId]
+
+            SubcategoryBudgetEditDialog(
+                subcategoryName = subcategory?.name ?: "Subcategory",
+                categoryTotalBudget = catTotalBudget,
+                currentBudget = currentBudget,
+                currentPercentage = currentPct,
+                onDismiss = { editingBudgetForSubcategory = null },
+                onConfirm = { newBudget, newPct ->
+                    viewModel.updateSubcategoryBudget(subId, newBudget, newPct)
+                    editingBudgetForSubcategory = null
                 }
             )
         }
@@ -150,12 +220,20 @@ fun CategoryItem(
     category: Category,
     budget: Double,
     spent: Double,
+    subcategories: List<Subcategory>,
+    subcategoryBudgets: Map<String, Double>,
+    transactions: List<Transaction>,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    onSetBudget: () -> Unit
+    onSetBudget: () -> Unit,
+    onAddSubcategory: () -> Unit,
+    onEditSubcategory: (Subcategory) -> Unit,
+    onDeleteSubcategory: (Subcategory) -> Unit,
+    onSetSubcategoryBudget: (String) -> Unit
 ) {
     val color = try { Color(android.graphics.Color.parseColor(category.colorHex)) } catch (e: Exception) { Color.Gray }
     val isPrivacyMode = LocalPrivacyMode.current
+    var expanded by remember { mutableStateOf(false) }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -167,7 +245,10 @@ fun CategoryItem(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f).clickable { expanded = !expanded }
+                ) {
                     Surface(
                         shape = RoundedCornerShape(IconCornerRadius),
                         color = color.copy(alpha = 0.2f),
@@ -178,7 +259,18 @@ fun CategoryItem(
                         }
                     }
                     Spacer(modifier = Modifier.width(16.dp))
-                    Text(category.name, fontWeight = FontWeight.Medium)
+                    Column {
+                        Text(category.name, fontWeight = FontWeight.Medium)
+                        if (subcategories.isNotEmpty()) {
+                            Text("${subcategories.size} subcategories", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    IconButton(onClick = { expanded = !expanded }) {
+                        Icon(
+                            if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = if (expanded) "Collapse" else "Expand"
+                        )
+                    }
                 }
                 Row {
                     if (category.type == TransactionType.EXPENSE) {
@@ -197,7 +289,7 @@ fun CategoryItem(
                     modifier = Modifier.fillMaxWidth().height(6.dp),
                     color = if (progress > 0.9f) MaterialTheme.colorScheme.error else color,
                     trackColor = color.copy(alpha = 0.1f),
-                    strokeCap = androidx.compose.ui.graphics.StrokeCap.Round
+                    strokeCap = StrokeCap.Round
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -209,12 +301,215 @@ fun CategoryItem(
                     Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
                 }
             }
+
+            if (expanded) {
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text("Subcategories", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+
+                if (subcategories.isEmpty()) {
+                    Text("No subcategories defined.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp))
+                } else {
+                    subcategories.forEach { sub ->
+                        val subSpent = transactions
+                            .filter { it.categoryId == category.id && it.subCategoryId == sub.id && it.type == TransactionType.EXPENSE }
+                            .sumOf { it.amount }
+                        val subBudget = subcategoryBudgets[sub.id] ?: 0.0
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    CategoryIcons.getIconByName(sub.iconName ?: "Category"),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = color
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(sub.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                    if (subBudget > 0) {
+                                        val spentStr = if (isPrivacyMode) "••••" else formatCurrency(subSpent)
+                                        val subBudStr = if (isPrivacyMode) "••••" else formatCurrency(subBudget)
+                                        Text("$spentStr of $subBudStr", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                            Row {
+                                if (category.type == TransactionType.EXPENSE) {
+                                    IconButton(onClick = { onSetSubcategoryBudget(sub.id) }, modifier = Modifier.size(28.dp)) {
+                                        Icon(Icons.Default.Adjust, contentDescription = "Set Sub-budget", modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                                if (sub.name != "General") {
+                                    IconButton(onClick = { onEditSubcategory(sub) }, modifier = Modifier.size(28.dp)) {
+                                        Icon(Icons.Default.Edit, contentDescription = "Edit Subcategory", modifier = Modifier.size(16.dp))
+                                    }
+                                    IconButton(onClick = { onDeleteSubcategory(sub) }, modifier = Modifier.size(28.dp)) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete Subcategory", modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                TextButton(onClick = onAddSubcategory, modifier = Modifier.padding(top = 4.dp)) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Add Subcategory")
+                }
+            }
         }
     }
 }
 
 @Composable
+fun SubcategoryEditDialog(
+    subcategory: Subcategory?,
+    onDismiss: () -> Unit,
+    onConfirm: (String, String?) -> Unit
+) {
+    var name by remember { mutableStateOf(subcategory?.name ?: "") }
+    var selectedIconName by remember { mutableStateOf(subcategory?.iconName ?: "Category") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (subcategory == null) "New Subcategory" else "Edit Subcategory") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Subcategory Name") },
+                    singleLine = true
+                )
+
+                Text("Icon (Optional)")
+                LazyRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(CategoryIcons.iconList) { (iconName, iconVector) ->
+                        val isSelected = selectedIconName == iconName
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { selectedIconName = iconName },
+                            label = { Icon(iconVector, contentDescription = iconName, modifier = Modifier.size(20.dp)) }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(name, selectedIconName) },
+                enabled = name.isNotBlank()
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+fun SubcategoryBudgetEditDialog(
+    subcategoryName: String,
+    categoryTotalBudget: Double,
+    currentBudget: Double,
+    currentPercentage: Double?,
+    onDismiss: () -> Unit,
+    onConfirm: (Double, Double?) -> Unit
+) {
+    var isPercentageMode by remember { mutableStateOf(currentPercentage != null) }
+    var numericStr by remember { mutableStateOf(if (currentBudget > 0) currentBudget.toString() else "") }
+    var percentageStr by remember { mutableStateOf(if (currentPercentage != null && currentPercentage > 0) currentPercentage.toString() else "") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Set Subcategory Budget: $subcategoryName") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = !isPercentageMode,
+                        onClick = { isPercentageMode = false },
+                        label = { Text("Numeric ($)") }
+                    )
+                    FilterChip(
+                        selected = isPercentageMode,
+                        onClick = { isPercentageMode = true },
+                        label = { Text("Percentage (%)") }
+                    )
+                }
+
+                if (!isPercentageMode) {
+                    OutlinedTextField(
+                        value = numericStr,
+                        onValueChange = { input ->
+                            numericStr = input
+                            val num = input.toDoubleOrNull() ?: 0.0
+                            if (categoryTotalBudget > 0) {
+                                percentageStr = String.format(Locale.US, "%.1f", (num / categoryTotalBudget) * 100)
+                            }
+                        },
+                        label = { Text("Budget Amount ($)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                    )
+                    if (categoryTotalBudget > 0 && numericStr.isNotBlank()) {
+                        val num = numericStr.toDoubleOrNull() ?: 0.0
+                        val computedPct = (num / categoryTotalBudget) * 100
+                        Text("≈ ${String.format(Locale.US, "%.1f", computedPct)}% of category total", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = percentageStr,
+                        onValueChange = { input ->
+                            percentageStr = input
+                            val pct = input.toDoubleOrNull() ?: 0.0
+                            if (categoryTotalBudget > 0) {
+                                numericStr = String.format(Locale.US, "%.2f", categoryTotalBudget * (pct / 100.0))
+                            }
+                        },
+                        label = { Text("Category Share (%)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                    )
+                    if (categoryTotalBudget > 0 && percentageStr.isNotBlank()) {
+                        val pct = percentageStr.toDoubleOrNull() ?: 0.0
+                        val computedAmt = categoryTotalBudget * (pct / 100.0)
+                        Text("≈ ${formatCurrency(computedAmt)} of category total (${formatCurrency(categoryTotalBudget)})", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else if (categoryTotalBudget <= 0) {
+                        Text("Set other subcategory budgets first to establish category total", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val num = numericStr.toDoubleOrNull() ?: 0.0
+                val pct = percentageStr.toDoubleOrNull()
+                onConfirm(num, if (isPercentageMode) pct else null)
+            }) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
 fun BudgetEditDialog(
+    title: String = "Set Monthly Budget",
     currentBudget: Double,
     onDismiss: () -> Unit,
     onConfirm: (Double) -> Unit
@@ -223,7 +518,7 @@ fun BudgetEditDialog(
     
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Set Monthly Budget") },
+        title = { Text(title) },
         text = {
             OutlinedTextField(
                 value = budgetStr,
@@ -287,7 +582,7 @@ fun CategoryEditDialog(
                             modifier = Modifier.size(32.dp).clickable { selectedColor = color },
                             shape = RoundedCornerShape(16.dp),
                             color = Color(android.graphics.Color.parseColor(color)),
-                            border = if (isSelected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
+                            border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
                         ) {}
                     }
                 }

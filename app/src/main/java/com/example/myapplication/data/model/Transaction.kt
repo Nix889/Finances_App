@@ -8,7 +8,14 @@ import java.util.UUID
 
 @Entity(
     tableName = "transactions",
-    indices = [Index("monthYear"), Index("walletId"), Index("categoryId"), Index("personId")]
+    indices = [
+        Index("monthYear"),
+        Index("walletId"),
+        Index("categoryId"),
+        Index("subCategoryId"),
+        Index("personId"),
+        Index("savingGoalId")
+    ]
 )
 @JsonClass(generateAdapter = true)
 data class Transaction(
@@ -22,5 +29,7 @@ data class Transaction(
     val type: TransactionType,
     val personId: String? = null,
     val monthYear: String = "", // For easy filtering by month
-    val concept: String = ""
+    val concept: String = "",
+    val subCategoryId: String? = null,
+    val savingGoalId: String? = null
 )

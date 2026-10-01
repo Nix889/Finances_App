@@ -28,6 +28,9 @@ import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.filled.SwapHoriz
 import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import com.example.myapplication.ui.components.EmptyState
 import com.example.myapplication.ui.components.HeroCardCornerRadius
 import com.example.myapplication.ui.components.IconCornerRadius
@@ -37,7 +40,10 @@ import com.example.myapplication.ui.components.transactionDisplayLabel
 import com.example.myapplication.util.formatCurrencyOrMask
 
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
 import com.example.myapplication.LocalPrivacyMode
+import com.example.myapplication.ui.components.MonthlyBudgetConfirmationDialog
 import com.example.myapplication.util.CategoryIcons
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -50,6 +56,12 @@ fun HomeScreen(
     onOpenDrawer: () -> Unit
 ) {
     val monthlyData by viewModel.monthlyData.collectAsState()
+    val showBudgetConfirmation by viewModel.showBudgetConfirmation.collectAsState()
+    val context = LocalContext.current
+
+    LaunchedEffect(monthlyData.monthYear) {
+        viewModel.checkMonthlyBudgetConfirmation(context)
+    }
 
     Scaffold(
         topBar = {
@@ -80,6 +92,16 @@ fun HomeScreen(
             }
         }
     ) { innerPadding ->
+        if (showBudgetConfirmation) {
+            MonthlyBudgetConfirmationDialog(
+                currentMonthYear = monthlyData.monthYear,
+                totalPreviousExpenseBudget = monthlyData.getTotalExpenseBudget(),
+                totalPreviousSavingsTarget = monthlyData.getTotalSavingsBudget(),
+                onConfirmAndCopy = { viewModel.confirmMonthlyBudget(context, copyFromPreviousMonth = true) },
+                onCustomize = { viewModel.confirmMonthlyBudget(context, copyFromPreviousMonth = false); onNavigateToStatistics() },
+                onDismiss = { viewModel.dismissBudgetConfirmation(context) }
+            )
+        }
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -103,7 +125,7 @@ fun HomeScreen(
             }
 
             item {
-                WalletRow(monthlyData)
+                WalletRow(monthlyData, monthlyData.monthYear)
             }
 
             item {
@@ -119,7 +141,7 @@ fun HomeScreen(
                     val wallet = monthlyData.wallets.find { it.id == transaction.walletId }
                     TransactionItem(
                         transaction = transaction,
-                        categoryName = transactionDisplayLabel(transaction, monthlyData.categories, monthlyData.wallets),
+                        categoryName = transactionDisplayLabel(transaction, monthlyData.categories, monthlyData.wallets, monthlyData.subcategories),
                         walletName = wallet?.name ?: "Unknown",
                         categories = monthlyData.categories
                     )
@@ -137,11 +159,14 @@ fun HomeScreen(
 fun TotalBalanceCard(monthlyData: MonthlyData) {
     val totalBalance = monthlyData.wallets.sumOf { monthlyData.getWalletBalance(it.id) }
     val isPrivacyMode = LocalPrivacyMode.current
-    
+    val globalBudget = monthlyData.getGlobalMonthlyBudget()
+    val expenseBudget = monthlyData.getTotalExpenseBudget()
+    val savingsBudget = monthlyData.getTotalSavingsBudget()
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .height(160.dp),
+            .wrapContentHeight(),
         shape = RoundedCornerShape(HeroCardCornerRadius),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primary
@@ -149,27 +174,51 @@ fun TotalBalanceCard(monthlyData: MonthlyData) {
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center
+                .fillMaxWidth()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                "Total Balance",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f)
-            )
-            Text(
-                formatCurrencyOrMask(totalBalance, isPrivacyMode),
-                style = MaterialTheme.typography.displayMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onPrimary
-            )
+            Column {
+                Text(
+                    "Total Balance",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f)
+                )
+                Text(
+                    formatCurrencyOrMask(totalBalance, isPrivacyMode),
+                    style = MaterialTheme.typography.displayMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onPrimary
+                )
+            }
+
+            if (globalBudget > 0) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.2f))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text("Global Budget", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f))
+                        Text(formatCurrencyOrMask(globalBudget, isPrivacyMode), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("Expenses / Savings", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f))
+                        Text(
+                            "${formatCurrencyOrMask(expenseBudget, isPrivacyMode)} / ${formatCurrencyOrMask(savingsBudget, isPrivacyMode)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-fun WalletRow(monthlyData: MonthlyData) {
+fun WalletRow(monthlyData: MonthlyData, currentMonthYear: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -180,15 +229,22 @@ fun WalletRow(monthlyData: MonthlyData) {
             EmptyState("No wallets created", Modifier.weight(1f))
         } else {
             monthlyData.wallets.take(3).forEach { wallet ->
-                WalletSmallCard(wallet, monthlyData.getWalletBalance(wallet.id), Modifier.weight(1f))
+                WalletSmallCard(wallet, monthlyData.getWalletBalance(wallet.id), currentMonthYear, Modifier.weight(1f))
             }
         }
     }
 }
 
 @Composable
-fun WalletSmallCard(wallet: Wallet, balance: Double, modifier: Modifier = Modifier) {
+fun WalletSmallCard(wallet: Wallet, balance: Double, currentMonthYear: String, modifier: Modifier = Modifier) {
     val isPrivacyMode = LocalPrivacyMode.current
+
+    val anchorMonthStr = Instant.ofEpochMilli(wallet.creationTimestamp)
+        .atZone(ZoneId.systemDefault())
+        .toLocalDate()
+        .format(DateTimeFormatter.ofPattern("yyyy-MM"))
+
+    val isLegacy = currentMonthYear < anchorMonthStr
     
     Card(
         modifier = modifier.height(100.dp),
@@ -203,11 +259,31 @@ fun WalletSmallCard(wallet: Wallet, balance: Double, modifier: Modifier = Modifi
                 .padding(12.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Icon(
-                Icons.Default.AccountBalanceWallet,
-                contentDescription = null,
-                tint = Color(android.graphics.Color.parseColor(wallet.colorHex))
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Default.AccountBalanceWallet,
+                    contentDescription = null,
+                    tint = Color(android.graphics.Color.parseColor(wallet.colorHex))
+                )
+                if (isLegacy) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        shape = RoundedCornerShape(4.dp)
+                    ) {
+                        Text(
+                            "HIST",
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
             Column {
                 Text(
                     wallet.name,
@@ -276,4 +352,3 @@ fun TransactionItem(transaction: Transaction, categoryName: String, walletName: 
         }
     )
 }
-

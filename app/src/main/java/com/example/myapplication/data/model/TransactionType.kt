@@ -12,5 +12,7 @@ enum class TransactionType {
     @Json(name = "LOAN_GIVEN")
     LOAN_GIVEN,
     @Json(name = "LOAN_TAKEN")
-    LOAN_TAKEN
+    LOAN_TAKEN,
+    @Json(name = "ADJUSTMENT")
+    ADJUSTMENT
 }

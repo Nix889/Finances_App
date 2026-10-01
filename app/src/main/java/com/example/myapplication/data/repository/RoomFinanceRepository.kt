@@ -25,17 +25,42 @@ class RoomFinanceRepository(
             dao.getWalletConfigsByMonth(monthYear),
             dao.getTransactionsByMonth(monthYear),
             dao.getAllCategories(),
+            dao.getAllSubcategories(),
             dao.getAllPersons(),
             dao.getAllSavingGoals(),
-            dao.getBudgetsByMonth(monthYear)
+            dao.getBudgetsByMonth(monthYear),
+            dao.getSubcategoryBudgetsByMonth(monthYear),
+            dao.getMonthlySavingTargetsByMonth(monthYear),
+            dao.getAllSavingCategories(),
+            dao.getSavingCategoryBudgetsByMonth(monthYear)
         ) { flows: Array<Any> ->
             val wallets = flows[0] as List<Wallet>
             val configs = flows[1] as List<WalletMonthlyConfig>
             val transactions = flows[2] as List<Transaction>
             val categories = flows[3] as List<Category>
-            val persons = flows[4] as List<Person>
-            val savingGoals = flows[5] as List<SavingGoal>
-            val budgets = flows[6] as List<CategoryBudget>
+            val subcategories = flows[4] as List<Subcategory>
+            val persons = flows[5] as List<Person>
+            val savingGoals = flows[6] as List<SavingGoal>
+            val budgets = flows[7] as List<CategoryBudget>
+            val subBudgets = flows[8] as List<SubcategoryBudget>
+            val savingTargets = flows[9] as List<MonthlySavingTarget>
+            val savingCategories = flows[10] as List<SavingCategory>
+            val savingCategoryBudgets = flows[11] as List<SavingCategoryBudget>
+
+            val mappedSavingSubcategories = savingCategories.map { sc ->
+                Subcategory(
+                    id = sc.id,
+                    categoryId = "cat_savings_system",
+                    name = sc.name,
+                    iconName = sc.iconName
+                )
+            }
+            val combinedSubcategories = subcategories + mappedSavingSubcategories
+
+            val combinedSubBudgets = subBudgets.associate { it.subCategoryId to it.budgetAmount } +
+                savingCategoryBudgets.associate { it.savingCategoryId to it.budgetAmount }
+            val combinedSubPercentages = subBudgets.associate { it.subCategoryId to it.percentage } +
+                savingCategoryBudgets.associate { it.savingCategoryId to it.percentage }
 
             MonthlyData(
                 monthYear = monthYear,
@@ -43,9 +68,16 @@ class RoomFinanceRepository(
                 walletConfigs = configs,
                 transactions = transactions,
                 categories = categories,
+                subcategories = combinedSubcategories,
                 persons = persons,
                 categoryBudgets = budgets.associate { it.categoryId to it.budgetAmount },
-                savingGoals = savingGoals
+                subcategoryBudgets = combinedSubBudgets,
+                subcategoryBudgetPercentages = combinedSubPercentages,
+                savingGoals = savingGoals,
+                monthlySavingTargets = savingTargets.associate { it.goalId to it.targetAmount },
+                savingCategories = savingCategories,
+                savingCategoryBudgets = savingCategoryBudgets.associate { it.savingCategoryId to it.budgetAmount },
+                savingCategoryBudgetPercentages = savingCategoryBudgets.associate { it.savingCategoryId to it.percentage }
             )
         }
     }
@@ -56,32 +88,80 @@ class RoomFinanceRepository(
             wallets.forEach { wallet ->
                 val existing = dao.getConfigForWalletMonth(wallet.id, monthYear)
                 if (existing == null) {
-                    val seeded = rollForwardBalance(wallet.id, monthYear)
+                    val seeded = calculateInitialBalance(wallet.id, monthYear)
                     dao.insertWalletConfig(WalletMonthlyConfig(wallet.id, monthYear, seeded))
                 }
             }
         }
+        reconcileGeneralSubcategories()
     }
 
-    /**
-     * Carries a wallet's balance forward: finds the most recent month that already has an
-     * explicit initial balance, then sums every transaction from that month through the
-     * month immediately before [monthYear] on top of it. Falls back to 0.0 only for a wallet
-     * that has never had a config anywhere (i.e. genuinely new, no history to carry forward).
-     */
-    private suspend fun rollForwardBalance(walletId: String, monthYear: String): Double {
-        val previous = dao.getLatestConfigBefore(walletId, monthYear) ?: return 0.0
-        val rangeEnd = YearMonth.parse(monthYear).minusMonths(1).toString()
-        val txs = dao.getWalletTransactionsForRange(walletId, previous.monthYear, rangeEnd)
-        return applyDelta(previous.initialBalance, walletId, txs)
+    private suspend fun calculateInitialBalance(walletId: String, monthYear: String): Double {
+        val wallet = dao.getWalletById(walletId) ?: return 0.0
+        val anchorTimestamp = wallet.creationTimestamp
+        val anchorMonthStr = Instant.ofEpochMilli(anchorTimestamp)
+            .atZone(ZoneId.systemDefault())
+            .toLocalDate()
+            .format(DateTimeFormatter.ofPattern("yyyy-MM"))
+        
+        val targetYearMonth = YearMonth.parse(monthYear)
+        val anchorYearMonth = YearMonth.parse(anchorMonthStr)
+        
+        return when {
+            targetYearMonth > anchorYearMonth -> {
+                val previous = dao.getLatestConfigBefore(walletId, monthYear)
+                if (previous != null) {
+                    val rangeEnd = targetYearMonth.minusMonths(1).toString()
+                    val txs = dao.getWalletTransactionsForRange(walletId, previous.monthYear, rangeEnd)
+                    applyDelta(previous.initialBalance, walletId, txs)
+                } else {
+                    val txs = dao.getWalletTransactionsForRange(walletId, anchorMonthStr, targetYearMonth.minusMonths(1).toString())
+                    val anchorConfig = dao.getConfigForWalletMonth(walletId, anchorMonthStr)
+                    applyDelta(anchorConfig?.initialBalance ?: 0.0, walletId, txs)
+                }
+            }
+            targetYearMonth == anchorYearMonth -> {
+                val anchorConfig = dao.getConfigForWalletMonth(walletId, anchorMonthStr)
+                val anchorInitial = anchorConfig?.initialBalance ?: 0.0
+                val monthTxs = dao.getWalletTransactionsForRange(walletId, anchorMonthStr, anchorMonthStr)
+                val preAnchorTxs = monthTxs.filter { it.dateTimestamp < anchorTimestamp }
+                applyDeltaInverse(anchorInitial, walletId, preAnchorTxs)
+            }
+            else -> {
+                val next = dao.getLatestConfigAfter(walletId, monthYear) 
+                    ?: dao.getConfigForWalletMonth(walletId, anchorMonthStr)
+                    ?: return 0.0
+                val rangeEnd = YearMonth.parse(next.monthYear).minusMonths(1).toString()
+                val txs = dao.getWalletTransactionsForRange(walletId, monthYear, rangeEnd)
+                applyDeltaInverse(next.initialBalance, walletId, txs)
+            }
+        }
     }
+
+    private fun applyDeltaInverse(baseBalance: Double, walletId: String, transactions: List<Transaction>): Double {
+        var current = baseBalance
+        transactions.forEach { tx ->
+            if (tx.walletId == walletId || (tx.type == TransactionType.TRANSFER && tx.categoryId == walletId)) {
+                when (tx.type) {
+                    TransactionType.INCOME, TransactionType.LOAN_TAKEN, TransactionType.ADJUSTMENT -> current -= tx.amount
+                    TransactionType.EXPENSE, TransactionType.LOAN_GIVEN -> current += tx.amount
+                    TransactionType.TRANSFER -> {
+                        if (tx.walletId == walletId) current += tx.amount
+                        if (tx.categoryId == walletId) current -= tx.amount
+                    }
+                }
+            }
+        }
+        return current.round()
+    }
+
 
     private fun applyDelta(initial: Double, walletId: String, transactions: List<Transaction>): Double {
         var current = initial
         transactions.forEach { tx ->
             if (tx.walletId == walletId || (tx.type == TransactionType.TRANSFER && tx.categoryId == walletId)) {
                 when (tx.type) {
-                    TransactionType.INCOME, TransactionType.LOAN_TAKEN -> current += tx.amount
+                    TransactionType.INCOME, TransactionType.LOAN_TAKEN, TransactionType.ADJUSTMENT -> current += tx.amount
                     TransactionType.EXPENSE, TransactionType.LOAN_GIVEN -> current -= tx.amount
                     TransactionType.TRANSFER -> {
                         if (tx.walletId == walletId) current -= tx.amount
@@ -98,6 +178,7 @@ class RoomFinanceRepository(
             dao.deleteTransactionsByMonth(monthlyData.monthYear)
             dao.deleteWalletConfigsByMonth(monthlyData.monthYear)
             dao.deleteBudgetsByMonth(monthlyData.monthYear)
+            dao.deleteSubcategoryBudgetsByMonth(monthlyData.monthYear)
 
             monthlyData.wallets.forEach { dao.insertWallet(it) }
 
@@ -116,10 +197,14 @@ class RoomFinanceRepository(
             }
 
             monthlyData.categories.forEach { dao.insertCategory(it) }
+            monthlyData.subcategories.forEach { dao.insertSubcategory(it) }
             monthlyData.persons.forEach { dao.insertPerson(it) }
             monthlyData.savingGoals.forEach { dao.insertSavingGoal(it) }
             monthlyData.categoryBudgets.forEach { (catId, amount) ->
                 dao.insertBudget(CategoryBudget(catId, monthlyData.monthYear, amount.round()))
+            }
+            monthlyData.subcategoryBudgets.forEach { (subCatId, amount) ->
+                dao.insertSubcategoryBudget(SubcategoryBudget(subCatId, monthlyData.monthYear, amount.round()))
             }
             monthlyData.transactions.forEach {
                 val t = if (it.monthYear.isEmpty()) it.copy(monthYear = monthlyData.monthYear) else it
@@ -133,7 +218,7 @@ class RoomFinanceRepository(
         forEach { tx ->
             if (tx.walletId == walletId || (tx.type == TransactionType.TRANSFER && tx.categoryId == walletId)) {
                 when (tx.type) {
-                    TransactionType.INCOME, TransactionType.LOAN_TAKEN -> delta += tx.amount
+                    TransactionType.INCOME, TransactionType.LOAN_TAKEN, TransactionType.ADJUSTMENT -> delta += tx.amount
                     TransactionType.EXPENSE, TransactionType.LOAN_GIVEN -> delta -= tx.amount
                     TransactionType.TRANSFER -> {
                         if (tx.walletId == walletId) delta -= tx.amount
@@ -197,17 +282,23 @@ class RoomFinanceRepository(
         }
     }
 
-    private suspend fun recalculateFutureMonths(walletId: String, startMonthStr: String) {
-        var currentMonth = YearMonth.parse(startMonthStr)
-        val endMonth = YearMonth.now().plusMonths(1)
-        while (!currentMonth.isAfter(endMonth)) {
-            val currentStr = currentMonth.toString()
-            val existingConfig = dao.getConfigForWalletMonth(walletId, currentStr)
-            if (existingConfig != null) {
-                val recalculatedInitial = rollForwardBalance(walletId, currentStr)
-                dao.insertWalletConfig(existingConfig.copy(initialBalance = recalculatedInitial))
-            }
-            currentMonth = currentMonth.plusMonths(1)
+    private suspend fun recalculateChain(walletId: String, startMonthStr: String) {
+        val oldestInDb = dao.getOldestConfigMonth(walletId)
+        val latestInDb = dao.getLatestConfigMonth(walletId)
+        
+        val startMonth = YearMonth.parse(startMonthStr)
+        val boundaryStart = oldestInDb?.let { YearMonth.parse(it) } ?: startMonth
+        val boundaryEnd = latestInDb?.let { YearMonth.parse(it) } ?: YearMonth.now()
+        
+        val actualStart = if (startMonth < boundaryStart) startMonth else boundaryStart
+        val actualEnd = if (YearMonth.now().plusMonths(1) > boundaryEnd) YearMonth.now().plusMonths(1) else boundaryEnd
+        
+        var current = actualStart
+        while (!current.isAfter(actualEnd)) {
+            val currentStr = current.toString()
+            val recalculatedInitial = calculateInitialBalance(walletId, currentStr)
+            dao.insertWalletConfig(WalletMonthlyConfig(walletId, currentStr, recalculatedInitial))
+            current = current.plusMonths(1)
         }
     }
 
@@ -227,12 +318,12 @@ class RoomFinanceRepository(
             // Cascade roll-forwards for any historical updates
             if (original != null) {
                 val oldestMonth = if (original.monthYear < finalTransaction.monthYear) original.monthYear else finalTransaction.monthYear
-                recalculateFutureMonths(original.walletId, oldestMonth)
+                recalculateChain(original.walletId, oldestMonth)
                 if (original.walletId != finalTransaction.walletId) {
-                    recalculateFutureMonths(finalTransaction.walletId, oldestMonth)
+                    recalculateChain(finalTransaction.walletId, oldestMonth)
                 }
             } else {
-                recalculateFutureMonths(finalTransaction.walletId, correctMonthYear)
+                recalculateChain(finalTransaction.walletId, correctMonthYear)
             }
         }
     }
@@ -242,13 +333,21 @@ class RoomFinanceRepository(
             val original = dao.getTransactionById(transactionId)
             if (original != null) {
                 dao.deleteTransactionById(transactionId)
-                recalculateFutureMonths(original.walletId, original.monthYear)
+                recalculateChain(original.walletId, original.monthYear)
             }
         }
     }
 
     override suspend fun addCategory(category: Category) {
-        dao.insertCategory(category)
+        db.withTransaction {
+            dao.insertCategory(category)
+            val generalSub = Subcategory(
+                categoryId = category.id,
+                name = "General",
+                iconName = "Category"
+            )
+            dao.insertSubcategory(generalSub)
+        }
     }
 
     override suspend fun updateCategory(category: Category) {
@@ -259,6 +358,46 @@ class RoomFinanceRepository(
         db.withTransaction {
             dao.deleteBudgetsByCategory(categoryId)
             dao.deleteCategoryById(categoryId)
+        }
+    }
+
+    override suspend fun addSubcategory(subcategory: Subcategory) {
+        dao.insertSubcategory(subcategory)
+    }
+
+    override suspend fun updateSubcategory(subcategory: Subcategory) {
+        dao.updateSubcategory(subcategory)
+    }
+
+    override suspend fun deleteSubcategory(subCategoryId: String) {
+        val subcategories = dao.getAllSubcategories().first()
+        val target = subcategories.find { it.id == subCategoryId }
+        if (target?.name == "General") {
+            // "General" subcategories are required and cannot be deleted
+            return
+        }
+        db.withTransaction {
+            dao.deleteBudgetsBySubcategory(subCategoryId)
+            dao.clearSubcategoryFromTransactions(subCategoryId)
+            dao.deleteSubcategoryById(subCategoryId)
+        }
+    }
+
+    override suspend fun reconcileGeneralSubcategories() {
+        val categories = dao.getAllCategories().first()
+        val subcategories = dao.getAllSubcategories().first()
+        db.withTransaction {
+            categories.forEach { category ->
+                val hasGeneral = subcategories.any { it.categoryId == category.id && it.name == "General" }
+                if (!hasGeneral) {
+                    val generalSub = Subcategory(
+                        categoryId = category.id,
+                        name = "General",
+                        iconName = "Category"
+                    )
+                    dao.insertSubcategory(generalSub)
+                }
+            }
         }
     }
 
@@ -279,10 +418,57 @@ class RoomFinanceRepository(
     }
 
     override suspend fun deleteSavingGoal(goalId: String) {
-        dao.deleteSavingGoalById(goalId)
+        db.withTransaction {
+            dao.deleteMonthlySavingTargetsByGoal(goalId)
+            dao.deleteSavingGoalById(goalId)
+        }
+    }
+
+    override suspend fun addSavingCategory(savingCategory: SavingCategory) {
+        dao.insertSavingCategory(savingCategory)
+    }
+
+    override suspend fun updateSavingCategory(savingCategory: SavingCategory) {
+        dao.updateSavingCategory(savingCategory)
+    }
+
+    override suspend fun deleteSavingCategory(savingCategoryId: String) {
+        db.withTransaction {
+            dao.deleteBudgetsBySavingCategory(savingCategoryId)
+            dao.deleteSavingCategoryById(savingCategoryId)
+        }
     }
 
     override suspend fun updateCategoryBudget(categoryId: String, monthYear: String, amount: Double) {
         dao.insertBudget(CategoryBudget(categoryId, monthYear, amount.round()))
+    }
+
+    override suspend fun updateSubcategoryBudget(subCategoryId: String, monthYear: String, amount: Double, percentage: Double?) {
+        dao.insertSubcategoryBudget(SubcategoryBudget(subCategoryId, monthYear, amount.round(), percentage))
+    }
+
+    override suspend fun updateSavingCategoryBudget(savingCategoryId: String, monthYear: String, amount: Double, percentage: Double?) {
+        dao.insertSavingCategoryBudget(SavingCategoryBudget(savingCategoryId, monthYear, amount.round(), percentage))
+    }
+
+    override suspend fun updateMonthlySavingTarget(goalId: String, monthYear: String, targetAmount: Double) {
+        dao.insertMonthlySavingTarget(MonthlySavingTarget(goalId, monthYear, targetAmount.round()))
+    }
+
+    override suspend fun copyBudgetsFromPreviousMonth(fromMonthYear: String, toMonthYear: String) {
+        db.withTransaction {
+            val prevSubBudgets = dao.getSubcategoryBudgetsListByMonth(fromMonthYear)
+            prevSubBudgets.forEach { prev ->
+                dao.insertSubcategoryBudget(SubcategoryBudget(prev.subCategoryId, toMonthYear, prev.budgetAmount, prev.percentage))
+            }
+            val prevSavingCatBudgets = dao.getSavingCategoryBudgetsListByMonth(fromMonthYear)
+            prevSavingCatBudgets.forEach { prev ->
+                dao.insertSavingCategoryBudget(SavingCategoryBudget(prev.savingCategoryId, toMonthYear, prev.budgetAmount, prev.percentage))
+            }
+            val prevSavingTargets = dao.getMonthlySavingTargetsListByMonth(fromMonthYear)
+            prevSavingTargets.forEach { prev ->
+                dao.insertMonthlySavingTarget(MonthlySavingTarget(prev.goalId, toMonthYear, prev.targetAmount))
+            }
+        }
     }
 }

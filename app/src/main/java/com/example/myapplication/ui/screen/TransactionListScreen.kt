@@ -24,6 +24,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.data.model.Category
+import com.example.myapplication.data.model.Subcategory
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.model.Wallet
@@ -53,6 +54,7 @@ fun TransactionListScreen(
     
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategoryId by remember { mutableStateOf<String?>(null) }
+    var selectedSubCategoryId by remember { mutableStateOf<String?>(null) }
     var selectedWalletId by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
@@ -83,23 +85,61 @@ fun TransactionListScreen(
                     shape = RoundedCornerShape(12.dp)
                 )
                 
+                // Category Filter Chips
                 LazyRow(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     item {
                         FilterChip(
                             selected = selectedCategoryId == null,
-                            onClick = { selectedCategoryId = null },
+                            onClick = {
+                                selectedCategoryId = null
+                                selectedSubCategoryId = null
+                            },
                             label = { Text("All Categories") }
                         )
                     }
                     items(monthlyData.categories) { category ->
                         FilterChip(
                             selected = selectedCategoryId == category.id,
-                            onClick = { selectedCategoryId = category.id },
+                            onClick = {
+                                selectedCategoryId = category.id
+                                selectedSubCategoryId = null
+                            },
                             label = { Text(category.name) }
                         )
+                    }
+                }
+
+                // Subcategory Filter Chips (when a Category is selected)
+                if (selectedCategoryId != null) {
+                    val availableSubcategories = monthlyData.subcategories.filter { it.categoryId == selectedCategoryId }
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item {
+                            FilterChip(
+                                selected = selectedSubCategoryId == null,
+                                onClick = { selectedSubCategoryId = null },
+                                label = { Text("All Subcategories") }
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = selectedSubCategoryId == "",
+                                onClick = { selectedSubCategoryId = "" },
+                                label = { Text("General") }
+                            )
+                        }
+                        items(availableSubcategories) { sub ->
+                            FilterChip(
+                                selected = selectedSubCategoryId == sub.id,
+                                onClick = { selectedSubCategoryId = sub.id },
+                                label = { Text(sub.name) }
+                            )
+                        }
                     }
                 }
             }
@@ -118,18 +158,24 @@ fun TransactionListScreen(
 
                 val filteredTransactions = monthlyData.transactions
                     .filter { transaction ->
-                        val label = transactionDisplayLabel(transaction, monthlyData.categories, monthlyData.wallets)
+                        val label = transactionDisplayLabel(transaction, monthlyData.categories, monthlyData.wallets, monthlyData.subcategories)
                         val walletName = monthlyData.wallets.find { it.id == transaction.walletId }?.name.orEmpty()
+                        val subcategoryName = monthlyData.subcategories.find { it.id == transaction.subCategoryId }?.name.orEmpty()
                         val amountText = formatCurrency(transaction.amount)
                         val query = searchQuery.trim()
                         val matchesSearch = query.isEmpty() ||
                             transaction.note.contains(query, ignoreCase = true) ||
+                            transaction.concept.contains(query, ignoreCase = true) ||
                             label.contains(query, ignoreCase = true) ||
                             walletName.contains(query, ignoreCase = true) ||
+                            subcategoryName.contains(query, ignoreCase = true) ||
                             amountText.contains(query, ignoreCase = true)
+                        
                         val matchesCategory = selectedCategoryId == null || transaction.categoryId == selectedCategoryId
+                        val matchesSubCategory = selectedSubCategoryId == null || (if (selectedSubCategoryId == "") transaction.subCategoryId.isNullOrEmpty() else transaction.subCategoryId == selectedSubCategoryId)
                         val matchesWallet = selectedWalletId == null || transaction.walletId == selectedWalletId
-                        matchesSearch && matchesCategory && matchesWallet
+                        
+                        matchesSearch && matchesCategory && matchesSubCategory && matchesWallet
                     }
                     .sortedByDescending { it.dateTimestamp }
 
@@ -145,7 +191,7 @@ fun TransactionListScreen(
 
                     TransactionCard(
                         transaction = transaction,
-                        categoryName = transactionDisplayLabel(transaction, monthlyData.categories, monthlyData.wallets),
+                        categoryName = transactionDisplayLabel(transaction, monthlyData.categories, monthlyData.wallets, monthlyData.subcategories),
                         walletName = wallet?.name ?: "Unknown",
                         categories = monthlyData.categories,
                         onClick = { editingTransaction = transaction }
@@ -159,6 +205,7 @@ fun TransactionListScreen(
         TransactionEditDialog(
             transaction = editingTransaction!!,
             categories = monthlyData.categories,
+            subcategories = monthlyData.subcategories,
             wallets = monthlyData.wallets,
             onDismiss = { editingTransaction = null },
             onConfirm = { updated ->
@@ -303,6 +350,7 @@ fun TransactionCard(
 fun TransactionEditDialog(
     transaction: Transaction,
     categories: List<Category>,
+    subcategories: List<Subcategory>,
     wallets: List<Wallet>,
     onDismiss: () -> Unit,
     onConfirm: (Transaction) -> Unit,
@@ -312,13 +360,14 @@ fun TransactionEditDialog(
     var concept by remember { 
         mutableStateOf(
             transaction.concept.ifEmpty {
-                transactionDisplayLabel(transaction, categories, wallets)
+                transactionDisplayLabel(transaction, categories, wallets, subcategories)
             }
         ) 
     }
     var note by remember { mutableStateOf(transaction.note) }
     var selectedWalletId by remember { mutableStateOf(transaction.walletId) }
     var selectedCategoryId by remember { mutableStateOf(transaction.categoryId) }
+    var selectedSubCategoryId by remember { mutableStateOf(transaction.subCategoryId) }
     var dateTimestamp by remember { mutableStateOf(transaction.dateTimestamp) }
 
     var showDatePicker by remember { mutableStateOf(false) }
@@ -326,6 +375,34 @@ fun TransactionEditDialog(
     
     val requiresCategory = transaction.type == TransactionType.EXPENSE || transaction.type == TransactionType.INCOME
     val isTransfer = transaction.type == TransactionType.TRANSFER
+
+    fun getPresetConceptName(): String {
+        return when (transaction.type) {
+            TransactionType.TRANSFER -> "Transfer"
+            TransactionType.LOAN_GIVEN -> "Loan given"
+            TransactionType.LOAN_TAKEN -> "Loan received"
+            else -> {
+                val subcategory = subcategories.find { it.id == selectedSubCategoryId }
+                if (subcategory != null) {
+                    subcategory.name
+                } else {
+                    categories.find { it.id == selectedCategoryId }?.name ?: ""
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(selectedCategoryId) {
+        if (concept.isBlank()) {
+            concept = getPresetConceptName()
+        }
+    }
+
+    LaunchedEffect(selectedSubCategoryId) {
+        if (concept.isBlank()) {
+            concept = getPresetConceptName()
+        }
+    }
     
     val amountValue = amount.toDoubleOrNull()
     val isValid = amountValue != null && amountValue > 0.0 && selectedWalletId.isNotBlank() &&
@@ -341,8 +418,6 @@ fun TransactionEditDialog(
             confirmButton = {
                 TextButton(onClick = {
                     datePickerState.selectedDateMillis?.let { millis ->
-                        // DatePicker works in UTC. We need to convert it correctly to the system's local date
-                        // while preserving the current time.
                         val selectedDateUtc = Instant.ofEpochMilli(millis).atZone(ZoneId.of("UTC")).toLocalDate()
                         val updatedDateTime = date.withYear(selectedDateUtc.year)
                             .withMonth(selectedDateUtc.monthValue)
@@ -388,6 +463,11 @@ fun TransactionEditDialog(
                         value = concept,
                         onValueChange = { concept = it },
                         label = { Text("Concept") },
+                        trailingIcon = {
+                            IconButton(onClick = { concept = getPresetConceptName() }) {
+                                Icon(Icons.Default.Refresh, contentDescription = "Reset Concept")
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
@@ -434,9 +514,6 @@ fun TransactionEditDialog(
                 item {
                     Text("Wallet", style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        // For a transfer, the destination wallet (stored in categoryId) must
-                        // stay excluded here too - otherwise picking it as the source as well
-                        // silently turns the transfer into a same-wallet no-op.
                         wallets.filter { !isTransfer || it.id != transaction.categoryId }.forEach { wallet ->
                             FilterChip(
                                 selected = selectedWalletId == wallet.id,
@@ -453,9 +530,33 @@ fun TransactionEditDialog(
                             categories.filter { it.type == transaction.type }.forEach { category ->
                                 FilterChip(
                                     selected = selectedCategoryId == category.id,
-                                    onClick = { selectedCategoryId = category.id },
+                                    onClick = { 
+                                        selectedCategoryId = category.id 
+                                        selectedSubCategoryId = null
+                                    },
                                     label = { Text(category.name) }
                                 )
+                            }
+                        }
+                    }
+
+                    val availableSubcategories = subcategories.filter { it.categoryId == selectedCategoryId }
+                    if (availableSubcategories.isNotEmpty()) {
+                        item {
+                            Text("Subcategory (Optional)", style = MaterialTheme.typography.labelLarge)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                FilterChip(
+                                    selected = selectedSubCategoryId == null,
+                                    onClick = { selectedSubCategoryId = null },
+                                    label = { Text("None / General") }
+                                )
+                                availableSubcategories.forEach { sub ->
+                                    FilterChip(
+                                        selected = selectedSubCategoryId == sub.id,
+                                        onClick = { selectedSubCategoryId = sub.id },
+                                        label = { Text(sub.name) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -482,6 +583,7 @@ fun TransactionEditDialog(
                         note = note,
                         walletId = selectedWalletId,
                         categoryId = selectedCategoryId,
+                        subCategoryId = if (requiresCategory) selectedSubCategoryId else null,
                         dateTimestamp = dateTimestamp
                     ))
                 },

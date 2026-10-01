@@ -9,13 +9,18 @@ import com.example.myapplication.data.model.*
     entities = [
         Wallet::class,
         WalletMonthlyConfig::class,
-        com.example.myapplication.data.model.Transaction::class,
+        Transaction::class,
         Category::class,
+        Subcategory::class,
         Person::class,
         SavingGoal::class,
-        CategoryBudget::class
+        CategoryBudget::class,
+        SubcategoryBudget::class,
+        MonthlySavingTarget::class,
+        SavingCategory::class,
+        SavingCategoryBudget::class
     ],
-    version = 6,
+    version = 11,
     exportSchema = true
 )
 @TypeConverters(Converters::class)

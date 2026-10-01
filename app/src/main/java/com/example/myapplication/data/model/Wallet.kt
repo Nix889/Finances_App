@@ -15,11 +15,13 @@ data class Wallet(
     val name: String,
     val colorHex: String,
     val iconName: String, // Material Icon name
+    val creationTimestamp: Long = System.currentTimeMillis(),
+    val initialBalance: Double = 0.0,
     @Ignore
     @Json(name = "balance")
     val legacyBalance: Double = 0.0
 ) {
     // Secondary constructor for Room to exclude legacyBalance
-    constructor(id: String, name: String, colorHex: String, iconName: String) : 
-        this(id, name, colorHex, iconName, 0.0)
+    constructor(id: String, name: String, colorHex: String, iconName: String, creationTimestamp: Long, initialBalance: Double) : 
+        this(id, name, colorHex, iconName, creationTimestamp, initialBalance, 0.0)
 }

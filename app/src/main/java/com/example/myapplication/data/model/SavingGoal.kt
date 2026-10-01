@@ -13,5 +13,6 @@ data class SavingGoal(
     val name: String,
     val targetAmount: Double,
     val currentAmount: Double = 0.0,
-    val deadline: String? = null // YYYY-MM-DD
+    val deadline: String? = null, // YYYY-MM-DD
+    val savingCategoryId: String? = null
 )

@@ -1,5 +1,6 @@
 package com.example.myapplication.ui.screen
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,23 +21,25 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.data.model.Category
+import com.example.myapplication.data.model.Subcategory
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.model.Wallet
 import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import com.example.myapplication.ui.components.CardCornerRadius
 import com.example.myapplication.ui.components.ConfirmDeleteDialog
 import com.example.myapplication.ui.components.EmptyState
 import com.example.myapplication.ui.components.IconCornerRadius
 import com.example.myapplication.ui.components.StandardTransactionAmount
 import com.example.myapplication.LocalPrivacyMode
+import com.example.myapplication.ui.components.transactionDisplayLabel
 import com.example.myapplication.util.formatCurrencyOrMask
 import com.example.myapplication.util.readableForegroundOn
 import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.LocalDateTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,6 +85,7 @@ fun WalletManagementScreen(
                 WalletItem(
                     wallet = wallet,
                     currentBalance = monthlyData.getWalletBalance(wallet.id),
+                    currentMonthYear = monthlyData.monthYear,
                     onEdit = { editingWallet = wallet },
                     onDelete = {
                         scope.launch {
@@ -136,6 +140,7 @@ fun WalletManagementScreen(
                 walletName = wallet?.name ?: "Unknown",
                 transactions = transactions,
                 categories = monthlyData.categories,
+                subcategories = monthlyData.subcategories,
                 wallets = monthlyData.wallets,
                 onDismiss = { viewingTransactionsWalletId = null }
             )
@@ -147,12 +152,20 @@ fun WalletManagementScreen(
 fun WalletItem(
     wallet: Wallet,
     currentBalance: Double,
+    currentMonthYear: String,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onViewTransactions: () -> Unit
 ) {
     val color = try { Color(android.graphics.Color.parseColor(wallet.colorHex)) } catch (e: Exception) { MaterialTheme.colorScheme.primary }
     val isPrivacyMode = LocalPrivacyMode.current
+
+    val anchorMonthStr = Instant.ofEpochMilli(wallet.creationTimestamp)
+        .atZone(ZoneId.systemDefault())
+        .toLocalDate()
+        .format(DateTimeFormatter.ofPattern("yyyy-MM"))
+
+    val isLegacy = currentMonthYear < anchorMonthStr
 
     Card(
         modifier = Modifier.fillMaxWidth().clickable { onViewTransactions() },
@@ -176,7 +189,24 @@ fun WalletItem(
                 }
                 Spacer(modifier = Modifier.width(16.dp))
                 Column {
-                    Text(wallet.name, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(wallet.name, fontWeight = FontWeight.Bold)
+                        if (isLegacy) {
+                            Spacer(Modifier.width(8.dp))
+                            Surface(
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                shape = RoundedCornerShape(4.dp)
+                            ) {
+                                Text(
+                                    "HIST",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
                     Text(
                         formatCurrencyOrMask(currentBalance, isPrivacyMode),
                         style = MaterialTheme.typography.bodyMedium
@@ -197,6 +227,7 @@ fun WalletTransactionsDialog(
     walletName: String,
     transactions: List<Transaction>,
     categories: List<Category>,
+    subcategories: List<Subcategory>,
     wallets: List<Wallet>,
     onDismiss: () -> Unit
 ) {
@@ -225,7 +256,7 @@ fun WalletTransactionsDialog(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        com.example.myapplication.ui.components.transactionDisplayLabel(transaction, categories, wallets),
+                                        transactionDisplayLabel(transaction, categories, wallets, subcategories),
                                         fontWeight = FontWeight.Bold,
                                         style = MaterialTheme.typography.bodyMedium
                                     )
@@ -288,7 +319,7 @@ fun WalletEditDialog(
                             modifier = Modifier.size(36.dp).clickable { selectedColor = color },
                             shape = RoundedCornerShape(18.dp),
                             color = Color(android.graphics.Color.parseColor(color)),
-                            border = if (isSelected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
+                            border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
                         ) {}
                     }
                 }

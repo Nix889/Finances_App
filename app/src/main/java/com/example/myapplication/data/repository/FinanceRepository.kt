@@ -4,7 +4,10 @@ import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.CategoryBudget
 import com.example.myapplication.data.model.MonthlyData
 import com.example.myapplication.data.model.Person
+import com.example.myapplication.data.model.SavingCategory
 import com.example.myapplication.data.model.SavingGoal
+import com.example.myapplication.data.model.Subcategory
+import com.example.myapplication.data.model.SubcategoryBudget
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.Wallet
 import kotlinx.coroutines.flow.Flow
@@ -47,6 +50,10 @@ interface FinanceRepository {
     suspend fun updateCategory(category: Category)
     suspend fun deleteCategory(categoryId: String)
 
+    suspend fun addSubcategory(subcategory: Subcategory)
+    suspend fun updateSubcategory(subcategory: Subcategory)
+    suspend fun deleteSubcategory(subCategoryId: String)
+
     suspend fun addPerson(person: Person)
     suspend fun deletePerson(personId: String)
 
@@ -54,5 +61,14 @@ interface FinanceRepository {
     suspend fun updateSavingGoal(goal: SavingGoal)
     suspend fun deleteSavingGoal(goalId: String)
 
+    suspend fun addSavingCategory(savingCategory: SavingCategory)
+    suspend fun updateSavingCategory(savingCategory: SavingCategory)
+    suspend fun deleteSavingCategory(savingCategoryId: String)
+
     suspend fun updateCategoryBudget(categoryId: String, monthYear: String, amount: Double)
+    suspend fun updateSubcategoryBudget(subCategoryId: String, monthYear: String, amount: Double, percentage: Double? = null)
+    suspend fun updateSavingCategoryBudget(savingCategoryId: String, monthYear: String, amount: Double, percentage: Double? = null)
+    suspend fun updateMonthlySavingTarget(goalId: String, monthYear: String, targetAmount: Double)
+    suspend fun copyBudgetsFromPreviousMonth(fromMonthYear: String, toMonthYear: String)
+    suspend fun reconcileGeneralSubcategories()
 }
