@@ -1,0 +1,98 @@
+package com.example.myapplication.ui.screen
+
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.myapplication.data.local.AppDatabase
+import com.example.myapplication.data.model.Category
+import com.example.myapplication.data.model.TransactionType
+import com.example.myapplication.data.model.Wallet
+import com.example.myapplication.data.repository.RoomFinanceRepository
+import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
+@RunWith(AndroidJUnit4::class)
+class TransactionEntryScreenTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private lateinit var db: AppDatabase
+    private lateinit var viewModel: FinanceViewModel
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        val repo = RoomFinanceRepository(db)
+        val month = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM"))
+        runBlocking {
+            val wallet = Wallet(id = "w1", name = "Cash", colorHex = "#4CAF50", iconName = "Wallet")
+            val food = Category(id = "c1", name = "Food", iconName = "Restaurant", colorHex = "#FF9800", type = TransactionType.EXPENSE)
+            repo.seedInitialData(listOf(wallet), listOf(food), emptyList(), month, mapOf("w1" to 100.0))
+        }
+        viewModel = FinanceViewModel(repo)
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+    }
+
+    private fun show() {
+        composeRule.setContent { TransactionEntryScreen(viewModel = viewModel, onNavigateBack = {}) }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun saveShowsHintUntilAmountEntered() {
+        show()
+        composeRule.onNodeWithText("Enter an amount").assertIsDisplayed()
+    }
+
+    @Test
+    fun keypadOpensBelowTheAmountDisplay() {
+        show()
+        composeRule.onNodeWithContentDescription("Amount, zero dollars").performClick()
+        composeRule.waitForIdle()
+
+        val amount = composeRule.onNodeWithContentDescription("Amount, zero dollars").getUnclippedBoundsInRoot()
+        val key = composeRule.onNodeWithText("7").getUnclippedBoundsInRoot()
+        composeRule.onNodeWithContentDescription("Amount, zero dollars").assertIsDisplayed()
+        composeRule.onNodeWithText("7").assertIsDisplayed()
+        assertTrue("amount display must end above the keypad", amount.bottom <= key.top)
+    }
+
+    @Test
+    fun typingOnKeypadUpdatesAmountAndResult() {
+        show()
+        composeRule.onNodeWithContentDescription("Amount, zero dollars").performClick()
+        listOf("7", "+", "3").forEach { composeRule.onNodeWithText(it).performClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Amount, 7 plus 3, equals $10.00").assertIsDisplayed()
+    }
+
+    @Test
+    fun addAnotherRevealsBatchNavigation() {
+        show()
+        composeRule.onNodeWithText("Add another").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Next transaction").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Previous transaction").assertIsDisplayed()
+    }
+}

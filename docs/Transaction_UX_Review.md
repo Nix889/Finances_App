@@ -64,3 +64,35 @@ Legend: ✅ done in this change · 🔧 recommended · 💡 nice to have
 2. A3, B10, C13, E21 (a day)
 3. D17–D19 (list rework)
 4. Data-layer fixes in §F, with tests
+
+## 4. Implementation status (decisions and outcome)
+
+| Item | Status |
+|---|---|
+| A1 auto-open keypad | Skipped by decision (manual) |
+| A2 remember wallet + type | Done (`EntryDefaults`) |
+| A3 recent categories | Done (top 5, ~90 days) |
+| A4 keypad | Done: `=`, Save & new, haptics. No division key by decision |
+| A5 batch carry-over | Skipped by decision |
+| A6 locale decimal | Skipped by decision |
+| B7 why Save is disabled | Done (inline hint, `firstProblem`) |
+| B8 concept optional | Done (falls back to category/subcategory/person name) |
+| B9 discard prompt | Done, batch only |
+| B10 undo | Done for save, edit, delete (app-wide snackbar) |
+| B11 transfer balances | Done, with non-blocking overdraft warning |
+| B12 inline new person | Done |
+| C13 collapsible rows | Done for Date & time and Note |
+| C14 General subcategory | Done (real General only) |
+| C15 goal link | Done for all non-loan types (the existing savings model records contributions as expenses, so the picker is not limited to income/transfer); progress = manual + linked |
+| C16 ADJUSTMENT | Done (read-only + delete) |
+| D17 day groups | Done; chart collapsible, collapsed by default |
+| D18 filters | Done (sheet with badge and clear all) |
+| D19 long-press actions | Done (Duplicate, Delete) |
+| D20 month selector | Done |
+| E21 keypad descriptions / 48dp | Skipped by decision |
+| E22 contrast | Done for type buttons |
+| E23 amount announcement | Done (value + live region) |
+| E24 draft persistence | Done (rememberSaveable saver) |
+| E25 haptics / wide layout | Done; animation skipped |
+| F1 transfer recalculation | Done + tests (also covers delete and wallet deletion) |
+| F3 tests | Unit tests run in CI-style `testDebugUnitTest`; instrumented repository and Compose tests are written and compile but need a device/emulator to run |

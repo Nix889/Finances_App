@@ -54,12 +54,23 @@ The app uses `StateFlow` to ensure the UI is always up-to-date.
 ---
 
 ## 5. Transaction Entry Flow
-Adding (single or batch) and editing share one screen, `TransactionEntryScreen`, which hosts one `TransactionFormContent` per draft in a `HorizontalPager`.
+Adding (single or batch), editing and duplicating share one screen, `TransactionEntryScreen`, which hosts one `TransactionFormContent` per draft in a `HorizontalPager`.
 
-- **Routes**: `transaction_entry` creates; `transaction_entry?transactionId={id}` edits (`Screen.TransactionEntry.edit(id)`). The Transaction List opens the edit route when a row is tapped.
-- **Layout (top to bottom)**: pinned app bar -> collapsing batch strip (hides on scroll down, returns on scroll up; create mode only) -> pager of forms -> docked keypad -> action bar (hidden while the keypad is open).
-- **Amount visibility rule**: each form pins its `AmountDisplay` above the scrolling fields, and the keypad is a *sibling below the pager*, not an overlay. Do not turn the keypad back into an overlay.
-- **Keyboards**: the amount uses the custom `NumericKeypad` (+ `MathEvaluator`); Concept/Note use the system keyboard (`imePadding()` on the screen) and focusing them hides the keypad.
-- **Drafts**: `TransactionDraft` holds form state; `TransactionDraft.from(tx)` / `toTransaction(existing)` are the only conversions between drafts and `Transaction`. Batch save goes through `FinanceViewModel#addTransactions`; edit save through `updateTransaction`.
+- **Routes** (`Screen.TransactionEntry`): `transaction_entry` creates; `...?transactionId={id}` edits (`edit(id)`); `...?duplicateId={id}` creates a copy dated now (`duplicate(id)`). The list opens edit on tap and duplicate from its long-press menu.
+- **Layout (narrow)**: pinned app bar -> collapsing batch strip (create mode; hides on scroll down, returns on scroll up) -> pager of forms -> docked keypad -> action bar (hidden while the keypad is open). **Wide (>= 600dp)**: the keypad is a permanent panel to the right of the form.
+- **Amount visibility rule**: each form pins its `AmountDisplay` above the scrolling fields, and the keypad is a *sibling of the pager*, never an overlay. Do not turn it back into an overlay.
+- **Keyboards**: amount uses the custom `NumericKeypad` (digits, `+ - x`, `=`, optional *Save & new*, haptic ticks) with `MathEvaluator`; Concept/Note use the system keyboard (`imePadding()` on the screen) and focusing them hides the keypad.
+- **Drafts**: `TransactionDraft` holds form state and is persisted across rotation/process death with `TransactionDraftListSaver` (`rememberSaveable`). `TransactionDraft.from(tx)` / `toTransaction(existing, fallbackConcept)` are the only draft <-> `Transaction` conversions. `firstProblem` explains why Save is disabled.
+- **Defaults**: `util/EntryDefaults` remembers the last wallet and type for *new* transactions. The form also offers a "Recent" category row (`FinanceViewModel#recentCategoryIds`).
+- **Undo**: `FinanceViewModel` emits an `UndoEvent` after add/edit/delete; `MainActivity` shows one app-wide snackbar and runs the undo. Anything that mutates a transaction from the UI should go through the ViewModel methods that emit it.
+- **Discard prompt**: only for a batch of 2+ drafts with input.
+- **Saving goals**: a transaction can link to a goal (`savingGoalId`); goal progress shown = manual `currentAmount` + net linked transactions (`savedPerGoal()`, `FinanceViewModel#savingGoalContributions`).
+- **ADJUSTMENT** transactions open read-only (delete only).
 
-See `docs/Transaction_UX_Review.md` for the UX analysis and the prioritised improvement backlog.
+### Balance recalculation rule
+Any insert/update/delete of a transaction must recalculate the carry-forward chain of **every wallet it touched before or after the change**, including a transfer's destination wallet. `data/repository/TransactionImpact.kt` (`recalculationStartMonths`) is the single place that decides this; `RoomFinanceRepository` insert/delete/deleteWallet all use it.
+
+### Transaction list
+Grouped by day (sticky headers with that day's net total, transfers excluded), month selector with arrows, search + a Filters bottom sheet (type, wallet, category, subcategory; badge shows active count), collapsible daily chart, long-press menu (Duplicate / Delete with undo).
+
+See `docs/Transaction_UX_Review.md` for the review and what was implemented or skipped.

@@ -41,6 +41,7 @@ If you want an AI agent to help you modify the app, copy-paste the relevant inst
 > **Context:**
 > 1. The form lives in `ui/screen/TransactionFormContent.kt`; it is hosted by `TransactionEntryScreen`, which handles create, batch and edit (`transactionId` route argument).
 > 2. Amount input uses `NumericKeypad` + `MathEvaluator`.
-> 3. Batch saves go through `FinanceViewModel#addTransactions` -> `insertTransactions` (atomic).
-> 4. Keep the amount display pinned and the keypad docked below the pager (never an overlay). Use `TransactionDraft.toTransaction` for conversions.
+> 3. Batch saves go through `FinanceViewModel#addTransactions` -> `insertTransactions` (atomic). Mutate transactions only via ViewModel methods so the undo snackbar fires.
+> 3b. Any change to how a transaction affects balances must keep `TransactionImpact.kt` and `RoomFinanceRepositoryTest` in sync.
+> 4. Keep the amount display pinned and the keypad a sibling of the pager (never an overlay); keep the wide (>= 600dp) layout working. Use `TransactionDraft.from/toTransaction` for conversions and add new draft fields to the saver (`draftToList/draftFromList`).
 > 5. See `docs/Transaction_UX_Review.md` for the improvement backlog."

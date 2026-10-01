@@ -7,8 +7,8 @@ Use this map to find the specific files that control the features you want to mo
 | Feature | UI Screen (Compose) | Logic (ViewModel / Repository) |
 | :--- | :--- | :--- |
 | **Home Dashboard** | `ui/screen/HomeScreen.kt` | `FinanceViewModel#monthlyData` |
-| **Transactions List** | `ui/screen/TransactionListScreen.kt` | `FinanceViewModel#getTransactionsForRange` |
-| **Adding Transactions** | `ui/screen/TransactionEntryScreen.kt` (create, batch and edit; routes in `ui/navigation/Screen.kt`), form in `ui/screen/TransactionFormContent.kt`, keypad in `ui/components/NumericKeypad.kt` | `FinanceViewModel#addTransaction`, `addTransactions` (batch), `updateTransaction`, `getTendencyAmount` |
+| **Transactions List** | `ui/screen/TransactionListScreen.kt`, `ui/screen/TransactionFilterSheet.kt` | `FinanceViewModel#getTransactionsForRange` |
+| **Adding Transactions** | `ui/screen/TransactionEntryScreen.kt` (create, batch and edit; routes in `ui/navigation/Screen.kt`), form in `ui/screen/TransactionFormContent.kt`, keypad in `ui/components/NumericKeypad.kt` | `FinanceViewModel#addTransactions` (batch), `updateTransaction`, `deleteTransaction` (all emit undo events), `recentCategoryIds` |
 | **Transfers** | Transaction entry (TRANSFER type) | `FinanceViewModel#addTransfer` |
 | **Loans & Debts** | `ui/screen/LoanManagementScreen.kt` | `FinanceViewModel#addPerson`, `deletePerson` |
 | **Statistics & Charts** | `ui/screen/StatisticsScreen.kt` | `FinanceViewModel#monthlyData` |
@@ -24,6 +24,8 @@ Use this map to find the specific files that control the features you want to mo
 ## 2. Shared Utilities
 These files provide "helper" functions used across the whole app:
 - **Currency Formatting**: `util/CurrencyFormat.kt` — Controls how money amounts look (e.g., "$1,000.00").
+- **Entry defaults**: `util/EntryDefaults.kt` - last-used wallet/type for new transactions.
+- **Balance impact**: `data/repository/TransactionImpact.kt` - which wallets/months to recalculate for a change.
 - **Expression Evaluator**: `util/MathEvaluator.kt` parses `+ - * /` for the keypad; `ui/components/NumericKeypad.kt` is its UI.
 - **Category Icons**: `util/CategoryIcons.kt` maps icon names to vector icons.
 - **App Reset**: `util/AppReset.kt` does the full local wipe (used by "Forgot pattern?").
@@ -38,6 +40,6 @@ These files provide "helper" functions used across the whole app:
 - **Migrations**: `data/local/Migrations.kt`. Add a new `Migration` and append it to `ALL_MIGRATIONS` on every schema bump.
 - **Models**: `data/model/*.kt` (`MonthlyData.kt` holds the derived-balance logic).
 - **Legacy JSON import**: `data/repository/MigratingFinanceRepository.kt` wraps `RoomFinanceRepository` and does the one-time import of old JSON files.
-- **Tests**: `app/src/test/.../MoneyTest`, `MonthlyDataTest`, `PatternSecurityTest` (none yet for `MathEvaluator` or batch entry).
+- **Tests**: unit - `MoneyTest`, `MonthlyDataTest`, `PatternSecurityTest`, `MathEvaluatorTest`, `TransactionDraftTest`, `TransactionImpactTest`, `SavingContributionTest`; instrumented (`app/src/androidTest`, need a device/emulator) - `RoomFinanceRepositoryTest` (in-memory Room), `TransactionEntryScreenTest` (Compose).
 - **SQL Queries**: `data/local/FinanceDao.kt` — Where the raw database commands live.
 - **Repository Implementation**: `data/repository/RoomFinanceRepository.kt` — Orchestrates how data is saved (including the "seed/roll forward" logic).
