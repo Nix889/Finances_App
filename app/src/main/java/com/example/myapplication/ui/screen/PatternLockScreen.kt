@@ -41,7 +41,9 @@ fun PatternLockScreen(
     onSuccessfulUnlock: () -> Unit,
     biometricAvailable: Boolean,
     onRequestBiometric: () -> Unit,
-    onResetApp: () -> Unit
+    onResetApp: () -> Unit,
+    /** Replaces the default prompt ("Enter pattern to unlock" / "Set your 9-dot pattern"). */
+    titleOverride: String? = null
 ) {
     val isSettingUpNewPattern = correctHash == null
     var currentPattern by remember { mutableStateOf(listOf<Int>()) }
@@ -52,8 +54,9 @@ fun PatternLockScreen(
 
     val message = when {
         isLockedOut -> "Too many attempts. Try again in ${lockoutSecondsRemaining}s"
+        isError && !isSettingUpNewPattern -> "Wrong pattern, try again"
+        titleOverride != null -> titleOverride
         isSettingUpNewPattern -> "Set your 9-dot pattern"
-        isError -> "Wrong pattern, try again"
         else -> "Enter pattern to unlock"
     }
 

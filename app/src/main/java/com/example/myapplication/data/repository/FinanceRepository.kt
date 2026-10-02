@@ -1,5 +1,6 @@
 package com.example.myapplication.data.repository
 
+import com.example.myapplication.data.backup.BackupBundle
 import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.CategoryBudget
 import com.example.myapplication.data.model.MonthlyData
@@ -17,6 +18,12 @@ interface FinanceRepository {
     fun getMonthlyData(monthYear: String): Flow<MonthlyData>
     fun getAllLoanTransactions(): Flow<List<Transaction>>
     fun getAllSavingGoalTransactions(): Flow<List<Transaction>>
+
+    /** Complete snapshot of every table, for backup/export. */
+    suspend fun readBackup(currencyCode: String): BackupBundle
+
+    /** Replaces ALL data with [bundle] in a single transaction (all-or-nothing). */
+    suspend fun restoreBackup(bundle: BackupBundle)
     /** Most-used category ids for [type] since [cutoff] (epoch millis), most frequent first. */
     fun getRecentCategoryIds(type: TransactionType, cutoff: Long, limit: Int): Flow<List<String>>
 

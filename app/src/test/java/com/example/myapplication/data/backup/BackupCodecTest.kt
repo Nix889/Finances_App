@@ -1,0 +1,119 @@
+package com.example.myapplication.data.backup
+
+import com.example.myapplication.data.model.Category
+import com.example.myapplication.data.model.CategoryBudget
+import com.example.myapplication.data.model.Person
+import com.example.myapplication.data.model.SavingGoal
+import com.example.myapplication.data.model.Subcategory
+import com.example.myapplication.data.model.Transaction
+import com.example.myapplication.data.model.TransactionType
+import com.example.myapplication.data.model.Wallet
+import com.example.myapplication.data.model.WalletMonthlyConfig
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.ZoneId
+
+class BackupCodecTest {
+
+    private val zone = ZoneId.of("UTC")
+
+    private fun sample(): BackupBundle {
+        val wallet = Wallet(id = "w1", name = "Cash", colorHex = "#00FF00", iconName = "Wallet", creationTimestamp = 1_000L)
+        val wallet2 = Wallet(id = "w2", name = "Bank", colorHex = "#0000FF", iconName = "Wallet", creationTimestamp = 1_000L)
+        val food = Category(id = "c1", name = "Food", iconName = "Restaurant", colorHex = "#FF9800", type = TransactionType.EXPENSE)
+        val sub = Subcategory(id = "s1", categoryId = "c1", name = "Groceries")
+        val person = Person(id = "p1", name = "Ana", colorHex = "#FF0000")
+        val goal = SavingGoal(id = "g1", name = "Trip", targetAmount = 500.0)
+        val txs = listOf(
+            Transaction(
+                id = "t1", amount = 12.5, note = "milk, eggs", dateTimestamp = 1_767_225_600_000L, // 2026-01-01T00:00Z
+                categoryId = "c1", walletId = "w1", type = TransactionType.EXPENSE, subCategoryId = "s1",
+                concept = "Shopping", monthYear = "2026-01"
+            ),
+            Transaction(
+                id = "t2", amount = 40.0, note = "", dateTimestamp = 1_767_312_000_000L, // 2026-01-02
+                categoryId = "w2", walletId = "w1", type = TransactionType.TRANSFER, concept = "Transfer", monthYear = "2026-01"
+            ),
+            Transaction(
+                id = "t3", amount = 5.0, note = "=HYPERLINK(\"x\")", dateTimestamp = 1_769_904_000_000L, // 2026-02-01
+                categoryId = "", walletId = "w1", type = TransactionType.LOAN_GIVEN, personId = "p1", concept = "Loan", monthYear = "2026-02"
+            )
+        )
+        return BackupBundle(
+            exportedAt = 123L,
+            currencyCode = "EUR",
+            wallets = listOf(wallet, wallet2),
+            walletConfigs = listOf(WalletMonthlyConfig("w1", "2026-01", 100.0)),
+            transactions = txs,
+            categories = listOf(food),
+            subcategories = listOf(sub),
+            persons = listOf(person),
+            savingGoals = listOf(goal),
+            categoryBudgets = listOf(CategoryBudget("c1", "2026-01", 200.0))
+        )
+    }
+
+    @Test
+    fun `json round trip preserves every table`() {
+        val original = sample()
+        val restored = BackupCodec.fromJson(BackupCodec.toJson(original))
+        assertNotNull(restored)
+        assertEquals(original.transactions, restored!!.transactions)
+        assertEquals(original.wallets.map { it.id to it.name }, restored.wallets.map { it.id to it.name })
+        assertEquals(original.walletConfigs, restored.walletConfigs)
+        assertEquals(original.categories, restored.categories)
+        assertEquals(original.subcategories, restored.subcategories)
+        assertEquals(original.persons, restored.persons)
+        assertEquals(original.savingGoals, restored.savingGoals)
+        assertEquals(original.categoryBudgets, restored.categoryBudgets)
+        assertEquals("EUR", restored.currencyCode)
+        assertEquals(BACKUP_FORMAT_VERSION, restored.backupVersion)
+    }
+
+    @Test
+    fun `legacy single-month file is not mistaken for a backup`() {
+        assertNull(BackupCodec.fromJson("{\"monthYear\":\"2026-01\",\"wallets\":[]}"))
+    }
+
+    @Test
+    fun `garbage is not a backup`() {
+        assertNull(BackupCodec.fromJson("not json at all"))
+        assertNull(BackupCodec.fromJson(""))
+    }
+
+    @Test
+    fun `csv has header and newest first rows`() {
+        val csv = BackupCodec.toCsv(sample(), monthYear = null, zone = zone).trim().lines()
+        assertEquals("date,time,type,amount,wallet,category,subcategory,person,concept,note,goal", csv[0])
+        assertEquals(4, csv.size)
+        assertTrue("newest first", csv[1].startsWith("2026-02-01"))
+        assertTrue(csv[3].startsWith("2026-01-01"))
+    }
+
+    @Test
+    fun `csv can be limited to one month`() {
+        val csv = BackupCodec.toCsv(sample(), monthYear = "2026-01", zone = zone).trim().lines()
+        assertEquals(3, csv.size)
+    }
+
+    @Test
+    fun `csv resolves names and shows the destination wallet for transfers`() {
+        val lines = BackupCodec.toCsv(sample(), "2026-01", zone).trim().lines()
+        val expense = lines.first { it.contains("EXPENSE") }
+        assertTrue(expense.contains("Cash,Food,Groceries"))
+        assertTrue("comma in note is quoted", expense.contains("\"milk, eggs\""))
+        val transfer = lines.first { it.contains("TRANSFER") }
+        assertTrue(transfer.contains("Cash,Bank"))
+    }
+
+    @Test
+    fun `csv neutralises spreadsheet formulas and quotes`() {
+        assertEquals("'=1+1", BackupCodec.csvEscape("=1+1"))
+        assertEquals("\"say \"\"hi\"\"\"", BackupCodec.csvEscape("say \"hi\""))
+        assertEquals("plain", BackupCodec.csvEscape("plain"))
+        assertEquals("\"a\nb\"", BackupCodec.csvEscape("a\nb"))
+    }
+}

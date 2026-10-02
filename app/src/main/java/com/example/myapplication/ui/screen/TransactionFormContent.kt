@@ -578,7 +578,7 @@ fun AmountDisplay(
     val description = if (hasOperator) {
         "Amount, $spoken, equals ${formatCurrency(draft.evaluatedAmount)}"
     } else {
-        "Amount, $spoken dollars"
+        "Amount, $spoken"
     }
     Surface(
         modifier = modifier
@@ -598,7 +598,7 @@ fun AmountDisplay(
                 Text("Amount", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(
-                text = "$" + draft.amountExpression.replace("*", "×").ifEmpty { "0" },
+                text = com.example.myapplication.util.CurrencyConfig.symbol + draft.amountExpression.replace("*", "×").ifEmpty { "0" },
                 style = MaterialTheme.typography.headlineLarge.copy(fontSize = if (compact) 26.sp else 34.sp),
                 fontWeight = FontWeight.Bold,
                 color = if (draft.amountExpression.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else accent,

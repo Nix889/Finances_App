@@ -1,6 +1,7 @@
 package com.example.myapplication.data.repository
 
 import androidx.room.withTransaction
+import com.example.myapplication.data.backup.BackupBundle
 import com.example.myapplication.data.local.AppDatabase
 import com.example.myapplication.data.local.FinanceDao
 import com.example.myapplication.data.model.*
@@ -24,6 +25,55 @@ class RoomFinanceRepository(
     override fun getAllLoanTransactions(): Flow<List<Transaction>> = dao.getAllLoanTransactions()
 
     override fun getAllSavingGoalTransactions(): Flow<List<Transaction>> = dao.getAllSavingGoalTransactions()
+
+    override suspend fun readBackup(currencyCode: String): BackupBundle = db.withTransaction {
+        BackupBundle(
+            currencyCode = currencyCode,
+            wallets = dao.snapshotWallets(),
+            walletConfigs = dao.snapshotWalletConfigs(),
+            transactions = dao.snapshotTransactions(),
+            categories = dao.snapshotCategories(),
+            subcategories = dao.snapshotSubcategories(),
+            persons = dao.snapshotPersons(),
+            savingGoals = dao.snapshotSavingGoals(),
+            categoryBudgets = dao.snapshotCategoryBudgets(),
+            subcategoryBudgets = dao.snapshotSubcategoryBudgets(),
+            monthlySavingTargets = dao.snapshotMonthlySavingTargets(),
+            savingCategories = dao.snapshotSavingCategories(),
+            savingCategoryBudgets = dao.snapshotSavingCategoryBudgets()
+        )
+    }
+
+    override suspend fun restoreBackup(bundle: BackupBundle) {
+        db.withTransaction {
+            // Children first, parents last, so foreign keys are never violated.
+            dao.clearTransactions()
+            dao.clearWalletConfigs()
+            dao.clearCategoryBudgets()
+            dao.clearSubcategoryBudgets()
+            dao.clearMonthlySavingTargets()
+            dao.clearSavingCategoryBudgets()
+            dao.clearSavingGoals()
+            dao.clearSavingCategories()
+            dao.clearSubcategories()
+            dao.clearCategories()
+            dao.clearPersons()
+            dao.clearWallets()
+
+            bundle.wallets.forEach { dao.insertWallet(it) }
+            bundle.categories.forEach { dao.insertCategory(it) }
+            bundle.subcategories.forEach { dao.insertSubcategory(it) }
+            bundle.persons.forEach { dao.insertPerson(it) }
+            bundle.savingCategories.forEach { dao.insertSavingCategory(it) }
+            bundle.savingGoals.forEach { dao.insertSavingGoal(it) }
+            bundle.walletConfigs.forEach { dao.insertWalletConfig(it) }
+            bundle.transactions.forEach { dao.insertTransaction(it) }
+            bundle.categoryBudgets.forEach { dao.insertBudget(it) }
+            bundle.subcategoryBudgets.forEach { dao.insertSubcategoryBudget(it) }
+            bundle.monthlySavingTargets.forEach { dao.insertMonthlySavingTarget(it) }
+            bundle.savingCategoryBudgets.forEach { dao.insertSavingCategoryBudget(it) }
+        }
+    }
 
     override fun getRecentCategoryIds(type: TransactionType, cutoff: Long, limit: Int): Flow<List<String>> =
         dao.getRecentCategoryIds(type, cutoff, limit)

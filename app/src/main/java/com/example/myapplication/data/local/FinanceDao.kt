@@ -57,6 +57,33 @@ interface FinanceDao {
     )
     fun getRecentCategoryIds(type: TransactionType, cutoff: Long, limit: Int): Flow<List<String>>
 
+    // ---- Backup / restore: whole-table snapshots and clears ---------------------------------
+    @Query("SELECT * FROM wallets") suspend fun snapshotWallets(): List<Wallet>
+    @Query("SELECT * FROM wallet_monthly_configs") suspend fun snapshotWalletConfigs(): List<WalletMonthlyConfig>
+    @Query("SELECT * FROM transactions") suspend fun snapshotTransactions(): List<Transaction>
+    @Query("SELECT * FROM categories") suspend fun snapshotCategories(): List<Category>
+    @Query("SELECT * FROM subcategories") suspend fun snapshotSubcategories(): List<Subcategory>
+    @Query("SELECT * FROM persons") suspend fun snapshotPersons(): List<Person>
+    @Query("SELECT * FROM saving_goals") suspend fun snapshotSavingGoals(): List<SavingGoal>
+    @Query("SELECT * FROM category_budgets") suspend fun snapshotCategoryBudgets(): List<CategoryBudget>
+    @Query("SELECT * FROM subcategory_budgets") suspend fun snapshotSubcategoryBudgets(): List<SubcategoryBudget>
+    @Query("SELECT * FROM monthly_saving_targets") suspend fun snapshotMonthlySavingTargets(): List<MonthlySavingTarget>
+    @Query("SELECT * FROM saving_categories") suspend fun snapshotSavingCategories(): List<SavingCategory>
+    @Query("SELECT * FROM saving_category_budgets") suspend fun snapshotSavingCategoryBudgets(): List<SavingCategoryBudget>
+
+    @Query("DELETE FROM transactions") suspend fun clearTransactions()
+    @Query("DELETE FROM wallet_monthly_configs") suspend fun clearWalletConfigs()
+    @Query("DELETE FROM category_budgets") suspend fun clearCategoryBudgets()
+    @Query("DELETE FROM subcategory_budgets") suspend fun clearSubcategoryBudgets()
+    @Query("DELETE FROM monthly_saving_targets") suspend fun clearMonthlySavingTargets()
+    @Query("DELETE FROM saving_category_budgets") suspend fun clearSavingCategoryBudgets()
+    @Query("DELETE FROM saving_goals") suspend fun clearSavingGoals()
+    @Query("DELETE FROM saving_categories") suspend fun clearSavingCategories()
+    @Query("DELETE FROM subcategories") suspend fun clearSubcategories()
+    @Query("DELETE FROM categories") suspend fun clearCategories()
+    @Query("DELETE FROM persons") suspend fun clearPersons()
+    @Query("DELETE FROM wallets") suspend fun clearWallets()
+
     @Query("SELECT * FROM transactions WHERE savingGoalId IS NOT NULL")
     fun getAllSavingGoalTransactions(): Flow<List<Transaction>>
 

@@ -61,8 +61,6 @@ fun StatisticsScreen(
     val currentMonthYear by viewModel.currentMonthYear.collectAsState()
     var showBudgetDialog by remember { mutableStateOf<Category?>(null) }
     var showSubcategoryBudgetDialog by remember { mutableStateOf<Subcategory?>(null) }
-    var showImportDialog by remember { mutableStateOf(false) }
-    var importText by remember { mutableStateOf("") }
     
     // View Mode State
     var isSubcategoryView by remember { mutableStateOf(false) }
@@ -293,50 +291,6 @@ fun StatisticsScreen(
                     }
                 }
             }
-
-            item {
-                Spacer(Modifier.height(8.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(4.dp))
-                TextButton(onClick = { showImportDialog = true }) {
-                    Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Advanced: Import raw JSON data")
-                }
-            }
-        }
-
-        if (showImportDialog) {
-            AlertDialog(
-                onDismissRequest = { showImportDialog = false },
-                title = { Text("Import JSON Data") },
-                text = {
-                    Column {
-                        Text("Paste your monthly data JSON here:")
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = importText,
-                            onValueChange = { importText = it },
-                            modifier = Modifier.fillMaxWidth().height(200.dp),
-                            textStyle = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        viewModel.importDataFromJson(importText)
-                        showImportDialog = false
-                        importText = ""
-                    }) {
-                        Text("Import")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showImportDialog = false }) {
-                        Text("Cancel")
-                    }
-                }
-            )
         }
 
         if (showBudgetDialog != null) {

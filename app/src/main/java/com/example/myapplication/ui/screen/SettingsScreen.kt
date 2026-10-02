@@ -1,6 +1,12 @@
 package com.example.myapplication.ui.screen
 
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -10,22 +16,82 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
+import com.example.myapplication.data.settings.AUTO_LOCK_CHOICES_MINUTES
 import com.example.myapplication.data.settings.KeypadAlignment
 import com.example.myapplication.data.settings.KeypadSize
 import com.example.myapplication.data.settings.RailSide
+import com.example.myapplication.data.settings.ThemeMode
 import com.example.myapplication.ui.components.NumericKeypad
+import com.example.myapplication.ui.viewmodel.FinanceViewModel
 import com.example.myapplication.ui.viewmodel.SettingsViewModel
+import com.example.myapplication.util.isBiometricUnlockAvailable
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Currency
+import java.util.Locale
 
 /** One scrolling settings screen, grouped into sections. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
+    financeViewModel: FinanceViewModel,
+    onChangePattern: () -> Unit,
     onOpenDrawer: () -> Unit
 ) {
     val settings by viewModel.settings.collectAsState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val currentMonth by financeViewModel.currentMonthYear.collectAsState()
+
+    var showCurrencyPicker by remember { mutableStateOf(false) }
+    var showCsvScope by remember { mutableStateOf(false) }
+    var csvScopeAllMonths by remember { mutableStateOf(false) }
+    var pendingRestoreText by remember { mutableStateOf<String?>(null) }
+    var showPasteDialog by remember { mutableStateOf(false) }
+
+    // ---- file pickers (system document UI; no storage permission needed) -------------------
+    val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) scope.launch {
+            val ok = runCatching {
+                val json = financeViewModel.createBackupJson(settings.currencyCode)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(json.toByteArray()) }
+                }
+            }.isSuccess
+            financeViewModel.postMessage(if (ok) "Backup saved." else "Could not save the backup.")
+        }
+    }
+    val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) scope.launch {
+            val ok = runCatching {
+                val csv = financeViewModel.createCsv(if (csvScopeAllMonths) null else currentMonth, settings.currencyCode)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(csv.toByteArray()) }
+                }
+            }.isSuccess
+            financeViewModel.postMessage(if (ok) "CSV exported." else "Could not export the CSV.")
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val text = runCatching {
+                withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) } }
+            }.getOrNull()
+            if (text == null) financeViewModel.postMessage("Could not read that file.") else pendingRestoreText = text
+        }
+    }
+
+    val biometricHardware = remember {
+        (context as? FragmentActivity)?.let { isBiometricUnlockAvailable(it) } ?: false
+    }
 
     Scaffold(
         topBar = {
@@ -44,6 +110,7 @@ fun SettingsScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // ---------------------------------------------------------------- Transaction entry
             SettingsSection("Transaction entry") {
                 Text("Keypad size", style = MaterialTheme.typography.titleSmall)
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -99,8 +166,227 @@ fun SettingsScreen(
                     onCheckedChange = { checked -> viewModel.update { it.copy(hapticsEnabled = checked) } }
                 )
             }
+
+            // ------------------------------------------------------------- Security & privacy
+            SettingsSection("Security & privacy") {
+                Text("Lock the app after being in the background for", style = MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AUTO_LOCK_CHOICES_MINUTES.forEach { minutes ->
+                        FilterChip(
+                            selected = settings.autoLockMinutes == minutes,
+                            onClick = { viewModel.update { it.copy(autoLockMinutes = minutes) } },
+                            label = { Text(if (minutes == 0) "Immediately" else "$minutes min") }
+                        )
+                    }
+                }
+                SettingsSwitchRow(
+                    title = "Biometric unlock",
+                    subtitle = if (biometricHardware) "Use fingerprint or face instead of the pattern" else "Not available on this device",
+                    checked = settings.biometricEnabled && biometricHardware,
+                    onCheckedChange = { checked -> viewModel.update { it.copy(biometricEnabled = checked) } },
+                    enabled = biometricHardware
+                )
+                SettingsSwitchRow(
+                    title = "Start in Privacy mode",
+                    subtitle = "Amounts are masked each time the app opens (toggle anytime from the menu)",
+                    checked = settings.privacyOnLaunch,
+                    onCheckedChange = { checked -> viewModel.update { it.copy(privacyOnLaunch = checked) } }
+                )
+                OutlinedButton(onClick = onChangePattern, modifier = Modifier.fillMaxWidth()) { Text("Change pattern") }
+            }
+
+            // -------------------------------------------------------- Appearance & format
+            SettingsSection("Appearance & format") {
+                Text("Theme", style = MaterialTheme.typography.titleSmall)
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    ThemeMode.values().forEachIndexed { index, mode ->
+                        SegmentedButton(
+                            selected = settings.themeMode == mode,
+                            onClick = { viewModel.update { it.copy(themeMode = mode) } },
+                            shape = SegmentedButtonDefaults.itemShape(index, ThemeMode.values().size)
+                        ) { Text(mode.label) }
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    SettingsSwitchRow(
+                        title = "Dynamic colour",
+                        subtitle = "Use your wallpaper's colours",
+                        checked = settings.dynamicColor,
+                        onCheckedChange = { checked -> viewModel.update { it.copy(dynamicColor = checked) } }
+                    )
+                }
+                Text("Currency", style = MaterialTheme.typography.titleSmall)
+                OutlinedButton(onClick = { showCurrencyPicker = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(currencyLabel(settings.currencyCode))
+                }
+                Text(
+                    "Only changes how amounts are displayed; stored values are not converted.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            // ------------------------------------------------------------------------ Data
+            SettingsSection("Data") {
+                Text(
+                    "Backups contain all your data and are not encrypted - store them somewhere safe.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(
+                    onClick = { backupLauncher.launch("finance-backup-${LocalDate.now().format(DateTimeFormatter.ISO_DATE)}.json") },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Export backup (JSON)") }
+                OutlinedButton(onClick = { showCsvScope = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Export transactions (CSV)")
+                }
+                OutlinedButton(onClick = { importLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Import / restore from file")
+                }
+                TextButton(onClick = { showPasteDialog = true }) { Text("Advanced: paste raw JSON") }
+            }
+
+            // ----------------------------------------------------------------------- About
+            SettingsSection("About") {
+                val info = remember { context.packageManager.getPackageInfo(context.packageName, 0) }
+                val debuggable = context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+                Text("Version ${info.versionName} (${if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode})")
+                Text(
+                    if (debuggable) "Debug build (slower than a release build)" else "Release build",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
+
+    // ---- dialogs -----------------------------------------------------------------------------
+    if (showCurrencyPicker) {
+        CurrencyPickerDialog(
+            selected = settings.currencyCode,
+            onSelect = { code ->
+                viewModel.update { it.copy(currencyCode = code) }
+                showCurrencyPicker = false
+            },
+            onDismiss = { showCurrencyPicker = false }
+        )
+    }
+
+    if (showCsvScope) {
+        AlertDialog(
+            onDismissRequest = { showCsvScope = false },
+            title = { Text("Export transactions") },
+            text = { Text("Which transactions should the CSV contain?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showCsvScope = false
+                    csvScopeAllMonths = true
+                    csvLauncher.launch("transactions-all.csv")
+                }) { Text("All months") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showCsvScope = false
+                    csvScopeAllMonths = false
+                    csvLauncher.launch("transactions-$currentMonth.csv")
+                }) { Text("This month ($currentMonth)") }
+            }
+        )
+    }
+
+    pendingRestoreText?.let { text ->
+        AlertDialog(
+            onDismissRequest = { pendingRestoreText = null },
+            title = { Text("Restore from file?") },
+            text = { Text("A full backup REPLACES all current data. An older single-month export is merged into that month. This cannot be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingRestoreText = null
+                    scope.launch { financeViewModel.postMessage(financeViewModel.restoreFromText(text)) }
+                }) { Text("Restore", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { pendingRestoreText = null }) { Text("Cancel") } }
+        )
+    }
+
+    if (showPasteDialog) {
+        var pasted by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showPasteDialog = false },
+            title = { Text("Paste raw JSON") },
+            text = {
+                Column {
+                    Text("Paste a backup or a single-month export:")
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = pasted,
+                        onValueChange = { pasted = it },
+                        modifier = Modifier.fillMaxWidth().height(200.dp),
+                        textStyle = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val text = pasted
+                    showPasteDialog = false
+                    pendingRestoreText = text
+                }) { Text("Continue") }
+            },
+            dismissButton = { TextButton(onClick = { showPasteDialog = false }) { Text("Cancel") } }
+        )
+    }
+}
+
+private fun currencyLabel(code: String): String {
+    val currency = runCatching { Currency.getInstance(code) }.getOrNull() ?: return code
+    return "$code - ${currency.getDisplayName(Locale.getDefault())} (${currency.getSymbol(Locale.getDefault())})"
+}
+
+/** Searchable list of every currency the device knows about. */
+@Composable
+private fun CurrencyPickerDialog(selected: String, onSelect: (String) -> Unit, onDismiss: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val all = remember {
+        Currency.getAvailableCurrencies().sortedBy { it.currencyCode }
+            .map { it.currencyCode to currencyLabel(it.currencyCode) }
+    }
+    val filtered = remember(query) {
+        val q = query.trim()
+        if (q.isEmpty()) all else all.filter { it.second.contains(q, ignoreCase = true) }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Currency") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search (e.g. EUR, peso)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(Modifier.height(320.dp)) {
+                    items(filtered, key = { it.first }) { (code, label) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelect(code) }
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = code == selected, onClick = { onSelect(code) })
+                            Spacer(Modifier.width(8.dp))
+                            Text(label, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
 }
 
 @Composable

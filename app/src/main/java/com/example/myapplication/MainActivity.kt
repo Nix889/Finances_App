@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
@@ -54,7 +55,6 @@ private const val MAX_LOCKOUT_SECONDS = 300
 
 class MainActivity : FragmentActivity() {
     private var lastBackgroundTimeElapsed: Long = 0
-    private val lockTimeoutMs = 5 * 60 * 1000 // 5 minutes
     private lateinit var db: AppDatabase
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -96,6 +96,8 @@ class MainActivity : FragmentActivity() {
 
         setContent {
             val settings by settingsRepository.settings.collectAsState()
+            // Must run before any amount is formatted below this point.
+            com.example.myapplication.util.CurrencyConfig.set(settings.currencyCode)
             MyApplicationTheme(
                 darkTheme = when (settings.themeMode) {
                     ThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
@@ -109,7 +111,9 @@ class MainActivity : FragmentActivity() {
                 val isSetupComplete = remember { mutableStateOf(prefs.getBoolean("is_setup_complete", false)) }
 
                 var isUnlocked by rememberSaveable { mutableStateOf(false) }
-                var isPrivacyMode by rememberSaveable { mutableStateOf(false) }
+                var isPrivacyMode by rememberSaveable { mutableStateOf(settings.privacyOnLaunch) }
+                // 0 = not changing the pattern, 1 = verify the current one, 2 = draw the new one
+                var changePatternStage by rememberSaveable { mutableIntStateOf(0) }
                 var savedHash by remember { mutableStateOf(prefs.getString("app_pattern_hash", null)) }
                 var savedSalt by remember { mutableStateOf(prefs.getString("app_pattern_salt", null)) }
                 var failedAttempts by remember { mutableIntStateOf(prefs.getInt("failed_attempts", 0)) }
@@ -130,12 +134,13 @@ class MainActivity : FragmentActivity() {
 
                 // Check auto-lock on start and resume
                 val lifecycleOwner = LocalLifecycleOwner.current
+                val latestSettings by rememberUpdatedState(settings)
                 DisposableEffect(lifecycleOwner) {
                     val observer = LifecycleEventObserver { _, event ->
                         if (event == Lifecycle.Event.ON_RESUME) {
                             if (isUnlocked && lastBackgroundTimeElapsed > 0) {
                                 val elapsed = SystemClock.elapsedRealtime() - lastBackgroundTimeElapsed
-                                if (elapsed > lockTimeoutMs) {
+                                if (elapsed > latestSettings.autoLockMinutes * 60_000L) {
                                     isUnlocked = false
                                 }
                             }
@@ -145,6 +150,22 @@ class MainActivity : FragmentActivity() {
                     onDispose {
                         lifecycleOwner.lifecycle.removeObserver(observer)
                     }
+                }
+
+                val handleFailedAttempt: () -> Unit = {
+                    failedAttempts += 1
+                    prefs.edit().putInt("failed_attempts", failedAttempts).apply()
+                    if (failedAttempts >= ATTEMPTS_BEFORE_LOCKOUT) {
+                        val overBy = failedAttempts - ATTEMPTS_BEFORE_LOCKOUT
+                        val durationSeconds = (BASE_LOCKOUT_SECONDS * (1 shl overBy)).coerceAtMost(MAX_LOCKOUT_SECONDS)
+                        lockoutUntilElapsed = SystemClock.elapsedRealtime() + durationSeconds * 1000L
+                        prefs.edit().putLong("lockout_until_elapsed", lockoutUntilElapsed).apply()
+                    }
+                }
+                val handleSuccessfulUnlock: () -> Unit = {
+                    failedAttempts = 0
+                    lockoutUntilElapsed = 0
+                    prefs.edit().putInt("failed_attempts", 0).putLong("lockout_until_elapsed", 0).apply()
                 }
 
                 if (!isUnlocked) {
@@ -160,22 +181,9 @@ class MainActivity : FragmentActivity() {
                         failedAttempts = failedAttempts,
                         isLockedOut = isLockedOut,
                         lockoutSecondsRemaining = lockoutSecondsRemaining,
-                        onFailedAttempt = {
-                            failedAttempts += 1
-                            prefs.edit().putInt("failed_attempts", failedAttempts).apply()
-                            if (failedAttempts >= ATTEMPTS_BEFORE_LOCKOUT) {
-                                val overBy = failedAttempts - ATTEMPTS_BEFORE_LOCKOUT
-                                val durationSeconds = (BASE_LOCKOUT_SECONDS * (1 shl overBy)).coerceAtMost(MAX_LOCKOUT_SECONDS)
-                                lockoutUntilElapsed = SystemClock.elapsedRealtime() + durationSeconds * 1000L
-                                prefs.edit().putLong("lockout_until_elapsed", lockoutUntilElapsed).apply()
-                            }
-                        },
-                        onSuccessfulUnlock = {
-                            failedAttempts = 0
-                            lockoutUntilElapsed = 0
-                            prefs.edit().putInt("failed_attempts", 0).putLong("lockout_until_elapsed", 0).apply()
-                        },
-                        biometricAvailable = biometricAvailable && savedHash != null,
+                        onFailedAttempt = handleFailedAttempt,
+                        onSuccessfulUnlock = handleSuccessfulUnlock,
+                        biometricAvailable = biometricAvailable && settings.biometricEnabled && savedHash != null,
                         onRequestBiometric = {
                             showBiometricUnlockPrompt(
                                 activity = this@MainActivity,
@@ -190,6 +198,46 @@ class MainActivity : FragmentActivity() {
                         viewModel = viewModel(factory = viewModelFactory),
                         onSetupComplete = { isSetupComplete.value = true }
                     )
+                } else if (changePatternStage == 1) {
+                    // Settings > Change pattern, step 1: prove it is you with the current pattern.
+                    BackHandler { changePatternStage = 0 }
+                    PatternLockScreen(
+                        correctHash = savedHash,
+                        correctSalt = savedSalt,
+                        onPatternSet = { _, _ -> },
+                        onUnlocked = { changePatternStage = 2 },
+                        failedAttempts = failedAttempts,
+                        isLockedOut = isLockedOut,
+                        lockoutSecondsRemaining = lockoutSecondsRemaining,
+                        onFailedAttempt = handleFailedAttempt,
+                        onSuccessfulUnlock = handleSuccessfulUnlock,
+                        biometricAvailable = false,
+                        onRequestBiometric = {},
+                        onResetApp = { performFullAppReset(context, db) },
+                        titleOverride = "Enter your current pattern"
+                    )
+                } else if (changePatternStage == 2) {
+                    // Step 2: draw and store the new pattern (salted hash, same as first setup).
+                    BackHandler { changePatternStage = 0 }
+                    PatternLockScreen(
+                        correctHash = null,
+                        correctSalt = null,
+                        onPatternSet = { hash, salt ->
+                            prefs.edit().putString("app_pattern_hash", hash).putString("app_pattern_salt", salt).apply()
+                            savedHash = hash
+                            savedSalt = salt
+                        },
+                        onUnlocked = { changePatternStage = 0 },
+                        failedAttempts = 0,
+                        isLockedOut = false,
+                        lockoutSecondsRemaining = 0,
+                        onFailedAttempt = {},
+                        onSuccessfulUnlock = {},
+                        biometricAvailable = false,
+                        onRequestBiometric = {},
+                        onResetApp = { performFullAppReset(context, db) },
+                        titleOverride = "Draw your new pattern"
+                    )
                 } else {
                     CompositionLocalProvider(
                         LocalPrivacyMode provides isPrivacyMode,
@@ -198,6 +246,7 @@ class MainActivity : FragmentActivity() {
                         MainApp(
                             viewModelFactory = viewModelFactory,
                             settingsViewModelFactory = settingsViewModelFactory,
+                            onChangePattern = { changePatternStage = 1 },
                             onTogglePrivacyMode = { isPrivacyMode = !isPrivacyMode }
                         )
                     }
@@ -236,6 +285,7 @@ val LocalPrivacyMode = staticCompositionLocalOf { false }
 fun MainApp(
     viewModelFactory: FinanceViewModelFactory,
     settingsViewModelFactory: SettingsViewModelFactory,
+    onChangePattern: () -> Unit,
     onTogglePrivacyMode: () -> Unit
 ) {
     val navController = rememberNavController()
@@ -402,10 +452,10 @@ fun MainApp(
                     snackbarHostState.currentSnackbarData?.dismiss()
                     val result = snackbarHostState.showSnackbar(
                         message = event.message,
-                        actionLabel = "Undo",
+                        actionLabel = if (event.undo != null) "Undo" else null,
                         duration = SnackbarDuration.Long
                     )
-                    if (result == SnackbarResult.ActionPerformed) event.undo()
+                    if (result == SnackbarResult.ActionPerformed) event.undo?.invoke()
                 }
             }
             Box(Modifier.fillMaxSize()) {
@@ -481,6 +531,8 @@ fun MainApp(
                 composable(Screen.Settings.route) {
                     SettingsScreen(
                         viewModel = viewModel(factory = settingsViewModelFactory),
+                        financeViewModel = financeViewModel,
+                        onChangePattern = onChangePattern,
                         onOpenDrawer = { scope.launch { drawerState.open() } }
                     )
                 }

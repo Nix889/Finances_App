@@ -6,7 +6,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.myapplication.data.model.*
 import com.example.myapplication.data.repository.FinanceRepository
+import com.example.myapplication.data.backup.BACKUP_FORMAT_VERSION
+import com.example.myapplication.data.backup.BackupCodec
 import com.example.myapplication.util.round
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.flow.*
@@ -19,7 +23,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import java.time.YearMonth
 
 /** A reversible action the UI can offer through a snackbar ("Saved · Undo"). */
-data class UndoEvent(val message: String, val undo: () -> Unit)
+data class UndoEvent(val message: String, val undo: (() -> Unit)? = null)
 
 class FinanceViewModel(
     private val repository: FinanceRepository
@@ -48,6 +52,51 @@ class FinanceViewModel(
     val allLoanTransactions: StateFlow<List<Transaction>> = repository.getAllLoanTransactions()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** Shows a plain snackbar message (no Undo) through the app-wide snackbar host. */
+    fun postMessage(message: String) {
+        _undoEvents.tryEmit(UndoEvent(message))
+    }
+
+    /** Serialises the whole database to backup JSON. */
+    suspend fun createBackupJson(currencyCode: String): String = withContext(Dispatchers.Default) {
+        BackupCodec.toJson(repository.readBackup(currencyCode))
+    }
+
+    /** CSV of one month's transactions ("yyyy-MM") or of all when [monthYear] is null. */
+    suspend fun createCsv(monthYear: String?, currencyCode: String): String = withContext(Dispatchers.Default) {
+        BackupCodec.toCsv(repository.readBackup(currencyCode), monthYear)
+    }
+
+    /**
+     * Restores a backup file (replaces ALL data) or, for older exports, imports a single month.
+     * @return a message describing the result, suitable for a snackbar.
+     */
+    suspend fun restoreFromText(text: String): String = withContext(Dispatchers.Default) {
+        val bundle = BackupCodec.fromJson(text)
+        when {
+            bundle != null && bundle.backupVersion > BACKUP_FORMAT_VERSION ->
+                "This backup was made by a newer version of the app."
+            bundle != null -> try {
+                repository.restoreBackup(bundle)
+                "Backup restored (${bundle.transactions.size} transactions)."
+            } catch (e: Exception) {
+                Log.e("FinanceViewModel", "Backup restore failed", e)
+                "Restore failed; your existing data was not changed."
+            }
+            else -> try {
+                val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
+                val data = moshi.adapter(MonthlyData::class.java).fromJson(text)
+                if (data != null) {
+                    repository.saveMonthlyData(data)
+                    "Imported ${data.monthYear}."
+                } else "That file is not a valid export."
+            } catch (e: Exception) {
+                Log.e("FinanceViewModel", "Failed to import JSON data", e)
+                "That file is not a valid export."
+            }
+        }
+    }
+
     /** goalId -> all-time net amount contributed by transactions linked to that goal. */
     val savingGoalContributions: StateFlow<Map<String, Double>> = repository.getAllSavingGoalTransactions()
         .map { it.savedPerGoal() }
@@ -63,21 +112,6 @@ class FinanceViewModel(
 
     fun getBudgetsForRange(start: String, end: String): Flow<List<CategoryBudget>> {
         return repository.getBudgetsForRange(start, end)
-    }
-
-    fun importDataFromJson(json: String) {
-        viewModelScope.launch {
-            try {
-                val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
-                val adapter = moshi.adapter(MonthlyData::class.java)
-                val data = adapter.fromJson(json)
-                if (data != null) {
-                    repository.saveMonthlyData(data)
-                }
-            } catch (e: Exception) {
-                Log.e("FinanceViewModel", "Failed to import JSON data", e)
-            }
-        }
     }
 
     fun addWallet(name: String, balance: Double, colorHex: String, iconName: String) {

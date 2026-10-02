@@ -2,20 +2,63 @@ package com.example.myapplication.util
 
 import androidx.compose.ui.graphics.Color
 import java.text.NumberFormat
+import java.util.Currency
 import java.util.Locale
 
-// The app has no per-user currency setting yet, so this pins USD formatting explicitly
-// rather than following the device locale (which would silently relabel amounts with a
-// different currency symbol without converting the underlying numbers). One shared
-// formatter replaces the ad-hoc "$" + String.format(...) calls that were scattered - and
-// inconsistent (Locale.US vs Locale.getDefault()) - across nearly every screen.
-private val usdFormat: NumberFormat = NumberFormat.getCurrencyInstance(Locale.US)
+/**
+ * App-wide currency display. The chosen currency (Settings > Appearance & format) only changes how
+ * amounts are *shown* - stored numbers are never converted. Symbol and fraction digits come from
+ * [Currency]; grouping and decimal separators follow the device locale.
+ *
+ * `MainActivity` calls [set] whenever the setting changes, before the UI below it composes, and
+ * provides the settings through a static CompositionLocal so everything recomposes.
+ */
+object CurrencyConfig {
+    @Volatile
+    private var format: NumberFormat = build("USD")
 
-// NumberFormat is not thread-safe and amounts are now also formatted off the main thread (list search index).
-fun formatCurrency(amount: Double): String = synchronized(usdFormat) { usdFormat.format(amount) }
+    @Volatile
+    var code: String = "USD"
+        private set
+
+    @Volatile
+    var symbol: String = symbolFor("USD")
+        private set
+
+    fun set(newCode: String) {
+        if (newCode == code) return
+        code = newCode
+        format = build(newCode)
+        symbol = symbolFor(newCode)
+    }
+
+    // NumberFormat is not thread-safe; amounts are formatted on the main thread and off it
+    // (list search index), so every use is synchronized.
+    fun format(amount: Double): String = synchronized(this) { format.format(amount) }
+
+    private fun currencyOrUsd(code: String): Currency =
+        runCatching { Currency.getInstance(code) }.getOrElse { Currency.getInstance("USD") }
+
+    private fun build(code: String): NumberFormat {
+        val chosen = currencyOrUsd(code)
+        return NumberFormat.getCurrencyInstance(Locale.getDefault()).apply {
+            currency = chosen
+            // Setting the currency does not always adjust the digits (e.g. JPY has none, KWD has three).
+            if (chosen.defaultFractionDigits >= 0) {
+                minimumFractionDigits = chosen.defaultFractionDigits
+                maximumFractionDigits = chosen.defaultFractionDigits
+            }
+        }
+    }
+
+    private fun symbolFor(code: String): String = currencyOrUsd(code).getSymbol(Locale.getDefault())
+}
+
+fun formatCurrency(amount: Double): String = CurrencyConfig.format(amount)
 
 /** For privacy-mode masking: same visual weight as a real amount, no digits shown. */
-const val PRIVACY_MASK = "$••••"
+val PRIVACY_MASK: String
+    get() = CurrencyConfig.symbol + "••••"
 
 fun formatCurrencyOrMask(amount: Double, isPrivacyMode: Boolean): String =
     if (isPrivacyMode) PRIVACY_MASK else formatCurrency(amount)
