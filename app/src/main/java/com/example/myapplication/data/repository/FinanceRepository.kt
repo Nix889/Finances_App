@@ -9,6 +9,7 @@ import com.example.myapplication.data.model.SavingGoal
 import com.example.myapplication.data.model.Subcategory
 import com.example.myapplication.data.model.SubcategoryBudget
 import com.example.myapplication.data.model.Transaction
+import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.model.Wallet
 import kotlinx.coroutines.flow.Flow
 
@@ -16,6 +17,8 @@ interface FinanceRepository {
     fun getMonthlyData(monthYear: String): Flow<MonthlyData>
     fun getAllLoanTransactions(): Flow<List<Transaction>>
     fun getAllSavingGoalTransactions(): Flow<List<Transaction>>
+    /** Most-used category ids for [type] since [cutoff] (epoch millis), most frequent first. */
+    fun getRecentCategoryIds(type: TransactionType, cutoff: Long, limit: Int): Flow<List<String>>
 
     /**
      * Makes sure every wallet has a [com.example.myapplication.data.model.WalletMonthlyConfig]

@@ -317,24 +317,20 @@ class FinanceViewModel(
         }
     }
 
+    private val recentCategoryFlows = mutableMapOf<TransactionType, StateFlow<List<String>>>()
+
     /**
      * Most-used categories for [type] over roughly the last 90 days (top [limit]); drives the
-     * "Recent" chip row in the entry form.
+     * "Recent" chip row in the entry form. One shared, lazily started flow per type, backed by a
+     * single aggregate query instead of loading months of transactions into every form.
      */
-    fun recentCategoryIds(type: TransactionType, limit: Int = 5): Flow<List<String>> {
-        val end = YearMonth.now()
-        val cutoff = System.currentTimeMillis() - 90L * 24 * 60 * 60 * 1000
-        return repository.getTransactionsForRange(end.minusMonths(3).toString(), end.toString())
-            .map { txs ->
-                txs.filter { it.type == type && it.categoryId.isNotBlank() && it.dateTimestamp >= cutoff }
-                    .groupingBy { it.categoryId }
-                    .eachCount()
-                    .entries
-                    .sortedByDescending { it.value }
-                    .take(limit)
-                    .map { it.key }
-            }
-    }
+    fun recentCategoryIds(type: TransactionType, limit: Int = 5): Flow<List<String>> =
+        recentCategoryFlows.getOrPut(type) {
+            flow {
+                val cutoff = System.currentTimeMillis() - 90L * 24 * 60 * 60 * 1000
+                emitAll(repository.getRecentCategoryIds(type, cutoff, limit))
+            }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        }
 
     fun getTendencyAmount(categoryId: String, subCategoryId: String?): Double? {
         val txs = monthlyData.value.transactions.filter {

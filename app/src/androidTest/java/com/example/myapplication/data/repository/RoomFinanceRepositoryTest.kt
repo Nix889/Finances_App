@@ -100,4 +100,27 @@ class RoomFinanceRepositoryTest {
         assertEquals(100.0, febInitial("A"), 0.001)
         assertEquals(0.0, febInitial("B"), 0.001)
     }
+
+    @Test
+    fun editInLaterMonth_doesNotTouchEarlierMonths() = runBlocking {
+        // Plant a sentinel in an old month; a change months later must not rewrite it.
+        db.financeDao().insertWalletConfig(com.example.myapplication.data.model.WalletMonthlyConfig("A", "2026-03", 999.0))
+        repo.insertTransaction(transfer("t1", "A", "B", 10.0, ts = millis(2026, 6, 10)))
+        assertEquals(999.0, db.financeDao().getConfigForWalletMonth("A", "2026-03")!!.initialBalance, 0.0)
+        assertEquals(90.0, db.financeDao().getConfigForWalletMonth("A", "2026-07")!!.initialBalance, 0.001)
+    }
+
+    @Test
+    fun backdatedBeforeWalletCreation_isIdempotentAndKeepsAnchor() = runBlocking {
+        val income = Transaction(
+            id = "i1", amount = 30.0, note = "", dateTimestamp = millis(2025, 12, 15), categoryId = "c",
+            walletId = "A", type = TransactionType.INCOME
+        )
+        repo.insertTransaction(income)
+        repo.insertTransaction(income.copy(note = "edited"))
+        repo.insertTransaction(income.copy(note = "edited again"))
+        assertEquals(100.0, db.financeDao().getConfigForWalletMonth("A", "2026-01")!!.initialBalance, 0.0)
+        // opening(Dec) = opening(Jan) - net(Dec) = 100 - 30
+        assertEquals(70.0, db.financeDao().getConfigForWalletMonth("A", "2025-12")!!.initialBalance, 0.0)
+    }
 }

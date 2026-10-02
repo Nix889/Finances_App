@@ -28,7 +28,7 @@ object CategoryIcons {
         "Category" to Icons.Default.Category
     )
 
-    fun getIconByName(name: String): ImageVector {
-        return iconList.find { it.first == name }?.second ?: Icons.Default.Category
-    }
+    private val byName: Map<String, ImageVector> by lazy { iconList.toMap() }
+
+    fun getIconByName(name: String): ImageVector = byName[name] ?: Icons.Default.Category
 }

@@ -51,6 +51,12 @@ interface FinanceDao {
     @Query("SELECT * FROM transactions WHERE type IN ('LOAN_GIVEN', 'LOAN_TAKEN')")
     fun getAllLoanTransactions(): Flow<List<Transaction>>
 
+    @Query(
+        "SELECT categoryId FROM transactions WHERE type = :type AND categoryId != '' AND dateTimestamp >= :cutoff " +
+            "GROUP BY categoryId ORDER BY COUNT(*) DESC LIMIT :limit"
+    )
+    fun getRecentCategoryIds(type: TransactionType, cutoff: Long, limit: Int): Flow<List<String>>
+
     @Query("SELECT * FROM transactions WHERE savingGoalId IS NOT NULL")
     fun getAllSavingGoalTransactions(): Flow<List<Transaction>>
 
@@ -97,6 +103,9 @@ interface FinanceDao {
 
     @Query("SELECT * FROM wallet_monthly_configs WHERE walletId = :walletId AND monthYear = :monthYear LIMIT 1")
     suspend fun getConfigForWalletMonth(walletId: String, monthYear: String): WalletMonthlyConfig?
+
+    @Query("SELECT * FROM wallet_monthly_configs WHERE walletId = :walletId AND monthYear >= :monthYear")
+    suspend fun getConfigsForWalletFrom(walletId: String, monthYear: String): List<WalletMonthlyConfig>
 
     @Query("SELECT MIN(monthYear) FROM wallet_monthly_configs WHERE walletId = :walletId")
     suspend fun getOldestConfigMonth(walletId: String): String?

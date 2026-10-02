@@ -69,8 +69,18 @@ class MainActivity : FragmentActivity() {
             .add(KotlinJsonAdapterFactory())
             .build()
 
+        val isDebuggable = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
         db = Room.databaseBuilder(applicationContext, AppDatabase::class.java, "finance-db")
             .addMigrations(*ALL_MIGRATIONS)
+            .apply {
+                if (isDebuggable) {
+                    com.example.myapplication.util.DbStats.enabled = true
+                    setQueryCallback(
+                        { _, _ -> com.example.myapplication.util.DbStats.statements.incrementAndGet() },
+                        java.util.concurrent.Executor { it.run() }
+                    )
+                }
+            }
             .build()
 
         val roomRepository = RoomFinanceRepository(db)

@@ -1,6 +1,10 @@
 package com.example.myapplication.ui.screen
 
 import androidx.compose.animation.AnimatedVisibility
+import com.example.myapplication.data.model.MonthlyData
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -69,21 +73,26 @@ fun TransactionListScreen(
     var showChart by remember { mutableStateOf(false) }
     var menuForId by remember { mutableStateOf<String?>(null) }
 
-    val filteredTransactions = remember(monthlyData, searchQuery, filters) {
-        val query = searchQuery.trim()
+    // Searchable text per transaction is built once per data change, off the main thread, and the
+    // query is debounced, so typing only does cheap `contains` checks.
+    val searchIndex by produceState(emptyMap<String, String>(), monthlyData) {
+        value = withContext(Dispatchers.Default) { buildSearchIndex(monthlyData) }
+    }
+    var debouncedQuery by remember { mutableStateOf("") }
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.isBlank()) {
+            debouncedQuery = ""
+        } else {
+            delay(150)
+            debouncedQuery = searchQuery.trim().lowercase()
+        }
+    }
+
+    val filteredTransactions = remember(monthlyData, searchIndex, debouncedQuery, filters) {
         monthlyData.transactions
             .filter { transaction ->
-                if (!filters.matches(transaction)) return@filter false
-                if (query.isEmpty()) return@filter true
-                val label = transactionDisplayLabel(transaction, monthlyData.categories, monthlyData.wallets, monthlyData.subcategories)
-                val walletName = monthlyData.wallets.find { it.id == transaction.walletId }?.name.orEmpty()
-                val subcategoryName = monthlyData.subcategories.find { it.id == transaction.subCategoryId }?.name.orEmpty()
-                transaction.note.contains(query, ignoreCase = true) ||
-                    transaction.concept.contains(query, ignoreCase = true) ||
-                    label.contains(query, ignoreCase = true) ||
-                    walletName.contains(query, ignoreCase = true) ||
-                    subcategoryName.contains(query, ignoreCase = true) ||
-                    formatCurrency(transaction.amount).contains(query, ignoreCase = true)
+                filters.matches(transaction) &&
+                    (debouncedQuery.isEmpty() || searchIndex[transaction.id]?.contains(debouncedQuery) == true)
             }
             .sortedByDescending { it.dateTimestamp }
     }
@@ -122,7 +131,7 @@ fun TransactionListScreen(
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous month")
                 }
                 Text(
-                    ym.format(DateTimeFormatter.ofPattern("MMMM yyyy")),
+                    ym.format(MONTH_FORMAT),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -197,8 +206,9 @@ fun TransactionListScreen(
                                 onClick = { onNavigateToEditTransaction(transaction.id) },
                                 onLongClick = { menuForId = transaction.id }
                             )
-                            DropdownMenu(
-                                expanded = menuForId == transaction.id,
+                            // Only the long-pressed row hosts a menu (not one per row).
+                            if (menuForId == transaction.id) DropdownMenu(
+                                expanded = true,
                                 onDismissRequest = { menuForId = null }
                             ) {
                                 if (transaction.type != TransactionType.ADJUSTMENT) {
@@ -244,7 +254,7 @@ private fun DayHeader(day: LocalDate, transactions: List<Transaction>, isPrivacy
     val label = when (day) {
         today -> "Today"
         today.minusDays(1) -> "Yesterday"
-        else -> day.format(DateTimeFormatter.ofPattern("EEE, MMM d"))
+        else -> day.format(DAY_HEADER_FORMAT)
     }
     val net = transactions
         .filter { it.type != TransactionType.TRANSFER }
@@ -328,7 +338,7 @@ fun TransactionCard(
     onLongClick: (() -> Unit)? = null
 ) {
     val date = LocalDateTime.ofInstant(Instant.ofEpochMilli(transaction.dateTimestamp), ZoneId.systemDefault())
-    val formatter = DateTimeFormatter.ofPattern("MMM dd, HH:mm")
+    val formatter = CARD_DATE_FORMAT
 
     val category = categories.find { it.id == transaction.categoryId }
     val icon = if (category != null) {
@@ -389,5 +399,23 @@ fun TransactionCard(
             }
             StandardTransactionAmount(transaction)
         }
+    }
+}
+
+private val CARD_DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM dd, HH:mm")
+private val DAY_HEADER_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d")
+private val MONTH_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy")
+
+/** transaction id -> lowercase text that search matches against (note, concept, label, wallet, subcategory, amount). */
+private fun buildSearchIndex(data: MonthlyData): Map<String, String> {
+    val walletNames = data.wallets.associate { it.id to it.name }
+    val subcategoryNames = data.subcategories.associate { it.id to it.name }
+    return data.transactions.associate { tx ->
+        val label = transactionDisplayLabel(tx, data.categories, data.wallets, data.subcategories)
+        tx.id to listOf(
+            tx.note, tx.concept, label,
+            walletNames[tx.walletId].orEmpty(), subcategoryNames[tx.subCategoryId].orEmpty(),
+            formatCurrency(tx.amount)
+        ).joinToString(" ").lowercase()
     }
 }

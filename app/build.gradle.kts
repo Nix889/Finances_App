@@ -32,6 +32,14 @@ android {
             )
         }
     }
+    buildTypes.create("benchmark") {
+        // Release-like build (minified, not debuggable) signed with the debug key, for measuring
+        // performance on a device: ./gradlew :app:assembleBenchmark
+        initWith(buildTypes.getByName("release"))
+        signingConfig = signingConfigs.getByName("debug")
+        matchingFallbacks += listOf("release")
+        isDebuggable = false
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11

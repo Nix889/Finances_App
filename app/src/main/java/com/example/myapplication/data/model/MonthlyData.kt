@@ -54,23 +54,29 @@ data class MonthlyData(
         }
         return 0.0
     }
-    fun getWalletBalance(walletId: String): Double {
-        val initial = walletConfigs.find { it.walletId == walletId }?.initialBalance ?: 0.0
-        val walletTransactions = transactions.filter { it.walletId == walletId || (it.type == TransactionType.TRANSFER && it.categoryId == walletId) }
-        
-        var current = initial
-        walletTransactions.forEach { tx ->
+    /** Balance of every wallet, computed in one pass over the month's transactions (cached per instance). */
+    @delegate:Transient
+    private val walletBalances: Map<String, Double> by lazy {
+        val balances = HashMap<String, Double>()
+        walletConfigs.forEach { balances[it.walletId] = it.initialBalance }
+        transactions.forEach { tx ->
             when (tx.type) {
-                TransactionType.INCOME, TransactionType.LOAN_TAKEN, TransactionType.ADJUSTMENT -> current += tx.amount
-                TransactionType.EXPENSE, TransactionType.LOAN_GIVEN -> current -= tx.amount
+                TransactionType.INCOME, TransactionType.LOAN_TAKEN, TransactionType.ADJUSTMENT ->
+                    balances[tx.walletId] = (balances[tx.walletId] ?: 0.0) + tx.amount
+                TransactionType.EXPENSE, TransactionType.LOAN_GIVEN ->
+                    balances[tx.walletId] = (balances[tx.walletId] ?: 0.0) - tx.amount
                 TransactionType.TRANSFER -> {
-                    if (tx.walletId == walletId) current -= tx.amount
-                    if (tx.categoryId == walletId) current += tx.amount
+                    balances[tx.walletId] = (balances[tx.walletId] ?: 0.0) - tx.amount
+                    if (tx.categoryId.isNotBlank()) {
+                        balances[tx.categoryId] = (balances[tx.categoryId] ?: 0.0) + tx.amount
+                    }
                 }
             }
         }
-        return current.round()
+        balances.mapValues { it.value.round() }
     }
+
+    fun getWalletBalance(walletId: String): Double = walletBalances[walletId] ?: 0.0
 
     /**
      * Category Total Budget = Sum of all subcategory budgets under this category (including General).

@@ -4,7 +4,9 @@ import androidx.room.withTransaction
 import com.example.myapplication.data.local.AppDatabase
 import com.example.myapplication.data.local.FinanceDao
 import com.example.myapplication.data.model.*
+import com.example.myapplication.util.DbStats
 import com.example.myapplication.util.round
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.*
 import java.time.Instant
 import java.time.LocalDate
@@ -12,6 +14,7 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+@OptIn(FlowPreview::class)
 class RoomFinanceRepository(
     private val db: AppDatabase
 ) : FinanceRepository {
@@ -21,6 +24,9 @@ class RoomFinanceRepository(
     override fun getAllLoanTransactions(): Flow<List<Transaction>> = dao.getAllLoanTransactions()
 
     override fun getAllSavingGoalTransactions(): Flow<List<Transaction>> = dao.getAllSavingGoalTransactions()
+
+    override fun getRecentCategoryIds(type: TransactionType, cutoff: Long, limit: Int): Flow<List<String>> =
+        dao.getRecentCategoryIds(type, cutoff, limit)
 
     override fun getMonthlyData(monthYear: String): Flow<MonthlyData> {
         return combine(
@@ -83,6 +89,10 @@ class RoomFinanceRepository(
                 savingCategoryBudgetPercentages = savingCategoryBudgets.associate { it.savingCategoryId to it.percentage }
             )
         }
+            // One save invalidates several tables at once, which makes the combined flow emit more
+            // than once in quick succession (briefly mixing new transactions with old balances).
+            // Coalesce those into a single UI update.
+            .debounce(40)
     }
 
     override suspend fun ensureMonthSeeded(monthYear: String) {
@@ -139,41 +149,6 @@ class RoomFinanceRepository(
                 applyDeltaInverse(next.initialBalance, walletId, txs)
             }
         }
-    }
-
-    private fun applyDeltaInverse(baseBalance: Double, walletId: String, transactions: List<Transaction>): Double {
-        var current = baseBalance
-        transactions.forEach { tx ->
-            if (tx.walletId == walletId || (tx.type == TransactionType.TRANSFER && tx.categoryId == walletId)) {
-                when (tx.type) {
-                    TransactionType.INCOME, TransactionType.LOAN_TAKEN, TransactionType.ADJUSTMENT -> current -= tx.amount
-                    TransactionType.EXPENSE, TransactionType.LOAN_GIVEN -> current += tx.amount
-                    TransactionType.TRANSFER -> {
-                        if (tx.walletId == walletId) current += tx.amount
-                        if (tx.categoryId == walletId) current -= tx.amount
-                    }
-                }
-            }
-        }
-        return current.round()
-    }
-
-
-    private fun applyDelta(initial: Double, walletId: String, transactions: List<Transaction>): Double {
-        var current = initial
-        transactions.forEach { tx ->
-            if (tx.walletId == walletId || (tx.type == TransactionType.TRANSFER && tx.categoryId == walletId)) {
-                when (tx.type) {
-                    TransactionType.INCOME, TransactionType.LOAN_TAKEN, TransactionType.ADJUSTMENT -> current += tx.amount
-                    TransactionType.EXPENSE, TransactionType.LOAN_GIVEN -> current -= tx.amount
-                    TransactionType.TRANSFER -> {
-                        if (tx.walletId == walletId) current -= tx.amount
-                        if (tx.categoryId == walletId) current += tx.amount
-                    }
-                }
-            }
-        }
-        return current.round()
     }
 
     override suspend fun saveMonthlyData(monthlyData: MonthlyData) {
@@ -289,23 +264,54 @@ class RoomFinanceRepository(
         }
     }
 
+    /**
+     * Recomputes the opening balance of every month from [startMonthStr] onward for one wallet.
+     *
+     * Months before the changed month cannot be affected, so nothing earlier is touched. The chain
+     * is carried forward in memory from one query for the wallet's transactions, and only months
+     * whose value actually changed are written (each write invalidates every observed table).
+     * The wallet's anchor (creation) month keeps its stored opening balance - it is the user's
+     * starting point, not a derived value.
+     */
     private suspend fun recalculateChain(walletId: String, startMonthStr: String) {
-        val oldestInDb = dao.getOldestConfigMonth(walletId)
-        val latestInDb = dao.getLatestConfigMonth(walletId)
-        
-        val startMonth = YearMonth.parse(startMonthStr)
-        val boundaryStart = oldestInDb?.let { YearMonth.parse(it) } ?: startMonth
-        val boundaryEnd = latestInDb?.let { YearMonth.parse(it) } ?: YearMonth.now()
-        
-        val actualStart = if (startMonth < boundaryStart) startMonth else boundaryStart
-        val actualEnd = if (YearMonth.now().plusMonths(1) > boundaryEnd) YearMonth.now().plusMonths(1) else boundaryEnd
-        
-        var current = actualStart
-        while (!current.isAfter(actualEnd)) {
-            val currentStr = current.toString()
-            val recalculatedInitial = calculateInitialBalance(walletId, currentStr)
-            dao.insertWalletConfig(WalletMonthlyConfig(walletId, currentStr, recalculatedInitial))
-            current = current.plusMonths(1)
+        val wallet = dao.getWalletById(walletId) ?: return
+        val anchor = YearMonth.parse(monthOf(wallet.creationTimestamp))
+        val start = YearMonth.parse(startMonthStr)
+        val nextMonth = YearMonth.now().plusMonths(1)
+        val latestInDb = dao.getLatestConfigMonth(walletId)?.let { YearMonth.parse(it) }
+        val end = if (latestInDb != null && latestInDb > nextMonth) latestInDb else nextMonth
+
+        // 1. Backdated transaction before the wallet existed: derive earlier months backwards.
+        if (start < anchor) {
+            val anchorInitial = dao.getConfigForWalletMonth(walletId, anchor.toString())?.initialBalance ?: 0.0
+            val txs = dao.getWalletTransactionsForRange(walletId, start.toString(), anchor.minusMonths(1).toString())
+            val computed = backwardOpeningBalances(walletId, anchor, anchorInitial, txs, start)
+            writeChangedConfigs(walletId, computed)
+        }
+
+        // 2. Everything after the anchor month, from the changed month on.
+        val forwardFrom = if (start > anchor) start else anchor.plusMonths(1)
+        if (forwardFrom > end) return
+        val base = dao.getLatestConfigBefore(walletId, forwardFrom.toString())
+        val baseMonth = base?.let { YearMonth.parse(it.monthYear) } ?: anchor
+        val baseInitial = base?.initialBalance
+            ?: (dao.getConfigForWalletMonth(walletId, anchor.toString())?.initialBalance ?: 0.0)
+        val txs = dao.getWalletTransactionsForRange(walletId, baseMonth.toString(), end.toString())
+        val computed = forwardOpeningBalances(walletId, baseMonth, baseInitial, txs, end)
+            .filterKeys { it >= forwardFrom }
+        writeChangedConfigs(walletId, computed)
+    }
+
+    private suspend fun writeChangedConfigs(walletId: String, computed: Map<YearMonth, Double>) {
+        if (computed.isEmpty()) return
+        val earliest = computed.keys.min().toString()
+        val existing = dao.getConfigsForWalletFrom(walletId, earliest).associateBy { it.monthYear }
+        for ((month, balance) in computed) {
+            val key = month.toString()
+            val current = existing[key]
+            if (current == null || current.initialBalance != balance) {
+                dao.insertWalletConfig(WalletMonthlyConfig(walletId, key, balance))
+            }
         }
     }
 
@@ -321,6 +327,22 @@ class RoomFinanceRepository(
     override suspend fun insertTransaction(transaction: Transaction) = insertTransactions(listOf(transaction))
 
     override suspend fun insertTransactions(transactions: List<Transaction>) {
+        val statementsBefore = DbStats.statements.get()
+        val startedAt = System.nanoTime()
+        try {
+            insertTransactionsInternal(transactions)
+        } finally {
+            if (DbStats.enabled) {
+                android.util.Log.d(
+                    "DbStats",
+                    "insertTransactions(n=${transactions.size}): ${DbStats.statements.get() - statementsBefore} statements, " +
+                        "${(System.nanoTime() - startedAt) / 1_000_000} ms"
+                )
+            }
+        }
+    }
+
+    private suspend fun insertTransactionsInternal(transactions: List<Transaction>) {
         db.withTransaction {
             val changes = mutableListOf<Pair<Transaction?, Transaction?>>()
             for (transaction in transactions) {

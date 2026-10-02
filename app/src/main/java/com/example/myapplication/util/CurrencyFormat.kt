@@ -11,7 +11,8 @@ import java.util.Locale
 // inconsistent (Locale.US vs Locale.getDefault()) - across nearly every screen.
 private val usdFormat: NumberFormat = NumberFormat.getCurrencyInstance(Locale.US)
 
-fun formatCurrency(amount: Double): String = usdFormat.format(amount)
+// NumberFormat is not thread-safe and amounts are now also formatted off the main thread (list search index).
+fun formatCurrency(amount: Double): String = synchronized(usdFormat) { usdFormat.format(amount) }
 
 /** For privacy-mode masking: same visual weight as a real amount, no digits shown. */
 const val PRIVACY_MASK = "$••••"

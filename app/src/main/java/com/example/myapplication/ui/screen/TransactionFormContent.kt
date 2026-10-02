@@ -73,8 +73,8 @@ class TransactionDraft(
     var note by mutableStateOf(initialNote)
     var dateTimestamp by mutableStateOf(initialTimestamp)
 
-    val evaluatedAmount: Double
-        get() = MathEvaluator.evaluate(amountExpression)
+    // Cached: read several times per recomposition (validity, batch chips, hint, rail).
+    val evaluatedAmount: Double by derivedStateOf { MathEvaluator.evaluate(amountExpression) }
 
     /** The first thing blocking save (shown as a hint above the Save button), or null if valid. */
     val firstProblem: String?
