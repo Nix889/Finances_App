@@ -125,3 +125,31 @@ composeCompiler {
 }
 ```
 (and running `:app:compileDebugKotlin`); the temporary change used here was reverted.
+
+## 6. Corrections reported on a Galaxy A55 (added after the first analysis)
+
+| # | Problem | Cause | Fix |
+|---|---|---|---|
+| C1 | Tapping the amount after tapping Concept leaves Concept focused (cursor/selection, system keyboard) | The amount is a clickable `Surface`, not a text field, so it never takes focus away from Concept | `openKeypad()` clears focus (`clearFocus(force = true)`) and hides the system keyboard before showing the keypad; tapping empty form space also clears focus |
+| C2 | Confirm bar floats above the system keyboard | Not reproducible from code. Likely window-inset double counting: no `windowSoftInputMode` and a `statusBars + navigationBars + ime` chain on One UI | `android:windowSoftInputMode="adjustResize"`, one `windowInsetsPadding(WindowInsets.safeDrawing)` on the screen root, and a **debug-only** readout (`ime= nav= status=`, top-right of the entry screen) to verify on the device. **Needs confirmation on the A55** |
+| C3 | Landscape: amount card + Confirm leave little room for the form | Both were stacked above/below the form (full-width) | Side-rail layout: form pane plus a rail (side from Settings) holding batch navigation, amount, hint and Confirm; keypad opens inside the rail on short screens, permanent on tablets |
+| C4 | Keypad size fixed | - | Size presets (Compact/Default/Large), position (full/left/right) and haptics toggle in Settings |
+
+## 7. Implementation status
+
+| Finding | Status |
+|---|---|
+| #1 balance chain | Done: starts at the changed month, single query per wallet, in-memory carry, writes only changed months (`BalanceChain.kt`, `RoomFinanceRepository.recalculateChain`). 12 simulated statements vs 288 for a 36-month edit. Unit-tested (`BalanceChainTest`) plus instrumented tests |
+| #2 re-emission | Done: `debounce(40)` on the combined monthly flow; fewer config writes comes from #1 |
+| #3 recent categories | Done: one aggregate query, shared flow per type in the ViewModel |
+| #4 layout churn | **Not changed.** A translation-based strip could not be verified without a device and risks visual regressions; the current resize-based strip is kept. Re-evaluate with `adb shell dumpsys gfxinfo` on the `benchmark` build |
+| #5 tooling | Done in part: `benchmark` build type and a debug-only SQL statement counter (`DbStats`, `adb logcat -s DbStats`). No baseline profile/macrobenchmark module (not selected) |
+| #6 first-open | Done: lazy icon map, hoisted date formatters, one hoisted row menu. `EntryDefaults` needs no change (`finance_prefs` is already loaded asynchronously by `getSharedPreferences` in `onCreate`) |
+| #7 list search | Done: lowercase search index built on `Dispatchers.Default`, 150 ms debounce |
+| #8 repeated work | Done: cached per-wallet balances in `MonthlyData`, `derivedStateOf` for `TransactionDraft.evaluatedAmount` |
+
+### Behaviour change found while rewriting #1
+The old chain recomputed the wallet's *creation month* from its own stored opening balance minus any transactions dated before the wallet was created. That is not idempotent: every later save subtracted them again (drift), and it ran on every save because the chain always started at the oldest month. The new code leaves the creation month's stored opening balance untouched and derives months **before** it backwards from it. A backdated transaction therefore now changes the wallet balance like any other (previously its effect was absorbed into the opening balance on the first save, then drifted).
+
+### Measuring
+`adb logcat -s DbStats` prints `insertTransactions(n=…): <statements> statements, <ms> ms` in debug builds. Build the release-like variant with `./gradlew :app:assembleBenchmark`.

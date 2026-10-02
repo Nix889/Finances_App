@@ -57,8 +57,11 @@ The app uses `StateFlow` to ensure the UI is always up-to-date.
 Adding (single or batch), editing and duplicating share one screen, `TransactionEntryScreen`, which hosts one `TransactionFormContent` per draft in a `HorizontalPager`.
 
 - **Routes** (`Screen.TransactionEntry`): `transaction_entry` creates; `...?transactionId={id}` edits (`edit(id)`); `...?duplicateId={id}` creates a copy dated now (`duplicate(id)`). The list opens edit on tap and duplicate from its long-press menu.
-- **Layout (narrow)**: pinned app bar -> collapsing batch strip (create mode; hides on scroll down, returns on scroll up) -> pager of forms -> docked keypad -> action bar (hidden while the keypad is open). **Wide (>= 600dp)**: the keypad is a permanent panel to the right of the form.
+- **Layout (narrow portrait)**: pinned app bar -> collapsing batch strip (create mode; hides on scroll down, returns on scroll up) -> pager of forms -> docked keypad (full width or 82% left/right, see Settings) -> action bar (hidden while the keypad is open).
+- **Layout (rail)**: used when height < 480dp (landscape phone) or width >= 600dp (tablet). A form pane (fields only) plus a 320dp rail on the side chosen in Settings; the rail holds batch navigation, `AmountDisplay`, the validation hint, Confirm and - when opened - the keypad. Tablets (tall) keep the keypad permanently open; short landscape screens open it by tapping the amount.
 - **Amount visibility rule**: each form pins its `AmountDisplay` above the scrolling fields, and the keypad is a *sibling of the pager*, never an overlay. Do not turn it back into an overlay.
+- **Insets**: the screen root uses a single `windowInsetsPadding(WindowInsets.safeDrawing)`; `MainActivity` declares `adjustResize`. Do not stack `statusBarsPadding`/`navigationBarsPadding`/`imePadding` again. Debug builds show an inset readout.
+- **Focus**: tapping the amount calls `openKeypad()` which clears focus and hides the system keyboard; text fields hide the keypad when focused.
 - **Keyboards**: amount uses the custom `NumericKeypad` (digits, `+ - x`, `=`, optional *Save & new*, haptic ticks) with `MathEvaluator`; Concept/Note use the system keyboard (`imePadding()` on the screen) and focusing them hides the keypad.
 - **Drafts**: `TransactionDraft` holds form state and is persisted across rotation/process death with `TransactionDraftListSaver` (`rememberSaveable`). `TransactionDraft.from(tx)` / `toTransaction(existing, fallbackConcept)` are the only draft <-> `Transaction` conversions. `firstProblem` explains why Save is disabled.
 - **Defaults**: `util/EntryDefaults` remembers the last wallet and type for *new* transactions. The form also offers a "Recent" category row (`FinanceViewModel#recentCategoryIds`).
@@ -68,9 +71,21 @@ Adding (single or batch), editing and duplicating share one screen, `Transaction
 - **ADJUSTMENT** transactions open read-only (delete only).
 
 ### Balance recalculation rule
-Any insert/update/delete of a transaction must recalculate the carry-forward chain of **every wallet it touched before or after the change**, including a transfer's destination wallet. `data/repository/TransactionImpact.kt` (`recalculationStartMonths`) is the single place that decides this; `RoomFinanceRepository` insert/delete/deleteWallet all use it.
+Any insert/update/delete of a transaction must recalculate the carry-forward chain of **every wallet it touched before or after the change**, including a transfer's destination wallet. `recalculateChain` starts at the changed month, carries balances forward in memory (`BalanceChain.kt`) and writes only months whose value changed; the wallet creation month keeps its stored opening balance. `data/repository/TransactionImpact.kt` (`recalculationStartMonths`) is the single place that decides this; `RoomFinanceRepository` insert/delete/deleteWallet all use it.
 
 ### Transaction list
 Grouped by day (sticky headers with that day's net total, transfers excluded), month selector with arrows, search + a Filters bottom sheet (type, wallet, category, subcategory; badge shows active count), collapsible daily chart, long-press menu (Duplicate / Delete with undo).
 
 See `docs/Transaction_UX_Review.md` for the review and what was implemented or skipped.
+
+## 6. Settings
+`data/settings/AppSettings.kt` (+ `SettingsRepository`, backed by its own SharedPreferences file `app_settings`, which a full app reset does **not** clear) holds: keypad size / position / haptics, landscape rail side, auto-lock timeout, biometric toggle, privacy-on-launch, theme mode, dynamic colour and currency. `MainActivity` collects it, applies theme and `CurrencyConfig.set(...)`, and provides it to the tree as `LocalAppSettings` (a *static* CompositionLocal, so a change recomposes everything - which is what a currency/theme change needs). Read settings in composables through `LocalAppSettings.current`; write them through `SettingsViewModel.update { ... }`. `ui/screen/SettingsScreen.kt` is the single scrolling screen (drawer item "Settings").
+
+### Currency
+`util/CurrencyFormat.kt` (`CurrencyConfig`): symbol and fraction digits come from `java.util.Currency`, separators from the device locale. Display only - stored amounts are never converted. Use `formatCurrency` / `CurrencyConfig.symbol`; never hard-code `$`.
+
+### Backup and export
+`data/backup/BackupBundle.kt`: a table-level snapshot (`BackupBundle`) serialised with Moshi; `FinanceRepository.readBackup/restoreBackup` (restore is one all-or-nothing transaction that replaces everything). The older per-month `MonthlyData` JSON cannot carry savings categories or budgets across months, so it is only accepted on import for compatibility (merged into that month). CSV export (`BackupCodec.toCsv`) is formula-injection safe. Backups are **not encrypted**.
+
+### Change pattern
+`MainActivity` runs `PatternLockScreen` twice (stage 1 verify the current pattern with the same lockout counters, stage 2 `correctHash = null` to store a new salted hash).

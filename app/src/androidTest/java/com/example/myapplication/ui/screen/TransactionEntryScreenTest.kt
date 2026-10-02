@@ -1,7 +1,14 @@
 package com.example.myapplication.ui.screen
 
 import android.content.Context
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.unit.dp
+import com.example.myapplication.data.settings.AppSettings
+import com.example.myapplication.data.settings.KeypadSize
+import com.example.myapplication.data.settings.LocalAppSettings
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -106,5 +113,36 @@ class TransactionEntryScreenTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Next transaction").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Previous transaction").assertIsDisplayed()
+    }
+
+    @Test
+    fun keypadKeyHeightFollowsTheSizeSetting() {
+        composeRule.setContent {
+            CompositionLocalProvider(LocalAppSettings provides AppSettings(keypadSize = KeypadSize.LARGE)) {
+                TransactionEntryScreen(viewModel = viewModel, onNavigateBack = {})
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Amount, zero dollars").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("7").assertHeightIsEqualTo(56.dp)
+    }
+
+    @Test
+    fun landscapeShowsAmountAndConfirmTogetherInTheRail() {
+        val landscape = android.content.res.Configuration(
+            androidx.test.core.app.ApplicationProvider.getApplicationContext<Context>().resources.configuration
+        ).apply {
+            screenWidthDp = 800
+            screenHeightDp = 360
+        }
+        composeRule.setContent {
+            CompositionLocalProvider(LocalConfiguration provides landscape) {
+                TransactionEntryScreen(viewModel = viewModel, onNavigateBack = {})
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Amount, zero dollars").assertIsDisplayed()
+        composeRule.onNodeWithText("Confirm").assertIsDisplayed()
     }
 }

@@ -43,5 +43,14 @@ If you want an AI agent to help you modify the app, copy-paste the relevant inst
 > 2. Amount input uses `NumericKeypad` + `MathEvaluator`.
 > 3. Batch saves go through `FinanceViewModel#addTransactions` -> `insertTransactions` (atomic). Mutate transactions only via ViewModel methods so the undo snackbar fires.
 > 3b. Any change to how a transaction affects balances must keep `TransactionImpact.kt` and `RoomFinanceRepositoryTest` in sync.
-> 4. Keep the amount display pinned and the keypad a sibling of the pager (never an overlay); keep the wide (>= 600dp) layout working. Use `TransactionDraft.from/toTransaction` for conversions and add new draft fields to the saver (`draftToList/draftFromList`).
+> 4. Keep the amount display pinned and the keypad a sibling of the pager (never an overlay); keep the rail layout (landscape/tablet) working and do not re-stack inset modifiers (single `safeDrawing`). Use `TransactionDraft.from/toTransaction` for conversions and add new draft fields to the saver (`draftToList/draftFromList`).
 > 5. See `docs/Transaction_UX_Review.md` for the improvement backlog."
+
+## Playbook 6: Adding a Setting
+> "I want a new setting for [thing].
+> **Steps:**
+> 1. Add the field (with a default) to `AppSettings` and read/write it in `SettingsRepository` (new key, tolerate a missing/corrupt value).
+> 2. Add the control to the right section of `ui/screen/SettingsScreen.kt` (`SettingsSwitchRow`, segmented buttons or chips) using `SettingsViewModel.update`.
+> 3. Consume it with `LocalAppSettings.current` (UI) or via the repository (non-UI); never read SharedPreferences directly from screens.
+> 4. If it must apply before the UI composes (like currency), apply it in `MainActivity` next to `CurrencyConfig.set`.
+> 5. Extend `SettingsRepositoryTest`; settings live in `app_settings`, which is intentionally not cleared by a full reset."

@@ -17,6 +17,8 @@ Use this map to find the specific files that control the features you want to mo
 | **Savings (categories, goals, targets)** | `ui/screen/SavingGoalsScreen.kt` (route `saving_goals`) | `FinanceViewModel#addSavingCategory`, `addSavingGoal`, `updateSavingCategoryBudget`, `updateMonthlySavingTarget` |
 | **Monthly budget carry-over prompt** | `ui/components/MonthlyBudgetConfirmationDialog.kt` | `FinanceViewModel#checkMonthlyBudgetConfirmation`, `confirmMonthlyBudget` |
 | **Setup Wizard** (2 steps: wallets, categories) | `ui/screen/SetupWizardScreen.kt` | `FinanceViewModel#seedInitialData` |
+| **Settings** | `ui/screen/SettingsScreen.kt` | `SettingsViewModel`, `data/settings/*` |
+| **Backup / export / import** | `ui/screen/SettingsScreen.kt` (Data section) | `data/backup/BackupBundle.kt`, `FinanceViewModel#createBackupJson`, `createCsv`, `restoreFromText` |
 | **App lock** | `ui/screen/PatternLockScreen.kt`, `MainActivity.kt` | `util/PatternSecurity.kt`, `util/BiometricAuth.kt` |
 
 ---
@@ -24,8 +26,10 @@ Use this map to find the specific files that control the features you want to mo
 ## 2. Shared Utilities
 These files provide "helper" functions used across the whole app:
 - **Currency Formatting**: `util/CurrencyFormat.kt` — Controls how money amounts look (e.g., "$1,000.00").
+- **Currency**: `util/CurrencyFormat.kt` (`CurrencyConfig`, `formatCurrency`, `PRIVACY_MASK`).
+- **Debug SQL counter**: `util/DbStats.kt` (`adb logcat -s DbStats`).
 - **Entry defaults**: `util/EntryDefaults.kt` - last-used wallet/type for new transactions.
-- **Balance impact**: `data/repository/TransactionImpact.kt` - which wallets/months to recalculate for a change.
+- **Balance impact**: `data/repository/TransactionImpact.kt` - which wallets/months to recalculate for a change; `data/repository/BalanceChain.kt` - the pure carry-forward maths.
 - **Expression Evaluator**: `util/MathEvaluator.kt` parses `+ - * /` for the keypad; `ui/components/NumericKeypad.kt` is its UI.
 - **Category Icons**: `util/CategoryIcons.kt` maps icon names to vector icons.
 - **App Reset**: `util/AppReset.kt` does the full local wipe (used by "Forgot pattern?").
@@ -40,6 +44,6 @@ These files provide "helper" functions used across the whole app:
 - **Migrations**: `data/local/Migrations.kt`. Add a new `Migration` and append it to `ALL_MIGRATIONS` on every schema bump.
 - **Models**: `data/model/*.kt` (`MonthlyData.kt` holds the derived-balance logic).
 - **Legacy JSON import**: `data/repository/MigratingFinanceRepository.kt` wraps `RoomFinanceRepository` and does the one-time import of old JSON files.
-- **Tests**: unit - `MoneyTest`, `MonthlyDataTest`, `PatternSecurityTest`, `MathEvaluatorTest`, `TransactionDraftTest`, `TransactionImpactTest`, `SavingContributionTest`; instrumented (`app/src/androidTest`, need a device/emulator) - `RoomFinanceRepositoryTest` (in-memory Room), `TransactionEntryScreenTest` (Compose).
+- **Tests**: unit - `MoneyTest`, `MonthlyDataTest`, `PatternSecurityTest`, `MathEvaluatorTest`, `TransactionDraftTest`, `TransactionImpactTest`, `BalanceChainTest`, `SavingContributionTest`, `BackupCodecTest`, `CurrencyConfigTest`; instrumented (`app/src/androidTest`, need a device/emulator) - `RoomFinanceRepositoryTest` (in-memory Room), `SettingsRepositoryTest`, `TransactionEntryScreenTest` (Compose, incl. focus, keypad size, landscape rail).
 - **SQL Queries**: `data/local/FinanceDao.kt` — Where the raw database commands live.
 - **Repository Implementation**: `data/repository/RoomFinanceRepository.kt` — Orchestrates how data is saved (including the "seed/roll forward" logic).
