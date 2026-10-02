@@ -1,5 +1,6 @@
 package com.example.myapplication.ui.screen
 
+import android.content.pm.ApplicationInfo
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -12,7 +13,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.NavigateBefore
@@ -23,45 +26,55 @@ import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import android.content.pm.ApplicationInfo
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.myapplication.data.model.MonthlyData
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.TransactionType
-import com.example.myapplication.util.EntryDefaults
-import java.math.BigDecimal
-import java.math.RoundingMode
+import com.example.myapplication.data.settings.KeypadAlignment
+import com.example.myapplication.data.settings.LocalAppSettings
+import com.example.myapplication.data.settings.RailSide
 import com.example.myapplication.ui.components.NumericKeypad
 import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import com.example.myapplication.util.EntryDefaults
 import com.example.myapplication.util.formatCurrency
 import kotlinx.coroutines.launch
+import java.math.BigDecimal
+import java.math.RoundingMode
 import kotlin.math.roundToInt
 
+private val RAIL_WIDTH = 320.dp
+
 /**
- * Single screen for adding (single or batch) and editing a transaction.
+ * Single screen for adding (single or batch), editing and duplicating a transaction.
  *
- * Layout, top to bottom:
+ * Narrow portrait, top to bottom:
  *  1. Pinned top app bar (back, title, delete when editing)
  *  2. Collapsing batch strip - hides while the form scrolls down, returns on scroll up
  *  3. Pager of forms (each with a pinned amount display)
  *  4. Docked amount keypad - takes space from the form instead of covering it
  *  5. Primary action bar (hidden while the keypad is up; the keypad has its own Done)
+ *
+ * Rail layout (landscape phones, height < 480dp, or any width >= 600dp): the pager of forms
+ * (fields only) fills one side and a rail on the side chosen in Settings holds batch navigation,
+ * the amount, the validation hint, Confirm and - when opened - the keypad. On tablets the keypad
+ * is permanent; on short landscape screens it opens when the amount is tapped.
  *
  * @param transactionId when non-null the screen edits that transaction instead of creating.
  */
@@ -91,6 +104,7 @@ fun TransactionEntryScreen(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val settings = LocalAppSettings.current
     val defaults = remember { EntryDefaults(context) }
     fun newDraft() = TransactionDraft(initialType = defaults.lastType, initialWalletId = defaults.lastWalletId)
 
@@ -111,17 +125,22 @@ fun TransactionEntryScreen(
     var isSubmitting by remember { mutableStateOf(false) }
     var keypadVisible by rememberSaveable { mutableStateOf(false) }
     var showDiscardConfirm by rememberSaveable { mutableStateOf(false) }
-    // Wide screens (tablet / landscape): keypad sits beside the form permanently.
-    val wide = LocalConfiguration.current.screenWidthDp >= 600
 
-    BackHandler(enabled = keypadVisible && !wide) { keypadVisible = false }
+    // Layout mode. "rail" = side rail; on tall wide screens (tablets) the keypad is permanent.
+    val configuration = LocalConfiguration.current
+    val compactHeight = configuration.screenHeightDp < 480
+    val rail = compactHeight || configuration.screenWidthDp >= 600
+    val keypadAlwaysOn = rail && !compactHeight
+    val keypadShown = keypadVisible || keypadAlwaysOn
+
+    BackHandler(enabled = keypadVisible && !keypadAlwaysOn) { keypadVisible = false }
 
     // Only a multi-draft batch is worth a "discard?" prompt; a single draft closes silently.
     val needsDiscardPrompt = !isEditing && drafts.size > 1 && drafts.any { it.hasInput }
-    BackHandler(enabled = needsDiscardPrompt && (!keypadVisible || wide)) { showDiscardConfirm = true }
+    BackHandler(enabled = needsDiscardPrompt && (!keypadVisible || keypadAlwaysOn)) { showDiscardConfirm = true }
     val requestBack = { if (needsDiscardPrompt) showDiscardConfirm = true else onNavigateBack() }
 
-    // --- Collapsing batch strip -------------------------------------------------------------
+    // --- Collapsing batch strip (narrow layout) ----------------------------------------------
     // Scrolling the form down hides the strip; any upward scroll brings it straight back
     // ("enter always"). The strip is laid out at its natural height and only its visible height
     // shrinks, so the pager below grows into the freed space.
@@ -168,6 +187,27 @@ fun TransactionEntryScreen(
         defaults.remember(draft.walletId, draft.type)
         drafts[page] = newDraft()
         stripOffsetPx = 0f
+    }
+
+    // The amount is not a text field, so Concept/Note would otherwise keep focus (and the system
+    // keyboard) while the keypad opens.
+    fun openKeypad() {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+        keypadVisible = true
+    }
+
+    val onSelectPage: (Int) -> Unit = { page -> scope.launch { pagerState.animateScrollToPage(page) } }
+    val onAddDraft = {
+        drafts.add(newDraft())
+        scope.launch { pagerState.animateScrollToPage(drafts.size - 1) }
+        Unit
+    }
+    val onRemoveCurrentDraft = {
+        val toRemove = pagerState.currentPage
+        drafts.removeAt(toRemove)
+        scope.launch { pagerState.animateScrollToPage((toRemove - 1).coerceAtLeast(0)) }
+        Unit
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -229,42 +269,16 @@ fun TransactionEntryScreen(
             return@Column
         }
 
-        Row(modifier = Modifier.weight(1f)) {
-        Column(modifier = Modifier.weight(1f).fillMaxHeight().nestedScroll(stripConnection)) {
-            if (!isEditing) {
-                Box(
-                    modifier = Modifier
-                        .clipToBounds()
-                        .layout { measurable, constraints ->
-                            val placeable = measurable.measure(constraints)
-                            val visible = (placeable.height + stripOffsetPx).roundToInt().coerceAtLeast(0)
-                            layout(placeable.width, visible) {
-                                placeable.placeRelative(0, stripOffsetPx.roundToInt())
-                            }
-                        }
-                ) {
-                    BatchStrip(
-                        drafts = drafts,
-                        pagerState = pagerState,
-                        enabled = !isSubmitting,
-                        onSelect = { page -> scope.launch { pagerState.animateScrollToPage(page) } },
-                        onAdd = {
-                            drafts.add(newDraft())
-                            scope.launch { pagerState.animateScrollToPage(drafts.size - 1) }
-                        },
-                        onRemoveCurrent = {
-                            val toRemove = pagerState.currentPage
-                            drafts.removeAt(toRemove)
-                            scope.launch { pagerState.animateScrollToPage((toRemove - 1).coerceAtLeast(0)) }
-                        },
-                        modifier = Modifier.onSizeChanged { stripHeightPx = it.height.toFloat() }
-                    )
-                }
-            }
+        val currentDraft = drafts.getOrNull(pagerState.currentPage)
+        val validCount = drafts.count { it.isValid }
+        val canSave = if (isEditing) drafts[0].isValid else drafts.any { it.isValid }
+        val hint = drafts.getOrNull(if (isEditing) 0 else pagerState.currentPage)?.firstProblem
 
+        // The pager of forms. In the rail layout the amount lives in the rail, not above the fields.
+        val formPager: @Composable (Modifier) -> Unit = { pagerModifier ->
             HorizontalPager(
                 state = pagerState,
-                modifier = Modifier.weight(1f).fillMaxWidth()
+                modifier = pagerModifier
             ) { page ->
                 val draft = drafts.getOrNull(page) ?: return@HorizontalPager
                 // key(draft): a replaced draft (Save & new) must not inherit the old form's state.
@@ -272,67 +286,114 @@ fun TransactionEntryScreen(
                     TransactionFormContent(
                         draft = draft,
                         viewModel = viewModel,
-                        keypadVisible = keypadVisible || wide,
-                        onAmountClick = {
-                            // The amount is not a text field, so Concept/Note would otherwise keep
-                            // focus (and the system keyboard) while the keypad opens.
-                            focusManager.clearFocus(force = true)
-                            keyboardController?.hide()
-                            keypadVisible = true
-                        },
-                        onTextInputFocused = { keypadVisible = false },
+                        keypadVisible = keypadShown,
+                        onAmountClick = ::openKeypad,
+                        onTextInputFocused = { if (!keypadAlwaysOn) keypadVisible = false },
                         modifier = Modifier.fillMaxSize(),
-                        original = original
+                        original = original,
+                        showAmount = !rail
                     )
                 }
             }
         }
 
-        // Wide layout: permanent keypad panel to the right of the form.
-        if (wide) {
-            drafts.getOrNull(pagerState.currentPage)?.let { current ->
-                KeypadPanel(
-                    draft = current,
-                    showDone = false,
-                    onDone = {},
-                    onSaveAndNew = if (isEditing) null else ::saveAndNew,
-                    shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
-                    modifier = Modifier.width(340.dp).fillMaxHeight()
+        if (!rail) {
+            Column(modifier = Modifier.weight(1f).nestedScroll(stripConnection)) {
+                if (!isEditing) {
+                    Box(
+                        modifier = Modifier
+                            .clipToBounds()
+                            .layout { measurable, constraints ->
+                                val placeable = measurable.measure(constraints)
+                                val visible = (placeable.height + stripOffsetPx).roundToInt().coerceAtLeast(0)
+                                layout(placeable.width, visible) {
+                                    placeable.placeRelative(0, stripOffsetPx.roundToInt())
+                                }
+                            }
+                    ) {
+                        BatchStrip(
+                            drafts = drafts,
+                            pagerState = pagerState,
+                            enabled = !isSubmitting,
+                            onSelect = onSelectPage,
+                            onAdd = onAddDraft,
+                            onRemoveCurrent = onRemoveCurrentDraft,
+                            modifier = Modifier.onSizeChanged { stripHeightPx = it.height.toFloat() }
+                        )
+                    }
+                }
+                formPager(Modifier.weight(1f).fillMaxWidth())
+            }
+
+            // Docked keypad: a sibling below the pager, so the pager's viewport shrinks and the
+            // pinned amount display can never end up underneath it. Width/side from Settings.
+            AnimatedVisibility(
+                visible = keypadVisible,
+                enter = expandVertically(),
+                exit = shrinkVertically()
+            ) {
+                currentDraft?.let { current ->
+                    Box(Modifier.fillMaxWidth()) {
+                        KeypadPanel(
+                            draft = current,
+                            showTitle = true,
+                            showDone = true,
+                            onDone = { keypadVisible = false },
+                            onSaveAndNew = if (isEditing) null else ::saveAndNew,
+                            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                            modifier = when (settings.keypadAlignment) {
+                                KeypadAlignment.FULL -> Modifier.fillMaxWidth()
+                                KeypadAlignment.LEFT -> Modifier.fillMaxWidth(0.82f).align(Alignment.CenterStart)
+                                KeypadAlignment.RIGHT -> Modifier.fillMaxWidth(0.82f).align(Alignment.CenterEnd)
+                            }
+                        )
+                    }
+                }
+            }
+
+            if (!keypadVisible) {
+                ActionBar(
+                    isEditing = isEditing,
+                    batchSize = drafts.size,
+                    validCount = validCount,
+                    canSave = canSave,
+                    hint = hint,
+                    isSubmitting = isSubmitting,
+                    onSave = ::save
                 )
             }
-        }
-        }
-
-        // Docked keypad (narrow layout): it is a sibling below the pager, so the pager's viewport
-        // shrinks and the pinned amount display can never end up underneath it.
-        AnimatedVisibility(
-            visible = keypadVisible && !wide,
-            enter = expandVertically(),
-            exit = shrinkVertically()
-        ) {
-            val current = drafts.getOrNull(pagerState.currentPage)
-            if (current != null) {
-                KeypadPanel(
-                    draft = current,
-                    showDone = true,
-                    onDone = { keypadVisible = false },
-                    onSaveAndNew = if (isEditing) null else ::saveAndNew,
-                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
+        } else {
+            val railPanel: @Composable (Modifier) -> Unit = { railModifier ->
+                if (currentDraft != null) {
+                    EntryRail(
+                        viewModel = viewModel,
+                        drafts = drafts,
+                        pagerState = pagerState,
+                        current = currentDraft,
+                        isEditing = isEditing,
+                        isSubmitting = isSubmitting,
+                        keypadShown = keypadShown,
+                        keypadAlwaysOn = keypadAlwaysOn,
+                        compactHeight = compactHeight,
+                        onOpenKeypad = ::openKeypad,
+                        onDone = { keypadVisible = false },
+                        onSaveAndNew = if (isEditing) null else ::saveAndNew,
+                        onSelect = onSelectPage,
+                        onAdd = onAddDraft,
+                        onRemoveCurrent = onRemoveCurrentDraft,
+                        validCount = validCount,
+                        canSave = canSave,
+                        hint = hint,
+                        onSave = ::save,
+                        modifier = railModifier
+                    )
+                }
             }
-        }
-
-        if (!keypadVisible || wide) {
-            ActionBar(
-                isEditing = isEditing,
-                batchSize = drafts.size,
-                validCount = drafts.count { it.isValid },
-                canSave = if (isEditing) drafts[0].isValid else drafts.any { it.isValid },
-                hint = drafts.getOrNull(if (isEditing) 0 else pagerState.currentPage)?.firstProblem,
-                isSubmitting = isSubmitting,
-                onSave = ::save
-            )
+            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                if (settings.railSide == RailSide.LEFT) railPanel(Modifier.width(RAIL_WIDTH).fillMaxHeight())
+                formPager(Modifier.weight(1f).fillMaxHeight())
+                if (settings.railSide == RailSide.RIGHT) railPanel(Modifier.width(RAIL_WIDTH).fillMaxHeight())
+            }
         }
     }
     if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
@@ -352,6 +413,87 @@ fun TransactionEntryScreen(
                 TextButton(onClick = { showDiscardConfirm = false }) { Text("Keep editing") }
             }
         )
+    }
+}
+
+/**
+ * Side rail for landscape / tablet layouts: batch navigation, the amount, the validation hint and
+ * Confirm - or, when the keypad is open, the (compact) amount and the keypad. Scrolls if the
+ * screen is too short for everything.
+ */
+@Composable
+private fun EntryRail(
+    viewModel: FinanceViewModel,
+    drafts: List<TransactionDraft>,
+    pagerState: PagerState,
+    current: TransactionDraft,
+    isEditing: Boolean,
+    isSubmitting: Boolean,
+    keypadShown: Boolean,
+    keypadAlwaysOn: Boolean,
+    compactHeight: Boolean,
+    onOpenKeypad: () -> Unit,
+    onDone: () -> Unit,
+    onSaveAndNew: (() -> Unit)?,
+    onSelect: (Int) -> Unit,
+    onAdd: () -> Unit,
+    onRemoveCurrent: () -> Unit,
+    validCount: Int,
+    canSave: Boolean,
+    hint: String?,
+    onSave: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tendency = rememberTendencyAmount(current, viewModel)
+    Surface(modifier = modifier, tonalElevation = 2.dp, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // On a short screen with the keypad open, every dp counts: hide batch navigation.
+            if (!isEditing && !(compactHeight && keypadShown)) {
+                BatchStrip(
+                    drafts = drafts,
+                    pagerState = pagerState,
+                    enabled = !isSubmitting,
+                    onSelect = onSelect,
+                    onAdd = onAdd,
+                    onRemoveCurrent = onRemoveCurrent
+                )
+            }
+            AmountDisplay(
+                draft = current,
+                active = keypadShown,
+                tendencyAmount = tendency,
+                onClick = onOpenKeypad,
+                compact = compactHeight && keypadShown
+            )
+            if (keypadShown) {
+                KeypadPanel(
+                    draft = current,
+                    showTitle = false,
+                    showDone = !keypadAlwaysOn,
+                    onDone = onDone,
+                    onSaveAndNew = onSaveAndNew,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (!keypadShown || keypadAlwaysOn) {
+                ActionBar(
+                    isEditing = isEditing,
+                    batchSize = drafts.size,
+                    validCount = validCount,
+                    canSave = canSave,
+                    hint = hint,
+                    isSubmitting = isSubmitting,
+                    onSave = onSave,
+                    elevated = false
+                )
+            }
+        }
     }
 }
 
@@ -431,46 +573,52 @@ private fun ActionBar(
     canSave: Boolean,
     isSubmitting: Boolean,
     onSave: () -> Unit,
-    hint: String? = null
+    hint: String? = null,
+    /** False inside the side rail, which supplies its own surface. */
+    elevated: Boolean = true
 ) {
-    Surface(tonalElevation = 8.dp, shadowElevation = 8.dp) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (hint != null) {
-            Text(
-                hint,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        Button(
-            onClick = onSave,
-            enabled = canSave && !isSubmitting,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp),
-            shape = RoundedCornerShape(12.dp)
+    val content: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier.padding(if (elevated) 16.dp else 0.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (isSubmitting) {
-                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-            } else {
-                Icon(Icons.Default.Done, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
+            if (hint != null) {
                 Text(
-                    when {
-                        isEditing -> "Save Changes"
-                        batchSize > 1 -> "Save All ($validCount)"
-                        else -> "Confirm"
-                    }
+                    hint,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
-        }
+            Button(
+                onClick = onSave,
+                enabled = canSave && !isSubmitting,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                if (isSubmitting) {
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Default.Done, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        when {
+                            isEditing -> "Save Changes"
+                            batchSize > 1 -> "Save All ($validCount)"
+                            else -> "Confirm"
+                        }
+                    )
+                }
+            }
         }
     }
+    if (elevated) Surface(tonalElevation = 8.dp, shadowElevation = 8.dp) { content() } else content()
 }
 
 @Composable
-private fun AdjustmentReadOnly(tx: Transaction, monthlyData: com.example.myapplication.data.model.MonthlyData, modifier: Modifier = Modifier) {
+private fun AdjustmentReadOnly(tx: Transaction, monthlyData: MonthlyData, modifier: Modifier = Modifier) {
     val wallet = monthlyData.wallets.find { it.id == tx.walletId }?.name ?: "Unknown wallet"
     val date = java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(tx.dateTimestamp), java.time.ZoneId.systemDefault())
         .format(java.time.format.DateTimeFormatter.ofPattern("MMM dd, yyyy HH:mm"))
@@ -491,6 +639,7 @@ private fun AdjustmentReadOnly(tx: Transaction, monthlyData: com.example.myappli
 @Composable
 private fun KeypadPanel(
     draft: TransactionDraft,
+    showTitle: Boolean,
     showDone: Boolean,
     onDone: () -> Unit,
     onSaveAndNew: (() -> Unit)?,
@@ -505,19 +654,25 @@ private fun KeypadPanel(
         color = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "Amount",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 4.dp)
-                )
-                if (showDone) {
-                    TextButton(onClick = onDone) { Text("Done", fontWeight = FontWeight.Bold) }
+            if (showTitle || showDone) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (showTitle) {
+                        Text(
+                            "Amount",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(start = 4.dp)
+                        )
+                    } else {
+                        Spacer(Modifier.width(1.dp))
+                    }
+                    if (showDone) {
+                        TextButton(onClick = onDone) { Text("Done", fontWeight = FontWeight.Bold) }
+                    }
                 }
             }
             NumericKeypad(

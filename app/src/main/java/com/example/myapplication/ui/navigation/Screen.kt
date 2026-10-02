@@ -15,4 +15,5 @@ sealed class Screen(val route: String) {
     object WalletManagement : Screen("wallet_management")
     object LoanManagement : Screen("loan_management")
     object TransactionList : Screen("transaction_list")
+    object Settings : Screen("settings")
 }

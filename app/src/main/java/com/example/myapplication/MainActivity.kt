@@ -30,6 +30,10 @@ import com.example.myapplication.data.local.AppDatabase
 import com.example.myapplication.data.local.ALL_MIGRATIONS
 import com.example.myapplication.data.repository.MigratingFinanceRepository
 import com.example.myapplication.data.repository.RoomFinanceRepository
+import com.example.myapplication.data.settings.LocalAppSettings
+import com.example.myapplication.data.settings.SettingsRepository
+import com.example.myapplication.data.settings.ThemeMode
+import com.example.myapplication.ui.viewmodel.SettingsViewModelFactory
 import com.example.myapplication.ui.navigation.Screen
 import com.example.myapplication.ui.screen.*
 import com.example.myapplication.ui.theme.MyApplicationTheme
@@ -72,6 +76,8 @@ class MainActivity : FragmentActivity() {
         val roomRepository = RoomFinanceRepository(db)
         val repository = MigratingFinanceRepository(applicationContext, moshi, roomRepository)
         val viewModelFactory = FinanceViewModelFactory(repository)
+        val settingsRepository = SettingsRepository(applicationContext)
+        val settingsViewModelFactory = SettingsViewModelFactory(settingsRepository)
 
         val prefs = getSharedPreferences("finance_prefs", Context.MODE_PRIVATE)
         migrateLegacyPlaintextPatternIfPresent(prefs)
@@ -79,7 +85,15 @@ class MainActivity : FragmentActivity() {
         lastBackgroundTimeElapsed = prefs.getLong("last_background_time_elapsed", 0)
 
         setContent {
-            MyApplicationTheme {
+            val settings by settingsRepository.settings.collectAsState()
+            MyApplicationTheme(
+                darkTheme = when (settings.themeMode) {
+                    ThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
+                    ThemeMode.LIGHT -> false
+                    ThemeMode.DARK -> true
+                },
+                dynamicColor = settings.dynamicColor
+            ) {
                 val context = LocalContext.current
                 val scope = rememberCoroutineScope()
                 val isSetupComplete = remember { mutableStateOf(prefs.getBoolean("is_setup_complete", false)) }
@@ -167,9 +181,13 @@ class MainActivity : FragmentActivity() {
                         onSetupComplete = { isSetupComplete.value = true }
                     )
                 } else {
-                    CompositionLocalProvider(LocalPrivacyMode provides isPrivacyMode) {
+                    CompositionLocalProvider(
+                        LocalPrivacyMode provides isPrivacyMode,
+                        LocalAppSettings provides settings
+                    ) {
                         MainApp(
                             viewModelFactory = viewModelFactory,
+                            settingsViewModelFactory = settingsViewModelFactory,
                             onTogglePrivacyMode = { isPrivacyMode = !isPrivacyMode }
                         )
                     }
@@ -207,6 +225,7 @@ val LocalPrivacyMode = staticCompositionLocalOf { false }
 @Composable
 fun MainApp(
     viewModelFactory: FinanceViewModelFactory,
+    settingsViewModelFactory: SettingsViewModelFactory,
     onTogglePrivacyMode: () -> Unit
 ) {
     val navController = rememberNavController()
@@ -333,6 +352,22 @@ fun MainApp(
                     },
                     modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                 )
+                NavigationDrawerItem(
+                    icon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                    label = { Text("Settings") },
+                    selected = currentRoute == Screen.Settings.route,
+                    onClick = {
+                        navController.navigate(Screen.Settings.route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                        scope.launch { drawerState.close() }
+                    },
+                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                )
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 NavigationDrawerItem(
                     icon = { Icon(if (LocalPrivacyMode.current) Icons.Default.VisibilityOff else Icons.Default.Visibility, contentDescription = null) },
@@ -431,6 +466,12 @@ fun MainApp(
                         onNavigateToTransactionEntry = { navController.navigate(Screen.TransactionEntry.route) },
                         onNavigateToEditTransaction = { id -> navController.navigate(Screen.TransactionEntry.edit(id)) },
                         onNavigateToDuplicateTransaction = { id -> navController.navigate(Screen.TransactionEntry.duplicate(id)) }
+                    )
+                }
+                composable(Screen.Settings.route) {
+                    SettingsScreen(
+                        viewModel = viewModel(factory = settingsViewModelFactory),
+                        onOpenDrawer = { scope.launch { drawerState.open() } }
                     )
                 }
                 composable("saving_goals") {

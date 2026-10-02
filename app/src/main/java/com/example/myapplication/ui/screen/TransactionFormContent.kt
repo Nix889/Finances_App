@@ -194,7 +194,9 @@ fun TransactionFormContent(
     onTextInputFocused: () -> Unit,
     modifier: Modifier = Modifier,
     /** The saved row when editing; used to compute balances as if it had not been applied yet. */
-    original: Transaction? = null
+    original: Transaction? = null,
+    /** False in the landscape/tablet layout, where the amount lives in the side rail instead. */
+    showAmount: Boolean = true
 ) {
     val monthlyData by viewModel.monthlyData.collectAsState()
     var showDatePicker by remember { mutableStateOf(false) }
@@ -243,10 +245,7 @@ fun TransactionFormContent(
         lastPreset = preset
     }
 
-    val tendencyAmount = remember(draft.categoryId, draft.subCategoryId, monthlyData.transactions) {
-        if (draft.categoryId.isEmpty()) null
-        else viewModel.getTendencyAmount(draft.categoryId, draft.subCategoryId)
-    }
+    val tendencyAmount = rememberTendencyAmount(draft, viewModel)
 
     val formattedDate = remember(draft.dateTimestamp) {
         LocalDateTime.ofInstant(Instant.ofEpochMilli(draft.dateTimestamp), ZoneId.systemDefault())
@@ -265,13 +264,15 @@ fun TransactionFormContent(
 
     Column(modifier = modifier.fillMaxSize()) {
         // Pinned amount display
-        AmountDisplay(
-            draft = draft,
-            active = keypadVisible,
-            tendencyAmount = tendencyAmount,
-            onClick = onAmountClick,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-        )
+        if (showAmount) {
+            AmountDisplay(
+                draft = draft,
+                active = keypadVisible,
+                tendencyAmount = tendencyAmount,
+                onClick = onAmountClick,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+        }
 
         Column(
             modifier = Modifier
@@ -542,14 +543,29 @@ fun TransactionFormContent(
 }
 
 /** Large, always-visible amount readout. Tapping it opens the keypad. */
+/** Average amount of past transactions in the draft's category/subcategory, if any. */
+@Composable
+fun rememberTendencyAmount(draft: TransactionDraft, viewModel: FinanceViewModel): Double? {
+    val monthlyData by viewModel.monthlyData.collectAsState()
+    return remember(draft.categoryId, draft.subCategoryId, monthlyData.transactions) {
+        if (draft.categoryId.isEmpty()) null
+        else viewModel.getTendencyAmount(draft.categoryId, draft.subCategoryId)
+    }
+}
+
+/**
+ * Large, always-visible amount readout; tapping it opens the keypad. [compact] drops the label,
+ * the evaluated-result line and the suggestion chip for very short (landscape) screens.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AmountDisplay(
+fun AmountDisplay(
     draft: TransactionDraft,
     active: Boolean,
     tendencyAmount: Double?,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     val accent = typeColor(draft.type)
     val hasOperator = draft.amountExpression.any { it == '+' || it == '-' || it == '*' || it == '/' }
@@ -577,17 +593,19 @@ private fun AmountDisplay(
         color = accent.copy(alpha = 0.08f),
         border = BorderStroke(if (active) 2.dp else 1.dp, if (active) accent else accent.copy(alpha = 0.35f))
     ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-            Text("Amount", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.padding(horizontal = 16.dp, vertical = if (compact) 6.dp else 10.dp)) {
+            if (!compact) {
+                Text("Amount", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Text(
                 text = "$" + draft.amountExpression.replace("*", "×").ifEmpty { "0" },
-                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 34.sp),
+                style = MaterialTheme.typography.headlineLarge.copy(fontSize = if (compact) 26.sp else 34.sp),
                 fontWeight = FontWeight.Bold,
                 color = if (draft.amountExpression.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else accent,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (hasOperator) {
+            if (hasOperator && !compact) {
                 Text(
                     "= ${formatCurrency(draft.evaluatedAmount)}",
                     style = MaterialTheme.typography.titleSmall,
@@ -595,7 +613,7 @@ private fun AmountDisplay(
                     color = MaterialTheme.colorScheme.primary
                 )
             }
-            if (tendencyAmount != null && tendencyAmount > 0.0 && draft.amountExpression.isEmpty()) {
+            if (!compact && tendencyAmount != null && tendencyAmount > 0.0 && draft.amountExpression.isEmpty()) {
                 SuggestionChip(
                     onClick = {
                         draft.amountExpression = BigDecimal.valueOf(tendencyAmount).setScale(2, java.math.RoundingMode.HALF_UP)
