@@ -115,12 +115,8 @@ class RoomFinanceRepository(
             dao.getAllCategories(),
             dao.getAllSubcategories(),
             dao.getAllPersons(),
-            dao.getAllSavingGoals(),
             dao.getBudgetsByMonth(monthYear),
-            dao.getSubcategoryBudgetsByMonth(monthYear),
-            dao.getMonthlySavingTargetsByMonth(monthYear),
-            dao.getAllSavingCategories(),
-            dao.getSavingCategoryBudgetsByMonth(monthYear)
+            dao.getSubcategoryBudgetsByMonth(monthYear)
         ) { flows: Array<Any> ->
             val wallets = flows[0] as List<Wallet>
             val configs = flows[1] as List<WalletMonthlyConfig>
@@ -128,12 +124,8 @@ class RoomFinanceRepository(
             val categories = flows[3] as List<Category>
             val subcategories = flows[4] as List<Subcategory>
             val persons = flows[5] as List<Person>
-            val savingGoals = flows[6] as List<SavingGoal>
-            val budgets = flows[7] as List<CategoryBudget>
-            val subBudgets = flows[8] as List<SubcategoryBudget>
-            val savingTargets = flows[9] as List<MonthlySavingTarget>
-            val savingCategories = flows[10] as List<SavingCategory>
-            val savingCategoryBudgets = flows[11] as List<SavingCategoryBudget>
+            val budgets = flows[6] as List<CategoryBudget>
+            val subBudgets = flows[7] as List<SubcategoryBudget>
 
             // Savings no longer leak into expense categories/budgets: the pots model keeps them separate.
             val combinedSubcategories = subcategories
@@ -150,12 +142,7 @@ class RoomFinanceRepository(
                 persons = persons,
                 categoryBudgets = budgets.associate { it.categoryId to it.budgetAmount },
                 subcategoryBudgets = combinedSubBudgets,
-                subcategoryBudgetPercentages = combinedSubPercentages,
-                savingGoals = savingGoals,
-                monthlySavingTargets = savingTargets.associate { it.goalId to it.targetAmount },
-                savingCategories = savingCategories,
-                savingCategoryBudgets = savingCategoryBudgets.associate { it.savingCategoryId to it.budgetAmount },
-                savingCategoryBudgetPercentages = savingCategoryBudgets.associate { it.savingCategoryId to it.percentage }
+                subcategoryBudgetPercentages = combinedSubPercentages
             )
         }
             // One save invalidates several tables at once, which makes the combined flow emit more
@@ -246,7 +233,6 @@ class RoomFinanceRepository(
             monthlyData.categories.forEach { dao.insertCategory(it) }
             monthlyData.subcategories.forEach { dao.insertSubcategory(it) }
             monthlyData.persons.forEach { dao.insertPerson(it) }
-            monthlyData.savingGoals.forEach { dao.insertSavingGoal(it) }
             monthlyData.categoryBudgets.forEach { (catId, amount) ->
                 dao.insertBudget(CategoryBudget(catId, monthlyData.monthYear, amount.round()))
             }
@@ -525,36 +511,6 @@ class RoomFinanceRepository(
         dao.deletePersonById(personId)
     }
 
-    override suspend fun addSavingGoal(goal: SavingGoal) {
-        dao.insertSavingGoal(goal)
-    }
-
-    override suspend fun updateSavingGoal(goal: SavingGoal) {
-        dao.updateSavingGoal(goal)
-    }
-
-    override suspend fun deleteSavingGoal(goalId: String) {
-        db.withTransaction {
-            dao.deleteMonthlySavingTargetsByGoal(goalId)
-            dao.deleteSavingGoalById(goalId)
-        }
-    }
-
-    override suspend fun addSavingCategory(savingCategory: SavingCategory) {
-        dao.insertSavingCategory(savingCategory)
-    }
-
-    override suspend fun updateSavingCategory(savingCategory: SavingCategory) {
-        dao.updateSavingCategory(savingCategory)
-    }
-
-    override suspend fun deleteSavingCategory(savingCategoryId: String) {
-        db.withTransaction {
-            dao.deleteBudgetsBySavingCategory(savingCategoryId)
-            dao.deleteSavingCategoryById(savingCategoryId)
-        }
-    }
-
     override suspend fun updateCategoryBudget(categoryId: String, monthYear: String, amount: Double) {
         dao.insertBudget(CategoryBudget(categoryId, monthYear, amount.round()))
     }
@@ -563,27 +519,11 @@ class RoomFinanceRepository(
         dao.insertSubcategoryBudget(SubcategoryBudget(subCategoryId, monthYear, amount.round(), percentage))
     }
 
-    override suspend fun updateSavingCategoryBudget(savingCategoryId: String, monthYear: String, amount: Double, percentage: Double?) {
-        dao.insertSavingCategoryBudget(SavingCategoryBudget(savingCategoryId, monthYear, amount.round(), percentage))
-    }
-
-    override suspend fun updateMonthlySavingTarget(goalId: String, monthYear: String, targetAmount: Double) {
-        dao.insertMonthlySavingTarget(MonthlySavingTarget(goalId, monthYear, targetAmount.round()))
-    }
-
     override suspend fun copyBudgetsFromPreviousMonth(fromMonthYear: String, toMonthYear: String) {
         db.withTransaction {
             val prevSubBudgets = dao.getSubcategoryBudgetsListByMonth(fromMonthYear)
             prevSubBudgets.forEach { prev ->
                 dao.insertSubcategoryBudget(SubcategoryBudget(prev.subCategoryId, toMonthYear, prev.budgetAmount, prev.percentage))
-            }
-            val prevSavingCatBudgets = dao.getSavingCategoryBudgetsListByMonth(fromMonthYear)
-            prevSavingCatBudgets.forEach { prev ->
-                dao.insertSavingCategoryBudget(SavingCategoryBudget(prev.savingCategoryId, toMonthYear, prev.budgetAmount, prev.percentage))
-            }
-            val prevSavingTargets = dao.getMonthlySavingTargetsListByMonth(fromMonthYear)
-            prevSavingTargets.forEach { prev ->
-                dao.insertMonthlySavingTarget(MonthlySavingTarget(prev.goalId, toMonthYear, prev.targetAmount))
             }
         }
     }

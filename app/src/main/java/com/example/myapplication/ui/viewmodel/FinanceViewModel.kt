@@ -343,56 +343,6 @@ class FinanceViewModel(
         }
     }
 
-    fun updateMonthlySavingTarget(goalId: String, targetAmount: Double) {
-        viewModelScope.launch {
-            repository.updateMonthlySavingTarget(goalId, currentMonthYear.value, targetAmount.round())
-        }
-    }
-
-    fun updateSavingCategoryBudget(savingCategoryId: String, budget: Double, percentage: Double? = null) {
-        viewModelScope.launch {
-            repository.updateSavingCategoryBudget(savingCategoryId, currentMonthYear.value, budget.round(), percentage)
-        }
-    }
-
-    fun addSavingCategory(name: String, iconName: String = "Savings", colorHex: String = "#4CAF50") {
-        viewModelScope.launch {
-            val newCategory = SavingCategory(name = name, iconName = iconName, colorHex = colorHex)
-            repository.addSavingCategory(newCategory)
-        }
-    }
-
-    fun updateSavingCategory(savingCategory: SavingCategory) {
-        viewModelScope.launch {
-            repository.updateSavingCategory(savingCategory)
-        }
-    }
-
-    fun deleteSavingCategory(savingCategoryId: String) {
-        viewModelScope.launch {
-            repository.deleteSavingCategory(savingCategoryId)
-        }
-    }
-
-    fun addSavingGoal(name: String, targetAmount: Double, savingCategoryId: String, deadline: String? = null) {
-        viewModelScope.launch {
-            val newGoal = SavingGoal(name = name, targetAmount = targetAmount.round(), savingCategoryId = savingCategoryId, deadline = deadline)
-            repository.addSavingGoal(newGoal)
-        }
-    }
-
-    fun updateSavingGoal(goal: SavingGoal) {
-        viewModelScope.launch {
-            repository.updateSavingGoal(goal.copy(targetAmount = goal.targetAmount.round(), currentAmount = goal.currentAmount.round()))
-        }
-    }
-
-    fun deleteSavingGoal(goalId: String) {
-        viewModelScope.launch {
-            repository.deleteSavingGoal(goalId)
-        }
-    }
-
     fun addTransfer(amount: Double, note: String, fromWalletId: String, toWalletId: String, timestamp: Long = System.currentTimeMillis()) {
         viewModelScope.launch {
             val roundedAmount = amount.round()

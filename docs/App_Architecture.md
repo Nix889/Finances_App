@@ -89,3 +89,11 @@ See `docs/Transaction_UX_Review.md` for the review and what was implemented or s
 
 ### Change pattern
 `MainActivity` runs `PatternLockScreen` twice (stage 1 verify the current pattern with the same lockout counters, stage 2 `correctHash = null` to store a new salted hash).
+
+## 7. Savings (pots)
+- **Model** (`data/model/SavingPot.kt`, `SavingEntry.kt`, `Wallet.isSavings`, Room v12): a savings wallet's balance is split into **reserved** (sum of its pots) and **unreserved** (spendable). A pot's balance is the sum of its `SavingEntry` rows (positive = reserved, negative = released/taken); entries linked to a transaction carry `transactionId`.
+- **Rules** (`data/savings/SavingsMath.kt`, pure + unit-tested): `potBalances`, `walletReserved`, `outflowGuard`, `proportionalSplit`, `suggestions`, `plannedSavings`, `availableToSave`, `potLinkMode`, `planPotEntries`. Change savings behaviour there first.
+- **Transactions**: `Transaction.savingPotId` (column still named `savingGoalId`) holds the chosen pot, or `SPLIT_ACROSS_POTS`. The entry form builds a `PotLinkContext` (`ui/screen/PotLinking.kt`) and the screen turns it into `PotEntryPlan`s; `FinanceViewModel.addTransactions/updateTransaction` pass them to `insertTransactionsWithEntries`, which stores/replaces the linked entries atomically. Deleting a transaction (or wallet) removes its entries; Undo restores both.
+- **Wallet guards**: a wallet with active pots cannot be deleted or un-flagged.
+- **Legacy**: the old goals/subcategories/allocations tables (`saving_goals`, `saving_categories`, `saving_category_budgets`, `monthly_saving_targets`) still exist but are unused; `SavingsRedesignIntro` offers a backup then `startFreshSavings()` clears them. A future migration can drop them.
+- **Backups** are format v2 (`pots`, `entries`); v1 files still restore.

@@ -243,29 +243,11 @@ interface FinanceDao {
     suspend fun deletePersonById(id: String)
 
     // Saving Goals
-    @Query("SELECT * FROM saving_goals")
-    fun getAllSavingGoals(): Flow<List<SavingGoal>>
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSavingGoal(goal: SavingGoal)
 
-    @Update
-    suspend fun updateSavingGoal(goal: SavingGoal)
-
-    @Query("DELETE FROM saving_goals WHERE id = :id")
-    suspend fun deleteSavingGoalById(id: String)
-
-    @Query("SELECT * FROM monthly_saving_targets WHERE monthYear = :monthYear")
-    fun getMonthlySavingTargetsByMonth(monthYear: String): Flow<List<MonthlySavingTarget>>
-
-    @Query("SELECT * FROM monthly_saving_targets WHERE monthYear = :monthYear")
-    suspend fun getMonthlySavingTargetsListByMonth(monthYear: String): List<MonthlySavingTarget>
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMonthlySavingTarget(target: MonthlySavingTarget)
-
-    @Query("DELETE FROM monthly_saving_targets WHERE goalId = :goalId")
-    suspend fun deleteMonthlySavingTargetsByGoal(goalId: String)
 
     @Query("DELETE FROM monthly_saving_targets WHERE monthYear = :monthYear")
     suspend fun deleteMonthlySavingTargetsByMonth(monthYear: String)
@@ -297,31 +279,11 @@ interface FinanceDao {
     suspend fun deleteSubcategoryBudgetsByMonth(monthYear: String)
 
     // Saving Categories
-    @Query("SELECT * FROM saving_categories")
-    fun getAllSavingCategories(): Flow<List<SavingCategory>>
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSavingCategory(savingCategory: SavingCategory)
 
-    @Update
-    suspend fun updateSavingCategory(savingCategory: SavingCategory)
-
-    @Query("DELETE FROM saving_categories WHERE id = :id")
-    suspend fun deleteSavingCategoryById(id: String)
-
     // Saving Category Budgets
-    @Query("SELECT * FROM saving_category_budgets WHERE monthYear = :monthYear")
-    fun getSavingCategoryBudgetsByMonth(monthYear: String): Flow<List<SavingCategoryBudget>>
-
-    @Query("SELECT * FROM saving_category_budgets WHERE monthYear = :monthYear")
-    suspend fun getSavingCategoryBudgetsListByMonth(monthYear: String): List<SavingCategoryBudget>
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSavingCategoryBudget(budget: SavingCategoryBudget)
 
-    @Query("DELETE FROM saving_category_budgets WHERE savingCategoryId = :savingCategoryId")
-    suspend fun deleteBudgetsBySavingCategory(savingCategoryId: String)
-
-    @Query("DELETE FROM saving_category_budgets WHERE monthYear = :monthYear")
-    suspend fun deleteSavingCategoryBudgetsByMonth(monthYear: String)
 }

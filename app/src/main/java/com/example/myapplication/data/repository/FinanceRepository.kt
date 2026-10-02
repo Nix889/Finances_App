@@ -98,18 +98,10 @@ interface FinanceRepository {
     suspend fun addPerson(person: Person)
     suspend fun deletePerson(personId: String)
 
-    suspend fun addSavingGoal(goal: SavingGoal)
-    suspend fun updateSavingGoal(goal: SavingGoal)
-    suspend fun deleteSavingGoal(goalId: String)
 
-    suspend fun addSavingCategory(savingCategory: SavingCategory)
-    suspend fun updateSavingCategory(savingCategory: SavingCategory)
-    suspend fun deleteSavingCategory(savingCategoryId: String)
 
     suspend fun updateCategoryBudget(categoryId: String, monthYear: String, amount: Double)
     suspend fun updateSubcategoryBudget(subCategoryId: String, monthYear: String, amount: Double, percentage: Double? = null)
-    suspend fun updateSavingCategoryBudget(savingCategoryId: String, monthYear: String, amount: Double, percentage: Double? = null)
-    suspend fun updateMonthlySavingTarget(goalId: String, monthYear: String, targetAmount: Double)
     suspend fun copyBudgetsFromPreviousMonth(fromMonthYear: String, toMonthYear: String)
     suspend fun reconcileGeneralSubcategories()
 }

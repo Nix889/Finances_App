@@ -54,3 +54,12 @@ If you want an AI agent to help you modify the app, copy-paste the relevant inst
 > 3. Consume it with `LocalAppSettings.current` (UI) or via the repository (non-UI); never read SharedPreferences directly from screens.
 > 4. If it must apply before the UI composes (like currency), apply it in `MainActivity` next to `CurrencyConfig.set`.
 > 5. Extend `SettingsRepositoryTest`; settings live in `app_settings`, which is intentionally not cleared by a full reset."
+
+## Playbook 7: Changing Savings
+> "I want to change how savings work.
+> **Rules:**
+> 1. Money rules live in `data/savings/SavingsMath.kt` (pure functions with `SavingsMathTest`/`PotLinkTest`); change them there first and keep the tests green.
+> 2. A pot's balance is **always** the sum of its `SavingEntry` rows - never store a balance. A wallet's reserved amount is the sum of its active pots.
+> 3. Any transaction that changes a pot must go through `FinanceViewModel.addTransactions/updateTransaction` with `PotEntryPlan`s so entries stay atomic with the transaction and undoable.
+> 4. Schema changes need a Room migration, an exported schema JSON, `MigrationTest`, and a `BACKUP_FORMAT_VERSION` bump (old files must still restore).
+> 5. Reserving is *allocation only*; do not move money between wallets implicitly."

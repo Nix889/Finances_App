@@ -35,3 +35,5 @@ The app uses a dual-lock system (Pattern + Biometric) implemented in `MainActivi
 
 ## 4. Backups and exports
 Settings can export a full JSON backup and a CSV of transactions to a location the user picks through the system file picker (no storage permission). **These files are not encrypted** and contain all financial data; the UI says so. Restoring a backup replaces all data after a confirmation. `FLAG_SECURE` and the app lock do not protect exported files.
+
+Backup files are format version 2 (saving pots and entries included); restoring a version-1 file still works. Restoring any backup replaces all current data.

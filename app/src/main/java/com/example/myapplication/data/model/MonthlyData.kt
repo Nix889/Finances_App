@@ -15,11 +15,6 @@ data class MonthlyData(
     val categoryBudgets: Map<String, Double> = emptyMap(), // categoryId -> budgetAmount
     val subcategoryBudgets: Map<String, Double> = emptyMap(), // subCategoryId -> budgetAmount
     val subcategoryBudgetPercentages: Map<String, Double?> = emptyMap(), // subCategoryId -> percentage
-    val savingGoals: List<SavingGoal> = emptyList(),
-    val monthlySavingTargets: Map<String, Double> = emptyMap(), // goalId -> targetAmount
-    val savingCategories: List<SavingCategory> = emptyList(),
-    val savingCategoryBudgets: Map<String, Double> = emptyMap(), // savingCategoryId -> budgetAmount
-    val savingCategoryBudgetPercentages: Map<String, Double?> = emptyMap() // savingCategoryId -> percentage
 ) {
     fun getTotalLiquidBalance(): Double {
         return wallets.sumOf { getWalletBalance(it.id) }.round()

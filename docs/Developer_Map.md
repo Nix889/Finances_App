@@ -17,6 +17,7 @@ Use this map to find the specific files that control the features you want to mo
 | **Savings (categories, goals, targets)** | `ui/screen/SavingGoalsScreen.kt` (route `saving_goals`) | `FinanceViewModel#addSavingCategory`, `addSavingGoal`, `updateSavingCategoryBudget`, `updateMonthlySavingTarget` |
 | **Monthly budget carry-over prompt** | `ui/components/MonthlyBudgetConfirmationDialog.kt` | `FinanceViewModel#checkMonthlyBudgetConfirmation`, `confirmMonthlyBudget` |
 | **Setup Wizard** (2 steps: wallets, categories) | `ui/screen/SetupWizardScreen.kt` | `FinanceViewModel#seedInitialData` |
+| **Savings (pots)** | `ui/screen/SavingGoalsScreen.kt`, `ui/screen/SavingsRedesignIntro.kt`, pot controls in `ui/screen/TransactionFormContent.kt` (`PotLinkSection`) | `FinanceViewModel#savePot`, `allocateToPot`, `withdrawFromPot`, `archivePot`, `applySuggestions`, `plannedSavings`; rules in `data/savings/SavingsMath.kt` |
 | **Settings** | `ui/screen/SettingsScreen.kt` | `SettingsViewModel`, `data/settings/*` |
 | **Backup / export / import** | `ui/screen/SettingsScreen.kt` (Data section) | `data/backup/BackupBundle.kt`, `FinanceViewModel#createBackupJson`, `createCsv`, `restoreFromText` |
 | **App lock** | `ui/screen/PatternLockScreen.kt`, `MainActivity.kt` | `util/PatternSecurity.kt`, `util/BiometricAuth.kt` |
@@ -44,6 +45,6 @@ These files provide "helper" functions used across the whole app:
 - **Migrations**: `data/local/Migrations.kt`. Add a new `Migration` and append it to `ALL_MIGRATIONS` on every schema bump.
 - **Models**: `data/model/*.kt` (`MonthlyData.kt` holds the derived-balance logic).
 - **Legacy JSON import**: `data/repository/MigratingFinanceRepository.kt` wraps `RoomFinanceRepository` and does the one-time import of old JSON files.
-- **Tests**: unit - `MoneyTest`, `MonthlyDataTest`, `PatternSecurityTest`, `MathEvaluatorTest`, `TransactionDraftTest`, `TransactionImpactTest`, `BalanceChainTest`, `SavingContributionTest`, `BackupCodecTest`, `CurrencyConfigTest`; instrumented (`app/src/androidTest`, need a device/emulator) - `RoomFinanceRepositoryTest` (in-memory Room), `SettingsRepositoryTest`, `TransactionEntryScreenTest` (Compose, incl. focus, keypad size, landscape rail).
+- **Tests**: unit - `MoneyTest`, `MonthlyDataTest`, `PatternSecurityTest`, `MathEvaluatorTest`, `TransactionDraftTest`, `TransactionImpactTest`, `BalanceChainTest`, `SavingContributionTest`, `BackupCodecTest`, `CurrencyConfigTest`, `SavingsMathTest`, `PotLinkTest`; instrumented (`app/src/androidTest`, need a device/emulator) - `RoomFinanceRepositoryTest` (in-memory Room), `SettingsRepositoryTest`, `SavingsRepositoryTest`, `MigrationTest`, `SavingsScreenTest`, `TransactionEntryScreenTest` (Compose, incl. focus, keypad size, landscape rail).
 - **SQL Queries**: `data/local/FinanceDao.kt` — Where the raw database commands live.
 - **Repository Implementation**: `data/repository/RoomFinanceRepository.kt` — Orchestrates how data is saved (including the "seed/roll forward" logic).

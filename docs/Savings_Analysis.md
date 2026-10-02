@@ -1,6 +1,6 @@
 # Savings — Analysis and Redesign Proposal
 
-Scope: how savings work today (models, math, screens, transaction linkage), why the *allocation* concept is confusing next to *goals* and *progress*, and what to change from a practicality and functionality point of view. Everything below was verified in the code; file references are given so each claim can be checked. Nothing has been changed yet.
+Scope: how savings work today (models, math, screens, transaction linkage), why the *allocation* concept is confusing next to *goals* and *progress*, and what to change from a practicality and functionality point of view. Everything below was verified in the code; file references are given so each claim can be checked. Sections 1-8 describe the model **before** the redesign; section 9 records what was decided and built.
 
 ## 1. How it works today
 
@@ -142,3 +142,27 @@ Deadline UI, per-goal contribution history, complete/archive goals, move a goal 
 3. Is a monthly plan per goal wanted, or only target + deadline?
 4. Keep the "group" level, or flatten to goals only?
 5. How to treat existing contributions recorded as expenses (leave, flag, or offer conversion)?
+
+## 9. Outcome: the pots redesign (implemented)
+
+Decisions taken with the user, and what was built:
+
+| Topic | Decision | Status |
+|---|---|---|
+| Where saved money lives | Any wallet can be flagged **savings wallet** (wallet edit dialog) | Done |
+| Source of truth | **Pots hold the amounts**: a pot's balance = sum of dated `saving_entries`; a wallet's reserved amount = sum of its pots; nothing is typed | Done |
+| Structure | Flat **pots**: *Goal* (target) or *Open* (no target); each lives in one savings wallet | Done |
+| Contributions | Prompts, never silent. Per-pot rule: % of each income, % of "what's left", fixed per month, or never | Done (Savings screen card + prompt after an income) |
+| Funding | **Allocation only** - reserving does not move money between wallets | Done |
+| Deposits | Transfer/income form: "Reserve for a pot" chips (None / pot / Split across pots) | Done |
+| Withdrawals | Spending from a savings wallet that dips into reserved money: warning + "Take from which pot?" | Done |
+| Old savings credit | Only a computed suggestion (spendable balance - unspent expense budget) | Done |
+| Budget views | "Planned savings this month" = fixed monthly rules; global budget = expense budget + planned savings | Done |
+| Goal reached | Shows "Reached", skipped by suggestions, money stays reserved | Done |
+| Pot screen | History, Reserve, Release (to spendable), edit, archive/restore/delete | Done |
+| Old data | "Start fresh" after a backup prompt; the old Savings expense category stays as a normal category | Done |
+| Dashboard / Home redesign | Deferred (needs its own analysis); only the budget text changed | Deferred |
+
+Not built (by decision): moving money between pots, goal projections/deadlines, a typed "savings portion" shortcut.
+
+How the original problems were resolved: the circular pool and the allocation-vs-progress unit mismatch are gone (no allocations or pool); "savings target" no longer adds goal totals to the monthly budget; deleting a wallet is blocked while it hosts pots; saving pots are created from a screen that works on a fresh install; goal links on transactions are cleared and replaced by pot entries; labels are currency-aware.
