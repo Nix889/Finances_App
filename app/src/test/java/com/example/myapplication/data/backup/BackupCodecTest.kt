@@ -116,4 +116,27 @@ class BackupCodecTest {
         assertEquals("plain", BackupCodec.csvEscape("plain"))
         assertEquals("\"a\nb\"", BackupCodec.csvEscape("a\nb"))
     }
+
+    @Test
+    fun `v2 backup carries wallet flag, pots and entries`() {
+        val base = sample()
+        val savingsWallet = com.example.myapplication.data.model.Wallet("w3", "Vault", "#000", "Wallet", 1_000L, 0.0, true)
+        val pot = com.example.myapplication.data.model.SavingPot(id = "p1", name = "Trip", walletId = "w3", targetAmount = 500.0)
+        val entry = com.example.myapplication.data.model.SavingEntry(id = "e1", potId = "p1", amount = 120.0, monthYear = "2026-03")
+        val restored = BackupCodec.fromJson(
+            BackupCodec.toJson(base.copy(wallets = base.wallets + savingsWallet, savingPots = listOf(pot), savingEntries = listOf(entry)))
+        )!!
+        assertEquals(listOf(pot), restored.savingPots)
+        assertEquals(listOf(entry), restored.savingEntries)
+        assertTrue(restored.wallets.first { it.id == "w3" }.isSavings)
+        assertEquals(2, restored.backupVersion)
+    }
+
+    @Test
+    fun `v1 backup without pots still parses with empty pot lists`() {
+        val json = "{\"backupVersion\":1,\"exportedAt\":1,\"currencyCode\":\"USD\",\"wallets\":[],\"transactions\":[]}"
+        val restored = BackupCodec.fromJson(json)!!
+        assertEquals(1, restored.backupVersion)
+        assertTrue(restored.savingPots.isEmpty() && restored.savingEntries.isEmpty())
+    }
 }

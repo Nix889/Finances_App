@@ -57,7 +57,64 @@ interface FinanceDao {
     )
     fun getRecentCategoryIds(type: TransactionType, cutoff: Long, limit: Int): Flow<List<String>>
 
+    // ---- Saving pots & entries ----------------------------------------------------------------
+    @Query("SELECT * FROM saving_pots ORDER BY sortOrder, name")
+    fun getAllSavingPots(): Flow<List<SavingPot>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSavingPot(pot: SavingPot)
+
+    @Query("SELECT * FROM saving_pots WHERE id = :id")
+    suspend fun getSavingPotById(id: String): SavingPot?
+
+    @Query("DELETE FROM saving_pots WHERE id = :id")
+    suspend fun deleteSavingPotById(id: String)
+
+    @Query("SELECT * FROM saving_pots WHERE walletId = :walletId")
+    suspend fun getSavingPotsForWallet(walletId: String): List<SavingPot>
+
+    @Query("DELETE FROM saving_pots WHERE walletId = :walletId")
+    suspend fun deleteSavingPotsForWallet(walletId: String)
+
+    @Query("SELECT * FROM saving_entries ORDER BY timestamp DESC")
+    fun getAllSavingEntries(): Flow<List<SavingEntry>>
+
+    @Query("SELECT * FROM saving_entries WHERE potId = :potId ORDER BY timestamp DESC")
+    fun getSavingEntriesForPot(potId: String): Flow<List<SavingEntry>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSavingEntry(entry: SavingEntry)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSavingEntries(entries: List<SavingEntry>)
+
+    @Query("SELECT * FROM saving_entries WHERE transactionId = :transactionId")
+    suspend fun getSavingEntriesForTransaction(transactionId: String): List<SavingEntry>
+
+    @Query("DELETE FROM saving_entries WHERE transactionId = :transactionId")
+    suspend fun deleteSavingEntriesForTransaction(transactionId: String)
+
+    @Query("SELECT COALESCE(SUM(amount), 0.0) FROM saving_entries WHERE potId = :potId")
+    suspend fun getSavingPotBalance(potId: String): Double
+
+    @Query("UPDATE wallets SET isSavings = :isSavings WHERE id = :walletId")
+    suspend fun setWalletSavings(walletId: String, isSavings: Boolean)
+
+    // Legacy savings (pre-pots model). Only used to detect old data and for the one-time reset.
+    @Query(
+        "SELECT (SELECT COUNT(*) FROM saving_goals) + (SELECT COUNT(*) FROM saving_categories) + " +
+            "(SELECT COUNT(*) FROM saving_category_budgets) + (SELECT COUNT(*) FROM monthly_saving_targets)"
+    )
+    fun countLegacySavingRows(): Flow<Int>
+
+    @Query("UPDATE transactions SET savingGoalId = NULL WHERE savingGoalId IS NOT NULL")
+    suspend fun clearTransactionGoalLinks()
+
     // ---- Backup / restore: whole-table snapshots and clears ---------------------------------
+    @Query("SELECT * FROM saving_pots") suspend fun snapshotSavingPots(): List<SavingPot>
+    @Query("SELECT * FROM saving_entries") suspend fun snapshotSavingEntries(): List<SavingEntry>
+    @Query("DELETE FROM saving_entries") suspend fun clearSavingEntries()
+    @Query("DELETE FROM saving_pots") suspend fun clearSavingPots()
     @Query("SELECT * FROM wallets") suspend fun snapshotWallets(): List<Wallet>
     @Query("SELECT * FROM wallet_monthly_configs") suspend fun snapshotWalletConfigs(): List<WalletMonthlyConfig>
     @Query("SELECT * FROM transactions") suspend fun snapshotTransactions(): List<Transaction>

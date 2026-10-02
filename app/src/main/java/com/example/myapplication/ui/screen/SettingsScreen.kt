@@ -58,17 +58,7 @@ fun SettingsScreen(
     var showPasteDialog by remember { mutableStateOf(false) }
 
     // ---- file pickers (system document UI; no storage permission needed) -------------------
-    val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) scope.launch {
-            val ok = runCatching {
-                val json = financeViewModel.createBackupJson(settings.currencyCode)
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(json.toByteArray()) }
-                }
-            }.isSuccess
-            financeViewModel.postMessage(if (ok) "Backup saved." else "Could not save the backup.")
-        }
-    }
+    val exportBackup = com.example.myapplication.ui.components.rememberBackupExporter(financeViewModel, settings.currencyCode)
     val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) scope.launch {
             val ok = runCatching {
@@ -234,7 +224,7 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Button(
-                    onClick = { backupLauncher.launch("finance-backup-${LocalDate.now().format(DateTimeFormatter.ISO_DATE)}.json") },
+                    onClick = exportBackup,
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Export backup (JSON)") }
                 OutlinedButton(onClick = { showCsvScope = true }, modifier = Modifier.fillMaxWidth()) {

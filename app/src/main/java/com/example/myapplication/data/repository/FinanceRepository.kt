@@ -6,7 +6,9 @@ import com.example.myapplication.data.model.CategoryBudget
 import com.example.myapplication.data.model.MonthlyData
 import com.example.myapplication.data.model.Person
 import com.example.myapplication.data.model.SavingCategory
+import com.example.myapplication.data.model.SavingEntry
 import com.example.myapplication.data.model.SavingGoal
+import com.example.myapplication.data.model.SavingPot
 import com.example.myapplication.data.model.Subcategory
 import com.example.myapplication.data.model.SubcategoryBudget
 import com.example.myapplication.data.model.Transaction
@@ -18,6 +20,26 @@ interface FinanceRepository {
     fun getMonthlyData(monthYear: String): Flow<MonthlyData>
     fun getAllLoanTransactions(): Flow<List<Transaction>>
     fun getAllSavingGoalTransactions(): Flow<List<Transaction>>
+
+    // ---- Saving pots ------------------------------------------------------------------------
+    fun getSavingPots(): Flow<List<SavingPot>>
+    fun getSavingEntries(): Flow<List<SavingEntry>>
+    fun getSavingEntriesForPot(potId: String): Flow<List<SavingEntry>>
+    suspend fun saveSavingPot(pot: SavingPot)
+    suspend fun deleteSavingPot(potId: String)
+    suspend fun addSavingEntry(entry: SavingEntry)
+    suspend fun addSavingEntries(entries: List<SavingEntry>)
+    suspend fun getSavingEntriesForTransaction(transactionId: String): List<SavingEntry>
+    suspend fun deleteSavingEntriesForTransaction(transactionId: String)
+    suspend fun getSavingPotBalance(potId: String): Double
+    suspend fun getSavingPotsForWallet(walletId: String): List<SavingPot>
+    suspend fun setWalletSavings(walletId: String, isSavings: Boolean)
+
+    /** Emits the number of rows left in the pre-pots savings tables (0 once "start fresh" ran). */
+    fun legacySavingRowCount(): Flow<Int>
+
+    /** Discards the old goals/subcategories/allocations/targets and goal links (one transaction). */
+    suspend fun startFreshSavings()
 
     /** Complete snapshot of every table, for backup/export. */
     suspend fun readBackup(currencyCode: String): BackupBundle

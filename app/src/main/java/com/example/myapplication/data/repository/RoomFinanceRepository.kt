@@ -26,6 +26,30 @@ class RoomFinanceRepository(
 
     override fun getAllSavingGoalTransactions(): Flow<List<Transaction>> = dao.getAllSavingGoalTransactions()
 
+    override fun getSavingPots(): Flow<List<SavingPot>> = dao.getAllSavingPots()
+    override fun getSavingEntries(): Flow<List<SavingEntry>> = dao.getAllSavingEntries()
+    override fun getSavingEntriesForPot(potId: String): Flow<List<SavingEntry>> = dao.getSavingEntriesForPot(potId)
+    override suspend fun saveSavingPot(pot: SavingPot) = dao.insertSavingPot(pot)
+    override suspend fun deleteSavingPot(potId: String) = dao.deleteSavingPotById(potId)
+    override suspend fun addSavingEntry(entry: SavingEntry) = dao.insertSavingEntry(entry)
+    override suspend fun addSavingEntries(entries: List<SavingEntry>) = dao.insertSavingEntries(entries)
+    override suspend fun getSavingEntriesForTransaction(transactionId: String) = dao.getSavingEntriesForTransaction(transactionId)
+    override suspend fun deleteSavingEntriesForTransaction(transactionId: String) = dao.deleteSavingEntriesForTransaction(transactionId)
+    override suspend fun getSavingPotBalance(potId: String): Double = dao.getSavingPotBalance(potId)
+    override suspend fun getSavingPotsForWallet(walletId: String): List<SavingPot> = dao.getSavingPotsForWallet(walletId)
+    override suspend fun setWalletSavings(walletId: String, isSavings: Boolean) = dao.setWalletSavings(walletId, isSavings)
+    override fun legacySavingRowCount(): Flow<Int> = dao.countLegacySavingRows()
+
+    override suspend fun startFreshSavings() {
+        db.withTransaction {
+            dao.clearTransactionGoalLinks()
+            dao.clearSavingCategoryBudgets()
+            dao.clearMonthlySavingTargets()
+            dao.clearSavingGoals()
+            dao.clearSavingCategories()
+        }
+    }
+
     override suspend fun readBackup(currencyCode: String): BackupBundle = db.withTransaction {
         BackupBundle(
             currencyCode = currencyCode,
@@ -40,13 +64,17 @@ class RoomFinanceRepository(
             subcategoryBudgets = dao.snapshotSubcategoryBudgets(),
             monthlySavingTargets = dao.snapshotMonthlySavingTargets(),
             savingCategories = dao.snapshotSavingCategories(),
-            savingCategoryBudgets = dao.snapshotSavingCategoryBudgets()
+            savingCategoryBudgets = dao.snapshotSavingCategoryBudgets(),
+            savingPots = dao.snapshotSavingPots(),
+            savingEntries = dao.snapshotSavingEntries()
         )
     }
 
     override suspend fun restoreBackup(bundle: BackupBundle) {
         db.withTransaction {
             // Children first, parents last, so foreign keys are never violated.
+            dao.clearSavingEntries()
+            dao.clearSavingPots()
             dao.clearTransactions()
             dao.clearWalletConfigs()
             dao.clearCategoryBudgets()
@@ -66,6 +94,8 @@ class RoomFinanceRepository(
             bundle.persons.forEach { dao.insertPerson(it) }
             bundle.savingCategories.forEach { dao.insertSavingCategory(it) }
             bundle.savingGoals.forEach { dao.insertSavingGoal(it) }
+            bundle.savingPots.forEach { dao.insertSavingPot(it) }
+            bundle.savingEntries.forEach { dao.insertSavingEntry(it) }
             bundle.walletConfigs.forEach { dao.insertWalletConfig(it) }
             bundle.transactions.forEach { dao.insertTransaction(it) }
             bundle.categoryBudgets.forEach { dao.insertBudget(it) }
@@ -308,6 +338,7 @@ class RoomFinanceRepository(
                 dao.deleteTransactionsForWallet(walletId)
                 recalculationStartMonths(removed.map { it to null }) - walletId
             } else emptyMap()
+            dao.deleteSavingPotsForWallet(walletId)
             dao.deleteWalletConfigsForWallet(walletId)
             dao.deleteWalletById(walletId)
             recalculateAll(partnerRecalc)

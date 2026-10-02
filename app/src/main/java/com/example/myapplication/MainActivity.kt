@@ -537,10 +537,18 @@ fun MainApp(
                     )
                 }
                 composable("saving_goals") {
-                    SavingGoalsScreen(
-                        viewModel = financeViewModel,
-                        onNavigateBack = { navController.popBackStack() }
-                    )
+                    val hasLegacySavings by financeViewModel.hasLegacySavings.collectAsState()
+                    if (hasLegacySavings) {
+                        SavingsRedesignIntro(
+                            financeViewModel = financeViewModel,
+                            onOpenDrawer = { scope.launch { drawerState.open() } }
+                        )
+                    } else {
+                        SavingGoalsScreen(
+                            viewModel = financeViewModel,
+                            onNavigateBack = { navController.popBackStack() }
+                        )
+                    }
                 }
             }
             SnackbarHost(

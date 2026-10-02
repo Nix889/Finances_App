@@ -8,6 +8,8 @@ import com.example.myapplication.data.model.*
 import com.example.myapplication.data.repository.FinanceRepository
 import com.example.myapplication.data.backup.BACKUP_FORMAT_VERSION
 import com.example.myapplication.data.backup.BackupCodec
+import com.example.myapplication.data.savings.potBalances
+import com.example.myapplication.data.savings.walletReserved
 import com.example.myapplication.util.round
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -97,6 +99,36 @@ class FinanceViewModel(
         }
     }
 
+    // ---- Saving pots ------------------------------------------------------------------------
+    val savingPots: StateFlow<List<SavingPot>> = repository.getSavingPots()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val savingEntries: StateFlow<List<SavingEntry>> = repository.getSavingEntries()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** potId -> balance (sum of its entries). */
+    val potBalances: StateFlow<Map<String, Double>> = combine(savingPots, savingEntries) { pots, entries ->
+        potBalances(pots, entries)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    /** walletId -> amount reserved by that wallet's active pots. */
+    val walletReserved: StateFlow<Map<String, Double>> = combine(savingPots, potBalances) { pots, balances ->
+        pots.map { it.walletId }.distinct().associateWith { walletReserved(it, pots, balances) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    /** True while rows from the pre-pots savings model exist (the redesign intro is shown until reset). */
+    val hasLegacySavings: StateFlow<Boolean> = repository.legacySavingRowCount()
+        .map { it > 0 }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    /** Discards the old savings data (goals, subcategories, allocations, targets, goal links). */
+    fun startFreshSavings() {
+        viewModelScope.launch {
+            repository.startFreshSavings()
+            postMessage("Savings reset. Create your first pot.")
+        }
+    }
+
     /** goalId -> all-time net amount contributed by transactions linked to that goal. */
     val savingGoalContributions: StateFlow<Map<String, Double>> = repository.getAllSavingGoalTransactions()
         .map { it.savedPerGoal() }
@@ -114,16 +146,25 @@ class FinanceViewModel(
         return repository.getBudgetsForRange(start, end)
     }
 
-    fun addWallet(name: String, balance: Double, colorHex: String, iconName: String) {
+    fun addWallet(name: String, balance: Double, colorHex: String, iconName: String, isSavings: Boolean = false) {
         viewModelScope.launch {
-            val newWallet = Wallet(name = name, colorHex = colorHex, iconName = iconName)
+            val newWallet = Wallet(name = name, colorHex = colorHex, iconName = iconName, isSavings = isSavings)
             repository.addWallet(newWallet, balance.round(), currentMonthYear.value)
         }
     }
 
     fun updateWallet(wallet: Wallet, currentBalance: Double? = null) {
         viewModelScope.launch {
-            repository.updateWallet(wallet)
+            var toSave = wallet
+            val before = monthlyData.value.wallets.find { it.id == wallet.id }
+            if (before?.isSavings == true && !wallet.isSavings &&
+                repository.getSavingPotsForWallet(wallet.id).any { !it.archived }
+            ) {
+                // A wallet that still hosts pots stays a savings wallet.
+                toSave = wallet.copy(isSavings = true)
+                postMessage("This wallet still has savings pots. Archive them before it stops being a savings wallet.")
+            }
+            repository.updateWallet(toSave)
 
             if (currentBalance != null) {
                 val current = monthlyData.value
@@ -150,6 +191,10 @@ class FinanceViewModel(
 
     fun deleteWallet(walletId: String, alsoDeleteTransactions: Boolean) {
         viewModelScope.launch {
+            if (repository.getSavingPotsForWallet(walletId).any { !it.archived }) {
+                postMessage("This wallet has savings pots. Archive or withdraw them before deleting it.")
+                return@launch
+            }
             repository.deleteWallet(walletId, alsoDeleteTransactions)
         }
     }

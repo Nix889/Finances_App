@@ -1,0 +1,129 @@
+package com.example.myapplication.data.savings
+
+import com.example.myapplication.data.model.PotKind
+import com.example.myapplication.data.model.PotRuleType
+import com.example.myapplication.data.model.SavingEntry
+import com.example.myapplication.data.model.SavingPot
+import com.example.myapplication.data.model.EntrySource
+import com.example.myapplication.util.round
+
+/**
+ * Pure savings rules (no Android, no database) so they can be unit tested.
+ *
+ * Model: a savings wallet's balance is split into **reserved** (the sum of its pots) and
+ * **unreserved** (everything else, which is spendable). A pot's balance is the sum of its entries.
+ */
+
+fun potBalance(potId: String, entries: List<SavingEntry>): Double =
+    entries.filter { it.potId == potId }.sumOf { it.amount }.round()
+
+/** potId -> balance, for every pot (pots without entries are 0). */
+fun potBalances(pots: List<SavingPot>, entries: List<SavingEntry>): Map<String, Double> {
+    val sums = entries.groupBy { it.potId }.mapValues { (_, list) -> list.sumOf { it.amount }.round() }
+    return pots.associate { it.id to (sums[it.id] ?: 0.0) }
+}
+
+/** Sum of the balances of the active pots that live in [walletId]. */
+fun walletReserved(walletId: String, pots: List<SavingPot>, balances: Map<String, Double>): Double =
+    pots.filter { it.walletId == walletId && !it.archived }
+        .sumOf { balances[it.id] ?: 0.0 }
+        .round()
+
+/** What can be spent from a savings wallet without touching its pots (never negative). */
+fun unreserved(walletBalance: Double, reserved: Double): Double = maxOf(0.0, (walletBalance - reserved).round())
+
+/** True when the pots claim more money than the wallet holds (allocations are not auto-funded). */
+fun isOverReserved(walletBalance: Double, reserved: Double): Boolean = reserved > walletBalance + 0.004
+
+/** A goal pot is reached once its balance covers its target; open pots never are. */
+fun isReached(pot: SavingPot, balance: Double): Boolean =
+    pot.kind == PotKind.GOAL && pot.targetAmount != null && pot.targetAmount > 0.0 && balance + 0.004 >= pot.targetAmount
+
+sealed interface OutflowGuard {
+    /** The money leaving does not touch the pots. */
+    data object Safe : OutflowGuard
+
+    /** [dip] is how much of the outflow would eat into reserved (pot) money. */
+    data class DipsIntoPots(val dip: Double) : OutflowGuard
+}
+
+/**
+ * Checks money leaving a savings wallet. [reserved] is the wallet's pots total *before* this
+ * outflow; the outflow is safe as long as the remaining balance still covers it.
+ */
+fun outflowGuard(walletBalance: Double, reserved: Double, amount: Double): OutflowGuard {
+    if (amount <= 0.0 || reserved <= 0.0) return OutflowGuard.Safe
+    val dip = (reserved - (walletBalance - amount)).round()
+    return if (dip > 0.004) OutflowGuard.DipsIntoPots(minOf(dip, amount)) else OutflowGuard.Safe
+}
+
+/**
+ * Splits [amount] across [pots] in proportion to their current [balances]; if all are empty it is
+ * split evenly. The last pot absorbs the rounding remainder so the parts always add up to [amount].
+ */
+fun proportionalSplit(amount: Double, pots: List<SavingPot>, balances: Map<String, Double>): Map<String, Double> {
+    if (pots.isEmpty() || amount <= 0.0) return emptyMap()
+    val weights = pots.map { maxOf(0.0, balances[it.id] ?: 0.0) }
+    val total = weights.sum()
+    val shares = pots.indices.map { i -> if (total > 0.0) weights[i] / total else 1.0 / pots.size }
+    val result = LinkedHashMap<String, Double>()
+    var assigned = 0.0
+    pots.forEachIndexed { i, pot ->
+        val part = if (i == pots.lastIndex) (amount - assigned).round() else (amount * shares[i]).round()
+        assigned += part
+        result[pot.id] = part
+    }
+    return result
+}
+
+/** A suggested contribution to one pot, with the rule that produced it. */
+data class PotSuggestion(val pot: SavingPot, val suggested: Double, val alreadyApplied: Double) {
+    val remaining: Double get() = maxOf(0.0, (suggested - alreadyApplied).round())
+}
+
+/**
+ * Suggestions for the month [monthYear]. Only active, non-reached pots with a rule get one.
+ * - INCOME_PERCENT applies only when [incomeAmount] is given (right after recording an income).
+ * - LEFTOVER_PERCENT is a share of [availableToSave].
+ * - MONTHLY_FIXED is the fixed amount.
+ * What was already applied this month (entries with source SUGGESTION in [monthYear]) is
+ * subtracted for the monthly rules so a suggestion is never offered twice.
+ */
+fun suggestions(
+    pots: List<SavingPot>,
+    balances: Map<String, Double>,
+    entries: List<SavingEntry>,
+    monthYear: String,
+    availableToSave: Double,
+    incomeAmount: Double? = null
+): List<PotSuggestion> = pots
+    .filter { !it.archived && it.ruleType != PotRuleType.NONE && it.ruleValue > 0.0 && !isReached(it, balances[it.id] ?: 0.0) }
+    .mapNotNull { pot ->
+        val applied = entries
+            .filter { it.potId == pot.id && it.source == EntrySource.SUGGESTION && it.monthYear == monthYear }
+            .sumOf { it.amount }.round()
+        when (pot.ruleType) {
+            PotRuleType.INCOME_PERCENT ->
+                incomeAmount?.takeIf { it > 0.0 }?.let { PotSuggestion(pot, (it * pot.ruleValue / 100.0).round(), 0.0) }
+            PotRuleType.LEFTOVER_PERCENT ->
+                if (incomeAmount != null) null
+                else PotSuggestion(pot, (maxOf(0.0, availableToSave) * pot.ruleValue / 100.0).round(), applied)
+            PotRuleType.MONTHLY_FIXED ->
+                if (incomeAmount != null) null else PotSuggestion(pot, pot.ruleValue.round(), applied)
+            PotRuleType.NONE -> null
+        }
+    }
+    .filter { it.remaining > 0.0 }
+
+/** Sum of the fixed monthly amounts of active pots: the "Planned savings this month" figure. */
+fun plannedSavings(pots: List<SavingPot>): Double =
+    pots.filter { !it.archived && it.ruleType == PotRuleType.MONTHLY_FIXED }.sumOf { it.ruleValue }.round()
+
+/**
+ * Money that could still be put aside this month: spendable balance minus the part of the expense
+ * budget not yet spent. Purely a suggestion - it is never stored.
+ */
+fun availableToSave(spendableBalance: Double, expenseBudget: Double, expensesThisMonth: Double): Double {
+    val remainingBudget = maxOf(0.0, expenseBudget - expensesThisMonth)
+    return maxOf(0.0, (spendableBalance - remainingBudget).round())
+}

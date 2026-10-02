@@ -18,9 +18,11 @@ import com.example.myapplication.data.model.*
         SubcategoryBudget::class,
         MonthlySavingTarget::class,
         SavingCategory::class,
-        SavingCategoryBudget::class
+        SavingCategoryBudget::class,
+        SavingPot::class,
+        SavingEntry::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = true
 )
 @TypeConverters(Converters::class)

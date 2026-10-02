@@ -6,7 +6,9 @@ import com.example.myapplication.data.model.MonthlySavingTarget
 import com.example.myapplication.data.model.Person
 import com.example.myapplication.data.model.SavingCategory
 import com.example.myapplication.data.model.SavingCategoryBudget
+import com.example.myapplication.data.model.SavingEntry
 import com.example.myapplication.data.model.SavingGoal
+import com.example.myapplication.data.model.SavingPot
 import com.example.myapplication.data.model.Subcategory
 import com.example.myapplication.data.model.SubcategoryBudget
 import com.example.myapplication.data.model.Transaction
@@ -19,7 +21,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /** Current backup file format. Bump when the bundle changes shape; restore refuses newer files. */
-const val BACKUP_FORMAT_VERSION = 1
+const val BACKUP_FORMAT_VERSION = 2
 
 /**
  * Every table of the database, one list per table - a complete, restorable snapshot. (The older
@@ -41,7 +43,11 @@ data class BackupBundle(
     val subcategoryBudgets: List<SubcategoryBudget> = emptyList(),
     val monthlySavingTargets: List<MonthlySavingTarget> = emptyList(),
     val savingCategories: List<SavingCategory> = emptyList(),
-    val savingCategoryBudgets: List<SavingCategoryBudget> = emptyList()
+    val savingCategoryBudgets: List<SavingCategoryBudget> = emptyList(),
+    // v2: saving pots model. The four legacy savings lists above are kept so backups made before
+    // "start fresh" stay complete and v1 files still restore.
+    val savingPots: List<SavingPot> = emptyList(),
+    val savingEntries: List<SavingEntry> = emptyList()
 )
 
 /** Serialisation of [BackupBundle] (JSON) and a spreadsheet-friendly CSV of its transactions. */

@@ -17,11 +17,13 @@ data class Wallet(
     val iconName: String, // Material Icon name
     val creationTimestamp: Long = System.currentTimeMillis(),
     val initialBalance: Double = 0.0,
+    /** A savings wallet can hold saving pots; part of its balance is then "reserved" for them. */
+    val isSavings: Boolean = false,
     @Ignore
     @Json(name = "balance")
     val legacyBalance: Double = 0.0
 ) {
     // Secondary constructor for Room to exclude legacyBalance
-    constructor(id: String, name: String, colorHex: String, iconName: String, creationTimestamp: Long, initialBalance: Double) : 
-        this(id, name, colorHex, iconName, creationTimestamp, initialBalance, 0.0)
+    constructor(id: String, name: String, colorHex: String, iconName: String, creationTimestamp: Long, initialBalance: Double, isSavings: Boolean) :
+        this(id, name, colorHex, iconName, creationTimestamp, initialBalance, isSavings, 0.0)
 }

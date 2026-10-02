@@ -1,0 +1,106 @@
+package com.example.myapplication.data.repository
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.myapplication.data.local.AppDatabase
+import com.example.myapplication.data.model.SavingEntry
+import com.example.myapplication.data.model.SavingGoal
+import com.example.myapplication.data.model.SavingPot
+import com.example.myapplication.data.model.Transaction
+import com.example.myapplication.data.model.TransactionType
+import com.example.myapplication.data.model.Wallet
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class SavingsRepositoryTest {
+
+    private lateinit var db: AppDatabase
+    private lateinit var repo: RoomFinanceRepository
+
+    @Before
+    fun setUp() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        repo = RoomFinanceRepository(db)
+        repo.addWallet(Wallet("S", "Savings", "#000", "Wallet", 0L, 0.0, true), 1000.0, "2026-01")
+    }
+
+    @After
+    fun tearDown() = db.close()
+
+    private fun pot(id: String) = SavingPot(id = id, name = id, walletId = "S")
+    private fun entry(id: String, potId: String, amount: Double, txId: String? = null) =
+        SavingEntry(id = id, potId = potId, amount = amount, monthYear = "2026-01", transactionId = txId)
+
+    @Test
+    fun potBalanceIsTheSumOfItsEntries() = runBlocking {
+        repo.saveSavingPot(pot("p1"))
+        repo.addSavingEntries(listOf(entry("e1", "p1", 100.0), entry("e2", "p1", -30.0)))
+        assertEquals(70.0, repo.getSavingPotBalance("p1"), 0.0)
+    }
+
+    @Test
+    fun deletingAPotDeletesItsEntries() = runBlocking {
+        repo.saveSavingPot(pot("p1"))
+        repo.addSavingEntry(entry("e1", "p1", 100.0))
+        repo.deleteSavingPot("p1")
+        assertEquals(0, repo.getSavingEntries().first().size)
+    }
+
+    @Test
+    fun entriesCanBeFoundAndRemovedByTransaction() = runBlocking {
+        repo.saveSavingPot(pot("p1"))
+        repo.addSavingEntry(entry("e1", "p1", 100.0, txId = "t1"))
+        repo.addSavingEntry(entry("e2", "p1", 5.0))
+        assertEquals(listOf("e1"), repo.getSavingEntriesForTransaction("t1").map { it.id })
+        repo.deleteSavingEntriesForTransaction("t1")
+        assertEquals(listOf("e2"), repo.getSavingEntries().first().map { it.id })
+    }
+
+    @Test
+    fun startFreshClearsLegacySavingsAndGoalLinksButKeepsTransactions() = runBlocking {
+        db.financeDao().insertSavingGoal(SavingGoal(id = "g1", name = "Old", targetAmount = 100.0))
+        repo.insertTransaction(
+            Transaction(
+                id = "t1", amount = 10.0, note = "", dateTimestamp = 1_767_225_600_000L, categoryId = "c",
+                walletId = "S", type = TransactionType.EXPENSE, savingGoalId = "g1"
+            )
+        )
+        assertEquals(true, repo.legacySavingRowCount().first() > 0)
+        repo.startFreshSavings()
+        assertEquals(0, repo.legacySavingRowCount().first())
+        val tx = db.financeDao().getTransactionById("t1")!!
+        assertNull(tx.savingGoalId)
+        assertEquals(10.0, tx.amount, 0.0)
+    }
+
+    @Test
+    fun backupRoundTripKeepsPotsAndEntries() = runBlocking {
+        repo.saveSavingPot(pot("p1"))
+        repo.addSavingEntry(entry("e1", "p1", 100.0))
+        val bundle = repo.readBackup("USD")
+        repo.restoreBackup(bundle.copy(savingPots = emptyList(), savingEntries = emptyList()))
+        assertEquals(0, repo.getSavingPots().first().size)
+        repo.restoreBackup(bundle)
+        assertEquals(listOf("p1"), repo.getSavingPots().first().map { it.id })
+        assertEquals(100.0, repo.getSavingPotBalance("p1"), 0.0)
+        assertEquals(true, repo.getSavingPotsForWallet("S").isNotEmpty())
+    }
+
+    @Test
+    fun walletSavingsFlagCanBeToggled() = runBlocking {
+        repo.setWalletSavings("S", false)
+        assertEquals(false, db.financeDao().getWalletById("S")!!.isSavings)
+        repo.setWalletSavings("S", true)
+        assertEquals(true, db.financeDao().getWalletById("S")!!.isSavings)
+    }
+}

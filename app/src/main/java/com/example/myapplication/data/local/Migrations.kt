@@ -186,4 +186,25 @@ val MIGRATION_10_11 = object : Migration(10, 11) {
     }
 }
 
-val ALL_MIGRATIONS = arrayOf(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+/**
+ * Saving pots model. Only *adds* structures: the old savings tables are left untouched (the user
+ * confirms "start fresh" in the app after being offered a backup), and `transactions.savingGoalId`
+ * keeps its column.
+ */
+val MIGRATION_11_12 = object : Migration(11, 12) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `wallets` ADD COLUMN `isSavings` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `saving_pots` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `kind` TEXT NOT NULL, `targetAmount` REAL, `walletId` TEXT NOT NULL, `iconName` TEXT NOT NULL, `colorHex` TEXT NOT NULL, `ruleType` TEXT NOT NULL, `ruleValue` REAL NOT NULL, `archived` INTEGER NOT NULL, `sortOrder` INTEGER NOT NULL, PRIMARY KEY(`id`))
+        """)
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_saving_pots_walletId` ON `saving_pots` (`walletId`)")
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `saving_entries` (`id` TEXT NOT NULL, `potId` TEXT NOT NULL, `amount` REAL NOT NULL, `timestamp` INTEGER NOT NULL, `monthYear` TEXT NOT NULL, `source` TEXT NOT NULL, `note` TEXT NOT NULL, `transactionId` TEXT, PRIMARY KEY(`id`), FOREIGN KEY(`potId`) REFERENCES `saving_pots`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )
+        """)
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_saving_entries_potId` ON `saving_entries` (`potId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_saving_entries_monthYear` ON `saving_entries` (`monthYear`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_saving_entries_transactionId` ON `saving_entries` (`transactionId`)")
+    }
+}
+
+val ALL_MIGRATIONS = arrayOf(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)

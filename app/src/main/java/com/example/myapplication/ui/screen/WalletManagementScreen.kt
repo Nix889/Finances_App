@@ -48,6 +48,7 @@ fun WalletManagementScreen(
     onOpenDrawer: () -> Unit
 ) {
     val monthlyData by viewModel.monthlyData.collectAsState()
+    val reservedByWallet by viewModel.walletReserved.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
     var editingWallet by remember { mutableStateOf<Wallet?>(null) }
     var viewingTransactionsWalletId by remember { mutableStateOf<String?>(null) }
@@ -86,6 +87,7 @@ fun WalletManagementScreen(
                     wallet = wallet,
                     currentBalance = monthlyData.getWalletBalance(wallet.id),
                     currentMonthYear = monthlyData.monthYear,
+                    reserved = if (wallet.isSavings) reservedByWallet[wallet.id] ?: 0.0 else null,
                     onEdit = { editingWallet = wallet },
                     onDelete = {
                         scope.launch {
@@ -120,11 +122,11 @@ fun WalletManagementScreen(
                     showAddDialog = false
                     editingWallet = null
                 },
-                onConfirm = { name, balance, color ->
+                onConfirm = { name, balance, color, isSavings ->
                     if (editingWallet != null) {
-                        viewModel.updateWallet(editingWallet!!.copy(name = name, colorHex = color), balance)
+                        viewModel.updateWallet(editingWallet!!.copy(name = name, colorHex = color, isSavings = isSavings), balance)
                     } else {
-                        viewModel.addWallet(name, balance, color, "Wallet")
+                        viewModel.addWallet(name, balance, color, "Wallet", isSavings)
                     }
                     showAddDialog = false
                     editingWallet = null
@@ -153,6 +155,8 @@ fun WalletItem(
     wallet: Wallet,
     currentBalance: Double,
     currentMonthYear: String,
+    /** Amount reserved by this wallet's savings pots, or null when it is not a savings wallet. */
+    reserved: Double? = null,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onViewTransactions: () -> Unit
@@ -211,6 +215,13 @@ fun WalletItem(
                         formatCurrencyOrMask(currentBalance, isPrivacyMode),
                         style = MaterialTheme.typography.bodyMedium
                     )
+                    if (reserved != null) {
+                        Text(
+                            "Savings wallet · ${formatCurrencyOrMask(reserved, isPrivacyMode)} reserved of ${formatCurrencyOrMask(currentBalance, isPrivacyMode)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (reserved > currentBalance + 0.004) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
             Row {
@@ -281,9 +292,10 @@ fun WalletEditDialog(
     wallet: Wallet?,
     initialBalance: Double,
     onDismiss: () -> Unit,
-    onConfirm: (String, Double, String) -> Unit
+    onConfirm: (String, Double, String, Boolean) -> Unit
 ) {
     var name by remember { mutableStateOf(wallet?.name ?: "") }
+    var isSavings by remember { mutableStateOf(wallet?.isSavings ?: false) }
     var balance by remember { mutableStateOf(initialBalance.toString()) }
     val colors = listOf(
         "#F44336", "#E91E63", "#9C27B0", "#673AB7", "#3F51B5", "#2196F3", "#03A9F4", "#00BCD4", "#009688", "#4CAF50",
@@ -311,6 +323,22 @@ fun WalletEditDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                 )
                 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Savings wallet")
+                        Text(
+                            "Part of its balance can be reserved for savings pots",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = isSavings, onCheckedChange = { isSavings = it })
+                }
+
                 Text("Theme Color")
                 LazyRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(colors) { color ->
@@ -327,7 +355,7 @@ fun WalletEditDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(name, balance.toDoubleOrNull() ?: 0.0, selectedColor) },
+                onClick = { onConfirm(name, balance.toDoubleOrNull() ?: 0.0, selectedColor, isSavings) },
                 enabled = name.isNotBlank()
             ) {
                 Text("Save")
