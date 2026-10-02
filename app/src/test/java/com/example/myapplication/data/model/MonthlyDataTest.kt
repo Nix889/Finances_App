@@ -117,4 +117,32 @@ class MonthlyDataTest {
         assertEquals(1600.0, data.getGlobalMonthlyBudget(plannedSavings = 500.0), 0.0)
         assertEquals(1100.0, data.getGlobalMonthlyBudget(plannedSavings = 0.0), 0.0)
     }
+
+    @Test
+    fun `category budget is used when its subcategories have no budget`() {
+        val cat = Category(id = "c1", name = "Food", iconName = "Restaurant", colorHex = "#FF0000", type = TransactionType.EXPENSE)
+        val sub = Subcategory(id = "s1", categoryId = "c1", name = "Groceries")
+        val data = MonthlyData(
+            monthYear = "2026-01",
+            categories = listOf(cat),
+            subcategories = listOf(sub),
+            subcategoryBudgets = mapOf("s1" to 0.0),
+            categoryBudgets = mapOf("c1" to 250.0)
+        )
+        assertEquals(250.0, data.getCategoryTotalBudget("c1"), 0.0)
+        assertEquals(250.0, data.getTotalExpenseBudget(), 0.0)
+    }
+
+    @Test
+    fun `total expense budget ignores income categories and unknown ids`() {
+        val expense = Category(id = "c1", name = "Food", iconName = "Restaurant", colorHex = "#FF0000", type = TransactionType.EXPENSE)
+        val income = Category(id = "c2", name = "Salary", iconName = "Work", colorHex = "#00FF00", type = TransactionType.INCOME)
+        val data = MonthlyData(
+            monthYear = "2026-01",
+            categories = listOf(expense, income),
+            categoryBudgets = mapOf("c1" to 100.0, "c2" to 5000.0, "gone" to 999.0)
+        )
+        assertEquals(100.0, data.getTotalExpenseBudget(), 0.0)
+        assertEquals(0.0, data.getCategoryTotalBudget("unknown"), 0.0)
+    }
 }

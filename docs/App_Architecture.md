@@ -73,6 +73,11 @@ Adding (single or batch), editing and duplicating share one screen, `Transaction
 ### Balance recalculation rule
 Any insert/update/delete of a transaction must recalculate the carry-forward chain of **every wallet it touched before or after the change**, including a transfer's destination wallet. `recalculateChain` starts at the changed month, carries balances forward in memory (`BalanceChain.kt`) and writes only months whose value changed; the wallet creation month keeps its stored opening balance. `data/repository/TransactionImpact.kt` (`recalculationStartMonths`) is the single place that decides this; `RoomFinanceRepository` insert/delete/deleteWallet all use it.
 
+### Dashboard and statistics
+- **Home** (`HomeScreen`) shows a `MonthStepper` (`ui/components/SharedComponents.kt`, also used by the transaction list) above the balance card; the month is the shared `FinanceViewModel#currentMonthYear`, so it changes every screen. "Recent transactions" are the first 10 of `monthlyData.transactions`, which `getTransactionsByMonth` returns newest-first (`ORDER BY dateTimestamp DESC`).
+- **Statistics** (`StatisticsScreen`) is read-only for budgets: tapping a category/subcategory row opens Categories, where budgets are edited. Rows use `MonthlyData.getCategoryTotalBudget`, the same function behind the Global budget card. In range mode only actuals are shown (budgets and the balance summary are single-month figures).
+- Typed amounts go through `util/AmountParser.kt` and stored colours through `util/ColorUtils.kt` (see `docs/Developer_Map.md`).
+
 ### Transaction list
 Grouped by day (sticky headers with that day's net total, transfers excluded), month selector with arrows, search + a Filters bottom sheet (type, wallet, category, subcategory; badge shows active count), collapsible daily chart, long-press menu (Duplicate / Delete with undo).
 

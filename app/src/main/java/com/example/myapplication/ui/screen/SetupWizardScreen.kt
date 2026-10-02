@@ -21,6 +21,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.myapplication.util.colorFromHex
+import com.example.myapplication.util.parseAmountOrNull
 import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.model.Wallet
@@ -157,6 +159,8 @@ fun WalletsStep(wallets: MutableList<Pair<Wallet, Double>>) {
     var name by remember { mutableStateOf("") }
     var balance by remember { mutableStateOf("") }
     val colors = listOf("#F44336", "#4CAF50", "#2196F3", "#FFEB3B", "#9C27B0", "#FF9800", "#00BCD4", "#E91E63")
+    // Blank means 0; anything else must be a valid amount (a lone "." disables Add).
+    val parsedBalance = if (balance.isBlank()) 0.0 else parseAmountOrNull(balance, allowNegative = true)
 
     Column(modifier = Modifier.fillMaxSize()) {
         Text("Initial Wallets", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
@@ -187,12 +191,13 @@ fun WalletsStep(wallets: MutableList<Pair<Wallet, Double>>) {
         Button(
             onClick = {
                 if (name.isNotBlank()) {
-                    val b = balance.toDoubleOrNull() ?: 0.0
+                    val b = parsedBalance ?: 0.0
                     wallets.add(Wallet(name = name, colorHex = colors[wallets.size % colors.size], iconName = "AccountBalanceWallet") to b)
                     name = ""
                     balance = ""
                 }
             },
+            enabled = parsedBalance != null,
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Default.Add, contentDescription = null)
@@ -244,7 +249,7 @@ fun CategoriesStep(selected: MutableList<Category>) {
                     colors = if (isSelected) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer) else CardDefaults.cardColors()
                 ) {
                     Row(Modifier.padding(16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Surface(Modifier.size(32.dp), shape = CircleShape, color = Color(android.graphics.Color.parseColor(category.colorHex))) {
+                        Surface(Modifier.size(32.dp), shape = CircleShape, color = colorFromHex(category.colorHex)) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     CategoryIcons.getIconByName(category.iconName),

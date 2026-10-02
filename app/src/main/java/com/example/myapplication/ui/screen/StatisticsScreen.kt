@@ -1,7 +1,5 @@
 package com.example.myapplication.ui.screen
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -11,7 +9,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
@@ -27,7 +24,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.data.model.Category
@@ -41,6 +37,7 @@ import com.example.myapplication.ui.components.IncomeColor
 import com.example.myapplication.ui.components.SectionHeader
 import com.example.myapplication.LocalPrivacyMode
 import com.example.myapplication.data.model.MonthlyData
+import com.example.myapplication.util.colorFromHex
 import com.example.myapplication.util.formatCurrency
 import com.example.myapplication.util.formatCurrencyOrMask
 import java.time.Instant
@@ -55,13 +52,13 @@ import java.util.Locale
 fun StatisticsScreen(
     viewModel: FinanceViewModel,
     onNavigateBack: () -> Unit,
-    onOpenDrawer: () -> Unit = {}
+    onOpenDrawer: () -> Unit = {},
+    onNavigateToCategories: () -> Unit = {}
 ) {
     val monthlyData by viewModel.monthlyData.collectAsState()
     val currentMonthYear by viewModel.currentMonthYear.collectAsState()
-    var showBudgetDialog by remember { mutableStateOf<Category?>(null) }
-    var showSubcategoryBudgetDialog by remember { mutableStateOf<Subcategory?>(null) }
-    
+    val plannedSavings by viewModel.plannedSavings.collectAsState()
+
     // View Mode State
     var isSubcategoryView by remember { mutableStateOf(false) }
 
@@ -142,14 +139,20 @@ fun StatisticsScreen(
                             Box(modifier = Modifier.weight(1f)) {
                                 MonthSelector(
                                     currentMonthYear = startMonth,
-                                    onMonthChange = { startMonth = it },
+                                    onMonthChange = {
+                                        startMonth = it
+                                        if (it > endMonth) endMonth = it
+                                    },
                                     label = "From"
                                 )
                             }
                             Box(modifier = Modifier.weight(1f)) {
                                 MonthSelector(
                                     currentMonthYear = endMonth,
-                                    onMonthChange = { endMonth = it },
+                                    onMonthChange = {
+                                        endMonth = it
+                                        if (it < startMonth) startMonth = it
+                                    },
                                     label = "To"
                                 )
                             }
@@ -172,17 +175,19 @@ fun StatisticsScreen(
                 }
             }
 
-            // Global Budget Card
-            item {
-                GlobalBudgetOverviewCard(monthlyData = monthlyData, plannedSavings = viewModel.plannedSavings.collectAsState().value)
-            }
+            // Budgets and balances belong to the single selected month, so a multi-month range
+            // shows actual spending only (until the statistics rebuild covers whole periods).
+            if (!isRangeMode) {
+                item {
+                    GlobalBudgetOverviewCard(monthlyData = monthlyData, plannedSavings = plannedSavings)
+                }
 
-            // Balance Comparison Card
-            item {
-                BalanceComparisonCard(
-                    initial = initialTotalBalance,
-                    current = currentTotalBalance
-                )
+                item {
+                    BalanceComparisonCard(
+                        initial = initialTotalBalance,
+                        current = currentTotalBalance
+                    )
+                }
             }
 
             if (expenseTransactions.isEmpty() && monthlyData.categories.none { it.type == TransactionType.EXPENSE }) {
@@ -196,7 +201,10 @@ fun StatisticsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        SectionHeader(title = "Budget vs Actual", modifier = Modifier.weight(1f))
+                        SectionHeader(
+                            title = if (isRangeMode) "Spending by category" else "Budget vs Actual",
+                            modifier = Modifier.weight(1f)
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             FilterChip(
                                 selected = !isSubcategoryView,
@@ -217,13 +225,14 @@ fun StatisticsScreen(
                     val expenseCategories = monthlyData.categories.filter { it.type == TransactionType.EXPENSE }
                     items(expenseCategories) { category ->
                         val actual = categoryTotals.find { it.first == category.id }?.second ?: 0.0
-                        val budget = monthlyData.categoryBudgets[category.id] ?: 0.0
-                        
+                        // Same budget the Global card sums up (subcategory budgets win over the category's own).
+                        val budget = if (isRangeMode) null else monthlyData.getCategoryTotalBudget(category.id)
+
                         BudgetComparisonItem(
                             category = category,
                             actual = actual,
                             budget = budget,
-                            onClick = { showBudgetDialog = category }
+                            onClick = onNavigateToCategories
                         )
                     }
                 } else {
@@ -238,7 +247,7 @@ fun StatisticsScreen(
                                 category.name,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = try { Color(android.graphics.Color.parseColor(category.colorHex)) } catch (e: Exception) { MaterialTheme.colorScheme.primary }
+                                color = colorFromHex(category.colorHex, MaterialTheme.colorScheme.primary)
                             )
 
                             // General Item (unassigned transactions)
@@ -247,21 +256,21 @@ fun StatisticsScreen(
                                     displayName = "General",
                                     parentCategory = category,
                                     actual = generalSpent,
-                                    budget = 0.0,
-                                    onClick = {}
+                                    budget = if (isRangeMode) null else 0.0,
+                                    onClick = onNavigateToCategories
                                 )
                             }
 
                             catSubcategories.forEach { sub ->
                                 val subSpent = subcategoryTotals.find { it.first.first == category.id && it.first.second == sub.id }?.second ?: 0.0
-                                val subBudget = monthlyData.subcategoryBudgets[sub.id] ?: 0.0
+                                val subBudget = if (isRangeMode) null else monthlyData.subcategoryBudgets[sub.id] ?: 0.0
 
                                 SubcategoryBudgetComparisonItem(
                                     displayName = sub.name,
                                     parentCategory = category,
                                     actual = subSpent,
                                     budget = subBudget,
-                                    onClick = { showSubcategoryBudgetDialog = sub }
+                                    onClick = onNavigateToCategories
                                 )
                             }
                             HorizontalDivider(modifier = Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
@@ -292,66 +301,21 @@ fun StatisticsScreen(
                 }
             }
         }
-
-        if (showBudgetDialog != null) {
-            val category = showBudgetDialog!!
-            var input by remember { mutableStateOf(monthlyData.categoryBudgets[category.id]?.toString() ?: "0") }
-            AlertDialog(
-                onDismissRequest = { showBudgetDialog = null },
-                title = { Text("Set Budget: ${category.name}") },
-                text = {
-                    OutlinedTextField(
-                        value = input,
-                        onValueChange = { input = it },
-                        label = { Text("Monthly Budget") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                    )
-                },
-                confirmButton = {
-                    Button(onClick = {
-                        viewModel.updateCategoryBudget(category.id, input.toDoubleOrNull() ?: 0.0)
-                        showBudgetDialog = null
-                    }) {
-                        Text("Save")
-                    }
-                }
-            )
-        }
-
-        if (showSubcategoryBudgetDialog != null) {
-            val subcategory = showSubcategoryBudgetDialog!!
-            var input by remember { mutableStateOf(monthlyData.subcategoryBudgets[subcategory.id]?.toString() ?: "0") }
-            AlertDialog(
-                onDismissRequest = { showSubcategoryBudgetDialog = null },
-                title = { Text("Set Subcategory Budget: ${subcategory.name}") },
-                text = {
-                    OutlinedTextField(
-                        value = input,
-                        onValueChange = { input = it },
-                        label = { Text("Monthly Budget") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                    )
-                },
-                confirmButton = {
-                    Button(onClick = {
-                        viewModel.updateSubcategoryBudget(subcategory.id, input.toDoubleOrNull() ?: 0.0)
-                        showSubcategoryBudgetDialog = null
-                    }) {
-                        Text("Save")
-                    }
-                }
-            )
-        }
     }
 }
 
+/**
+ * One category row. [budget] null means "no budget comparison" (multi-month ranges): only the
+ * amount is shown. A budget of 0 means the category has no budget set.
+ */
 @Composable
-fun BudgetComparisonItem(category: Category, actual: Double, budget: Double, onClick: () -> Unit) {
+fun BudgetComparisonItem(category: Category, actual: Double, budget: Double?, onClick: () -> Unit) {
     val isPrivacyMode = LocalPrivacyMode.current
-    val progress = if (budget > 0) (actual / budget).toFloat().coerceIn(0f, 1.2f) else 0f
-    val isOverBudget = budget > 0 && actual > budget
+    val hasBudget = budget != null && budget > 0
+    val progress = if (hasBudget) (actual / budget!!).toFloat() else 0f
+    val isOverBudget = hasBudget && actual > budget!!
     val color = if (isOverBudget) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-    val catColor = try { Color(android.graphics.Color.parseColor(category.colorHex)) } catch (e: Exception) { Color.Gray }
+    val catColor = colorFromHex(category.colorHex)
 
     Column(Modifier.fillMaxWidth().clickable { onClick() }.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -360,41 +324,49 @@ fun BudgetComparisonItem(category: Category, actual: Double, budget: Double, onC
                 Spacer(Modifier.width(8.dp))
                 Text(category.name, fontWeight = FontWeight.Medium)
             }
-            if (isPrivacyMode) {
-                Text("•••• / ••••", style = MaterialTheme.typography.bodyMedium)
-            } else {
-                Text("${formatCurrency(actual)} / ${formatCurrency(budget)}", style = MaterialTheme.typography.bodyMedium)
-            }
+            Text(
+                when {
+                    isPrivacyMode -> if (budget == null) "••••" else "•••• / ••••"
+                    budget == null -> formatCurrency(actual)
+                    hasBudget -> "${formatCurrency(actual)} / ${formatCurrency(budget)}"
+                    else -> "${formatCurrency(actual)} / No budget"
+                },
+                style = MaterialTheme.typography.bodyMedium
+            )
         }
-        
-        LinearProgressIndicator(
-            progress = { progress.coerceAtMost(1f) },
-            modifier = Modifier.fillMaxWidth().height(8.dp),
-            color = color,
-            trackColor = color.copy(alpha = 0.1f),
-            strokeCap = StrokeCap.Round
-        )
-        
+
+        if (hasBudget) {
+            LinearProgressIndicator(
+                progress = { progress.coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(8.dp),
+                color = color,
+                trackColor = color.copy(alpha = 0.1f),
+                strokeCap = StrokeCap.Round
+            )
+        }
+
         if (isOverBudget) {
-            val overAmount = if (isPrivacyMode) "••••" else formatCurrency(actual - budget)
+            val overAmount = if (isPrivacyMode) "••••" else formatCurrency(actual - budget!!)
             Text("Over budget by $overAmount", color = color, style = MaterialTheme.typography.labelSmall)
         }
     }
 }
 
+/** Subcategory row; [budget] follows the same convention as [BudgetComparisonItem]. */
 @Composable
 fun SubcategoryBudgetComparisonItem(
     displayName: String,
     parentCategory: Category,
     actual: Double,
-    budget: Double,
+    budget: Double?,
     onClick: () -> Unit
 ) {
     val isPrivacyMode = LocalPrivacyMode.current
-    val progress = if (budget > 0) (actual / budget).toFloat().coerceIn(0f, 1.2f) else 0f
-    val isOverBudget = budget > 0 && actual > budget
+    val hasBudget = budget != null && budget > 0
+    val progress = if (hasBudget) (actual / budget!!).toFloat() else 0f
+    val isOverBudget = hasBudget && actual > budget!!
     val color = if (isOverBudget) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-    val catColor = try { Color(android.graphics.Color.parseColor(parentCategory.colorHex)) } catch (e: Exception) { Color.Gray }
+    val catColor = colorFromHex(parentCategory.colorHex)
 
     Column(Modifier.fillMaxWidth().clickable { onClick() }.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -403,24 +375,27 @@ fun SubcategoryBudgetComparisonItem(
                 Spacer(Modifier.width(8.dp))
                 Text(displayName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Normal)
             }
-            if (isPrivacyMode) {
-                Text("•••• / ••••", style = MaterialTheme.typography.bodySmall)
-            } else {
-                val budgetText = if (budget > 0) formatCurrency(budget) else "No budget"
-                Text("${formatCurrency(actual)} / $budgetText", style = MaterialTheme.typography.bodySmall)
-            }
+            Text(
+                when {
+                    isPrivacyMode -> if (budget == null) "••••" else "•••• / ••••"
+                    budget == null -> formatCurrency(actual)
+                    hasBudget -> "${formatCurrency(actual)} / ${formatCurrency(budget)}"
+                    else -> "${formatCurrency(actual)} / No budget"
+                },
+                style = MaterialTheme.typography.bodySmall
+            )
         }
-        
-        if (budget > 0) {
+
+        if (hasBudget) {
             LinearProgressIndicator(
-                progress = { progress.coerceAtMost(1f) },
+                progress = { progress.coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth().height(6.dp),
                 color = color,
                 trackColor = color.copy(alpha = 0.1f),
                 strokeCap = StrokeCap.Round
             )
             if (isOverBudget) {
-                val overAmount = if (isPrivacyMode) "••••" else formatCurrency(actual - budget)
+                val overAmount = if (isPrivacyMode) "••••" else formatCurrency(actual - budget!!)
                 Text("Over sub-budget by $overAmount", color = color, style = MaterialTheme.typography.labelSmall)
             }
         }
@@ -545,14 +520,13 @@ fun MonthlyTrendChart(transactions: List<Transaction>) {
 fun DonutChart(categoryTotals: List<Pair<String, Double>>, categories: List<Category>, total: Double) {
     val isPrivacyMode = LocalPrivacyMode.current
     Box(modifier = Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) {
-        val animateProgress by animateFloatAsState(targetValue = 1f, animationSpec = tween(durationMillis = 1000))
         
         Canvas(modifier = Modifier.size(200.dp)) {
             var startAngle = -90f
             categoryTotals.forEach { (catId, amount) ->
                 val category = categories.find { it.id == catId }
-                val sweepAngle = if (total > 0) (amount / total).toFloat() * 360f * animateProgress else 0f
-                val color = try { Color(android.graphics.Color.parseColor(category?.colorHex ?: "#CCCCCC")) } catch (e: Exception) { Color.Gray }
+                val sweepAngle = if (total > 0) (amount / total).toFloat() * 360f else 0f
+                val color = colorFromHex(category?.colorHex ?: "#CCCCCC")
                 
                 drawArc(
                     color = color,
@@ -585,7 +559,7 @@ fun DonutChart(categoryTotals: List<Pair<String, Double>>, categories: List<Cate
             categoryTotals.forEach { (catId, amount) ->
                 val category = categories.find { it.id == catId }
                 val weight = if (total > 0) (amount / total).toFloat() else 0f
-                val color = try { Color(android.graphics.Color.parseColor(category?.colorHex ?: "#CCCCCC")) } catch (e: Exception) { Color.Gray }
+                val color = colorFromHex(category?.colorHex ?: "#CCCCCC")
                 
                 if (weight > 0) {
                     Box(
@@ -608,7 +582,7 @@ fun DonutChart(categoryTotals: List<Pair<String, Double>>, categories: List<Cate
             categoryTotals.forEach { (catId, amount) ->
                 val category = categories.find { it.id == catId }
                 val percentage = if (total > 0) (amount / total * 100).toInt() else 0
-                val color = try { Color(android.graphics.Color.parseColor(category?.colorHex ?: "#CCCCCC")) } catch (e: Exception) { Color.Gray }
+                val color = colorFromHex(category?.colorHex ?: "#CCCCCC")
                 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(modifier = Modifier.size(12.dp).background(color, RoundedCornerShape(2.dp)))
@@ -633,15 +607,14 @@ fun SubcategoryDonutChart(
 ) {
     val isPrivacyMode = LocalPrivacyMode.current
     Box(modifier = Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) {
-        val animateProgress by animateFloatAsState(targetValue = 1f, animationSpec = tween(durationMillis = 1000))
         
         Canvas(modifier = Modifier.size(200.dp)) {
             var startAngle = -90f
             subcategoryTotals.forEach { (pair, amount) ->
                 val (catId, _) = pair
                 val category = categories.find { it.id == catId }
-                val sweepAngle = if (total > 0) (amount / total).toFloat() * 360f * animateProgress else 0f
-                val color = try { Color(android.graphics.Color.parseColor(category?.colorHex ?: "#CCCCCC")) } catch (e: Exception) { Color.Gray }
+                val sweepAngle = if (total > 0) (amount / total).toFloat() * 360f else 0f
+                val color = colorFromHex(category?.colorHex ?: "#CCCCCC")
                 
                 drawArc(
                     color = color,
@@ -673,7 +646,7 @@ fun SubcategoryDonutChart(
             val subcategory = subcategories.find { it.id == subCatId }
             val displayName = if (subcategory != null) "${category?.name} • ${subcategory.name}" else "${category?.name ?: "Unknown"} • General"
             val percentage = if (total > 0) (amount / total * 100).toInt() else 0
-            val color = try { Color(android.graphics.Color.parseColor(category?.colorHex ?: "#CCCCCC")) } catch (e: Exception) { Color.Gray }
+            val color = colorFromHex(category?.colorHex ?: "#CCCCCC")
             
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(modifier = Modifier.size(12.dp).background(color, RoundedCornerShape(2.dp)))
@@ -772,7 +745,7 @@ fun BalanceComparisonCard(initial: Double, current: Double) {
                 val profitText = if (isPrivacyMode) "•••• (•••%)" else "${formatCurrency(diff)} (${String.format(
                     Locale.US, "%.1f", percentage)}%)"
                 Text(
-                    text = "${if (diff >= 0) "Profit" else "Loss"}: $profitText",
+                    text = "Change in balance: $profitText",
                     color = color,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold

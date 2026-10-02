@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.myapplication.util.colorFromHex
 import com.example.myapplication.ui.components.CardCornerRadius
 import com.example.myapplication.ui.components.ConfirmDeleteDialog
 import com.example.myapplication.ui.components.EmptyState
@@ -31,7 +32,9 @@ import com.example.myapplication.ui.viewmodel.FinanceViewModel
 import com.example.myapplication.LocalPrivacyMode
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.util.CategoryIcons
+import com.example.myapplication.util.formatAmountInput
 import com.example.myapplication.util.formatCurrency
+import com.example.myapplication.util.parseAmountOrNull
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -231,7 +234,7 @@ fun CategoryItem(
     onDeleteSubcategory: (Subcategory) -> Unit,
     onSetSubcategoryBudget: (String) -> Unit
 ) {
-    val color = try { Color(android.graphics.Color.parseColor(category.colorHex)) } catch (e: Exception) { Color.Gray }
+    val color = colorFromHex(category.colorHex)
     val isPrivacyMode = LocalPrivacyMode.current
     var expanded by remember { mutableStateOf(false) }
 
@@ -427,8 +430,11 @@ fun SubcategoryBudgetEditDialog(
     onConfirm: (Double, Double?) -> Unit
 ) {
     var isPercentageMode by remember { mutableStateOf(currentPercentage != null) }
-    var numericStr by remember { mutableStateOf(if (currentBudget > 0) currentBudget.toString() else "") }
-    var percentageStr by remember { mutableStateOf(if (currentPercentage != null && currentPercentage > 0) currentPercentage.toString() else "") }
+    var numericStr by remember { mutableStateOf(if (currentBudget > 0) formatAmountInput(currentBudget) else "") }
+    var percentageStr by remember { mutableStateOf(if (currentPercentage != null && currentPercentage > 0) formatAmountInput(currentPercentage) else "") }
+    val numericParsed = parseAmountOrNull(numericStr)
+    val percentageParsed = parseAmountOrNull(percentageStr)?.takeIf { it <= 100.0 }
+    val canSave = if (isPercentageMode) percentageParsed != null else numericParsed != null
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -456,16 +462,18 @@ fun SubcategoryBudgetEditDialog(
                         value = numericStr,
                         onValueChange = { input ->
                             numericStr = input
-                            val num = input.toDoubleOrNull() ?: 0.0
+                            val num = parseAmountOrNull(input) ?: 0.0
                             if (categoryTotalBudget > 0) {
                                 percentageStr = String.format(Locale.US, "%.1f", (num / categoryTotalBudget) * 100)
                             }
                         },
                         label = { Text("Budget Amount ($)") },
+                        singleLine = true,
+                        isError = numericStr.isNotBlank() && numericParsed == null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                     )
                     if (categoryTotalBudget > 0 && numericStr.isNotBlank()) {
-                        val num = numericStr.toDoubleOrNull() ?: 0.0
+                        val num = parseAmountOrNull(numericStr) ?: 0.0
                         val computedPct = (num / categoryTotalBudget) * 100
                         Text("≈ ${String.format(Locale.US, "%.1f", computedPct)}% of category total", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -474,16 +482,18 @@ fun SubcategoryBudgetEditDialog(
                         value = percentageStr,
                         onValueChange = { input ->
                             percentageStr = input
-                            val pct = input.toDoubleOrNull() ?: 0.0
+                            val pct = parseAmountOrNull(input) ?: 0.0
                             if (categoryTotalBudget > 0) {
                                 numericStr = String.format(Locale.US, "%.2f", categoryTotalBudget * (pct / 100.0))
                             }
                         },
                         label = { Text("Category Share (%)") },
+                        singleLine = true,
+                        isError = percentageStr.isNotBlank() && percentageParsed == null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                     )
                     if (categoryTotalBudget > 0 && percentageStr.isNotBlank()) {
-                        val pct = percentageStr.toDoubleOrNull() ?: 0.0
+                        val pct = parseAmountOrNull(percentageStr) ?: 0.0
                         val computedAmt = categoryTotalBudget * (pct / 100.0)
                         Text("≈ ${formatCurrency(computedAmt)} of category total (${formatCurrency(categoryTotalBudget)})", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else if (categoryTotalBudget <= 0) {
@@ -493,9 +503,9 @@ fun SubcategoryBudgetEditDialog(
             }
         },
         confirmButton = {
-            Button(onClick = {
-                val num = numericStr.toDoubleOrNull() ?: 0.0
-                val pct = percentageStr.toDoubleOrNull()
+            Button(enabled = canSave, onClick = {
+                val num = parseAmountOrNull(numericStr) ?: 0.0
+                val pct = percentageParsed
                 onConfirm(num, if (isPercentageMode) pct else null)
             }) {
                 Text("Save")
@@ -514,8 +524,9 @@ fun BudgetEditDialog(
     onDismiss: () -> Unit,
     onConfirm: (Double) -> Unit
 ) {
-    var budgetStr by remember { mutableStateOf(if (currentBudget > 0) currentBudget.toString() else "") }
-    
+    var budgetStr by remember { mutableStateOf(if (currentBudget > 0) formatAmountInput(currentBudget) else "") }
+    val parsed = parseAmountOrNull(budgetStr)
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -524,16 +535,26 @@ fun BudgetEditDialog(
                 value = budgetStr,
                 onValueChange = { budgetStr = it },
                 label = { Text("Budget Amount") },
+                singleLine = true,
+                isError = budgetStr.isNotBlank() && parsed == null,
+                supportingText = if (budgetStr.isNotBlank() && parsed == null) {
+                    { Text("Enter a valid amount") }
+                } else null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
             )
         },
         confirmButton = {
-            Button(onClick = { onConfirm(budgetStr.toDoubleOrNull() ?: 0.0) }) {
+            Button(onClick = { onConfirm(parsed ?: return@Button) }, enabled = parsed != null) {
                 Text("Save")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (currentBudget > 0) {
+                    TextButton(onClick = { onConfirm(0.0) }) { Text("Remove budget") }
+                }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
         }
     )
 }
@@ -581,7 +602,7 @@ fun CategoryEditDialog(
                         Surface(
                             modifier = Modifier.size(32.dp).clickable { selectedColor = color },
                             shape = RoundedCornerShape(16.dp),
-                            color = Color(android.graphics.Color.parseColor(color)),
+                            color = colorFromHex(color),
                             border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
                         ) {}
                     }

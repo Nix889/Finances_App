@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.myapplication.util.colorFromHex
 import com.example.myapplication.ui.components.CardCornerRadius
 import com.example.myapplication.ui.components.ConfirmDeleteDialog
 import com.example.myapplication.ui.components.EmptyState
@@ -206,7 +207,7 @@ fun LoanSummaryCard(persons: List<Person>, transactions: List<com.example.myappl
 @Composable
 fun PersonItem(person: Person, balance: Double, onClick: () -> Unit, onDelete: () -> Unit) {
     val isPrivacyMode = LocalPrivacyMode.current
-    val personColor = try { Color(android.graphics.Color.parseColor(person.colorHex)) } catch (e: Exception) { Color.Gray }
+    val personColor = colorFromHex(person.colorHex)
     ListItem(
         modifier = Modifier.clickable { onClick() },
         headlineContent = { Text(person.name) },
@@ -277,7 +278,7 @@ fun AddPersonDialog(onDismiss: () -> Unit, onConfirm: (String, String) -> Unit) 
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(Color(android.graphics.Color.parseColor(color)), CircleShape)
+                                    .background(colorFromHex(color), CircleShape)
                             )
                         }
                     }

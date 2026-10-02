@@ -8,6 +8,7 @@ import com.example.myapplication.data.local.AppDatabase
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.model.Wallet
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -122,5 +123,20 @@ class RoomFinanceRepositoryTest {
         assertEquals(100.0, db.financeDao().getConfigForWalletMonth("A", "2026-01")!!.initialBalance, 0.0)
         // opening(Dec) = opening(Jan) - net(Dec) = 100 - 30
         assertEquals(70.0, db.financeDao().getConfigForWalletMonth("A", "2025-12")!!.initialBalance, 0.0)
+    }
+
+    @Test
+    fun monthlyData_listsTransactionsNewestFirst_regardlessOfInsertOrder() = runBlocking {
+        fun income(id: String, ts: Long) = Transaction(
+            id = id, amount = 1.0, note = "", dateTimestamp = ts, categoryId = "c",
+            walletId = "A", type = TransactionType.INCOME
+        )
+        // Inserted out of date order: a back-dated entry arrives last.
+        repo.insertTransaction(income("mid", millis(2026, 1, 20)))
+        repo.insertTransaction(income("newest", millis(2026, 1, 28)))
+        repo.insertTransaction(income("backdated", millis(2026, 1, 5)))
+
+        val ids = repo.getMonthlyData("2026-01").first().transactions.map { it.id }
+        assertEquals(listOf("newest", "mid", "backdated"), ids)
     }
 }

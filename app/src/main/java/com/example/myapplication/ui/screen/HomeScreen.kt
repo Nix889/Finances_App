@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -34,6 +35,7 @@ import java.time.format.DateTimeFormatter
 import com.example.myapplication.ui.components.EmptyState
 import com.example.myapplication.ui.components.HeroCardCornerRadius
 import com.example.myapplication.ui.components.IconCornerRadius
+import com.example.myapplication.ui.components.MonthStepper
 import com.example.myapplication.ui.components.SectionHeader
 import com.example.myapplication.ui.components.StandardTransactionAmount
 import com.example.myapplication.ui.components.transactionDisplayLabel
@@ -45,6 +47,8 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.myapplication.LocalPrivacyMode
 import com.example.myapplication.ui.components.MonthlyBudgetConfirmationDialog
 import com.example.myapplication.util.CategoryIcons
+import com.example.myapplication.util.colorFromHex
+import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,7 +82,7 @@ fun HomeScreen(
                 },
                 actions = {
                     IconButton(onClick = onNavigateToStatistics) {
-                        Icon(Icons.Default.History, contentDescription = "Statistics")
+                        Icon(Icons.Default.BarChart, contentDescription = "Statistics")
                     }
                 }
             )
@@ -111,6 +115,16 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
+                MonthStepper(
+                    monthYear = monthlyData.monthYear,
+                    onMonthChange = { viewModel.changeMonth(it) },
+                    onReturnToCurrent = {
+                        viewModel.changeMonth(LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM")))
+                    }
+                )
+            }
+
+            item {
                 TotalBalanceCard(monthlyData, plannedSavings)
             }
 
@@ -138,7 +152,8 @@ fun HomeScreen(
                     EmptyState("No transactions yet")
                 }
             } else {
-                items(monthlyData.transactions.reversed().take(10)) { transaction ->
+                // The month query is ordered newest-first.
+                items(monthlyData.transactions.take(10), key = { it.id }) { transaction ->
                     val wallet = monthlyData.wallets.find { it.id == transaction.walletId }
                     TransactionItem(
                         transaction = transaction,
@@ -246,12 +261,13 @@ fun WalletSmallCard(wallet: Wallet, balance: Double, currentMonthYear: String, m
         .format(DateTimeFormatter.ofPattern("yyyy-MM"))
 
     val isLegacy = currentMonthYear < anchorMonthStr
-    
+    val walletColor = colorFromHex(wallet.colorHex)
+
     Card(
         modifier = modifier.height(100.dp),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = Color(android.graphics.Color.parseColor(wallet.colorHex)).copy(alpha = 0.1f)
+            containerColor = walletColor.copy(alpha = 0.1f)
         )
     ) {
         Column(
@@ -268,7 +284,7 @@ fun WalletSmallCard(wallet: Wallet, balance: Double, currentMonthYear: String, m
                 Icon(
                     Icons.Default.AccountBalanceWallet,
                     contentDescription = null,
-                    tint = Color(android.graphics.Color.parseColor(wallet.colorHex))
+                    tint = walletColor
                 )
                 if (isLegacy) {
                     Surface(

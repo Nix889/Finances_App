@@ -45,7 +45,7 @@ interface FinanceDao {
     suspend fun deleteWalletConfigsForWallet(walletId: String)
 
     // Transactions
-    @Query("SELECT * FROM transactions WHERE monthYear = :monthYear")
+    @Query("SELECT * FROM transactions WHERE monthYear = :monthYear ORDER BY dateTimestamp DESC")
     fun getTransactionsByMonth(monthYear: String): Flow<List<Transaction>>
 
     @Query("SELECT * FROM transactions WHERE type IN ('LOAN_GIVEN', 'LOAN_TAKEN')")

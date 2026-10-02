@@ -498,7 +498,10 @@ fun MainApp(
                     StatisticsScreen(
                         viewModel = financeViewModel,
                         onNavigateBack = { navController.popBackStack() },
-                        onOpenDrawer = { scope.launch { drawerState.open() } }
+                        onOpenDrawer = { scope.launch { drawerState.open() } },
+                        onNavigateToCategories = {
+                            navController.navigate(Screen.CategoryManagement.route) { launchSingleTop = true }
+                        }
                     )
                 }
                 composable(Screen.WalletManagement.route) {

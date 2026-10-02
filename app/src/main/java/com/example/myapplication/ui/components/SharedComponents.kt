@@ -2,6 +2,9 @@ package com.example.myapplication.ui.components
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -175,5 +178,44 @@ fun SectionHeader(
             fontWeight = FontWeight.Bold
         )
         action?.invoke()
+    }
+}
+
+private val MONTH_STEPPER_FORMAT: java.time.format.DateTimeFormatter =
+    java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy")
+
+/**
+ * "‹ October 2026 ›" month selector for a "yyyy-MM" value. When [onReturnToCurrent] is given and
+ * the shown month is not the real current month, a "Back to this month" action appears below.
+ */
+@Composable
+fun MonthStepper(
+    monthYear: String,
+    onMonthChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    onReturnToCurrent: (() -> Unit)? = null
+) {
+    val ym = runCatching { java.time.YearMonth.parse(monthYear) }.getOrDefault(java.time.YearMonth.now())
+    Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            IconButton(onClick = { onMonthChange(ym.minusMonths(1).toString()) }) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous month")
+            }
+            Text(
+                ym.format(MONTH_STEPPER_FORMAT),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            IconButton(onClick = { onMonthChange(ym.plusMonths(1).toString()) }) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next month")
+            }
+        }
+        if (onReturnToCurrent != null && ym != java.time.YearMonth.now()) {
+            TextButton(onClick = onReturnToCurrent) { Text("Back to this month") }
+        }
     }
 }

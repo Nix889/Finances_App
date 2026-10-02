@@ -20,6 +20,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.myapplication.util.colorFromHex
+import com.example.myapplication.util.formatAmountInput
+import com.example.myapplication.util.parseAmountOrNull
 import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.Subcategory
 import com.example.myapplication.data.model.Transaction
@@ -161,7 +164,7 @@ fun WalletItem(
     onDelete: () -> Unit,
     onViewTransactions: () -> Unit
 ) {
-    val color = try { Color(android.graphics.Color.parseColor(wallet.colorHex)) } catch (e: Exception) { MaterialTheme.colorScheme.primary }
+    val color = colorFromHex(wallet.colorHex, MaterialTheme.colorScheme.primary)
     val isPrivacyMode = LocalPrivacyMode.current
 
     val anchorMonthStr = Instant.ofEpochMilli(wallet.creationTimestamp)
@@ -296,7 +299,9 @@ fun WalletEditDialog(
 ) {
     var name by remember { mutableStateOf(wallet?.name ?: "") }
     var isSavings by remember { mutableStateOf(wallet?.isSavings ?: false) }
-    var balance by remember { mutableStateOf(initialBalance.toString()) }
+    var balance by remember { mutableStateOf(formatAmountInput(initialBalance)) }
+    // Blank means 0; anything else must be a valid amount (a lone "." disables Save).
+    val parsedBalance = if (balance.isBlank()) 0.0 else parseAmountOrNull(balance, allowNegative = true)
     val colors = listOf(
         "#F44336", "#E91E63", "#9C27B0", "#673AB7", "#3F51B5", "#2196F3", "#03A9F4", "#00BCD4", "#009688", "#4CAF50",
         "#8BC34A", "#CDDC39", "#FFEB3B", "#FFC107", "#FF9800", "#FF5722", "#795548", "#9E9E9E", "#607D8B"
@@ -346,7 +351,7 @@ fun WalletEditDialog(
                         Surface(
                             modifier = Modifier.size(36.dp).clickable { selectedColor = color },
                             shape = RoundedCornerShape(18.dp),
-                            color = Color(android.graphics.Color.parseColor(color)),
+                            color = colorFromHex(color),
                             border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
                         ) {}
                     }
@@ -355,8 +360,8 @@ fun WalletEditDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(name, balance.toDoubleOrNull() ?: 0.0, selectedColor, isSavings) },
-                enabled = name.isNotBlank()
+                onClick = { onConfirm(name, parsedBalance ?: return@Button, selectedColor, isSavings) },
+                enabled = name.isNotBlank() && parsedBalance != null
             ) {
                 Text("Save")
             }

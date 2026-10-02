@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.myapplication.util.colorFromHex
+import com.example.myapplication.util.parseAmountOrNull
 import com.example.myapplication.LocalPrivacyMode
 import com.example.myapplication.data.model.EntrySource
 import com.example.myapplication.data.model.PotKind
@@ -288,7 +290,7 @@ private fun WalletSavingsSummary(wallet: Wallet, balance: Double, reserved: Doub
 
 @Composable
 private fun PotCard(pot: SavingPot, balance: Double, walletName: String, isPrivacyMode: Boolean, onClick: () -> Unit) {
-    val color = remember(pot.colorHex) { runCatching { Color(android.graphics.Color.parseColor(pot.colorHex)) }.getOrDefault(Color(0xFF4CAF50)) }
+    val color = remember(pot.colorHex) { colorFromHex(pot.colorHex, Color(0xFF4CAF50)) }
     val reached = isReached(pot, balance)
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
@@ -437,7 +439,7 @@ private fun PotAmountDialog(
 ) {
     var amountText by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
-    val amount = amountText.replace(',', '.').toDoubleOrNull()
+    val amount = parseAmountOrNull(amountText)
     val valid = amount != null && amount > 0.0 && (maxAmount == null || amount <= maxAmount + 0.004)
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -476,10 +478,10 @@ private fun PotEditDialog(
     var colorHex by remember { mutableStateOf(pot?.colorHex ?: POT_COLORS[9]) }
     var ruleType by remember { mutableStateOf(pot?.ruleType ?: PotRuleType.NONE) }
     var ruleText by remember { mutableStateOf(pot?.ruleValue?.takeIf { it > 0.0 }?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "") }
-    val ruleValue = ruleText.replace(',', '.').toDoubleOrNull()
+    val ruleValue = parseAmountOrNull(ruleText)
     val ruleValid = ruleType == PotRuleType.NONE || (ruleValue != null && ruleValue > 0.0 &&
         (ruleType == PotRuleType.MONTHLY_FIXED || ruleValue <= 100.0))
-    val target = targetText.replace(',', '.').toDoubleOrNull()
+    val target = parseAmountOrNull(targetText)
     val valid = ruleValid && name.isNotBlank() && walletId.isNotBlank() && (kind == PotKind.OPEN || (target != null && target > 0.0))
 
     AlertDialog(
@@ -562,7 +564,7 @@ private fun PotEditDialog(
                         Surface(
                             modifier = Modifier.size(32.dp).clickable { colorHex = c },
                             shape = RoundedCornerShape(16.dp),
-                            color = Color(android.graphics.Color.parseColor(c)),
+                            color = colorFromHex(c),
                             border = if (colorHex == c) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
                         ) {}
                     }

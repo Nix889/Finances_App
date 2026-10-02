@@ -35,6 +35,8 @@ These files provide "helper" functions used across the whole app:
 - **Category Icons**: `util/CategoryIcons.kt` maps icon names to vector icons.
 - **App Reset**: `util/AppReset.kt` does the full local wipe (used by "Forgot pattern?").
 - **Money Math**: `util/Money.kt` — Contains the `.round()` extension used for all math.
+- **Amount input**: `util/AmountParser.kt` (`parseAmountOrNull`, `formatAmountInput`) is the single rule for typed amounts (accepts `12.5` and `12,5`; junk returns null so Save stays disabled). Never use `toDoubleOrNull()` on an amount field.
+- **Colours from hex**: `util/ColorUtils.kt` (`colorFromHex`, `parseHexColorOrNull`); never call `android.graphics.Color.parseColor` on stored data.
 - **Shared UI Parts**: `ui/components/SharedComponents.kt` — Reusable buttons, cards, and headers.
 - **Navigation**: `ui/navigation/Screen.kt` — Defines the "routes" between different screens.
 
@@ -45,6 +47,6 @@ These files provide "helper" functions used across the whole app:
 - **Migrations**: `data/local/Migrations.kt`. Add a new `Migration` and append it to `ALL_MIGRATIONS` on every schema bump.
 - **Models**: `data/model/*.kt` (`MonthlyData.kt` holds the derived-balance logic).
 - **Legacy JSON import**: `data/repository/MigratingFinanceRepository.kt` wraps `RoomFinanceRepository` and does the one-time import of old JSON files.
-- **Tests**: unit - `MoneyTest`, `MonthlyDataTest`, `PatternSecurityTest`, `MathEvaluatorTest`, `TransactionDraftTest`, `TransactionImpactTest`, `BalanceChainTest`, `SavingContributionTest`, `BackupCodecTest`, `CurrencyConfigTest`, `SavingsMathTest`, `PotLinkTest`; instrumented (`app/src/androidTest`, need a device/emulator) - `RoomFinanceRepositoryTest` (in-memory Room), `SettingsRepositoryTest`, `SavingsRepositoryTest`, `MigrationTest`, `SavingsScreenTest`, `TransactionEntryScreenTest` (Compose, incl. focus, keypad size, landscape rail).
+- **Tests**: unit - `MoneyTest`, `MonthlyDataTest`, `PatternSecurityTest`, `MathEvaluatorTest`, `AmountParserTest`, `ColorUtilsTest`, `TransactionDraftTest`, `TransactionImpactTest`, `BalanceChainTest`, `BackupCodecTest`, `CurrencyConfigTest`, `SavingsMathTest`, `PotLinkTest`; instrumented (`app/src/androidTest`, need a device/emulator) - `RoomFinanceRepositoryTest` (in-memory Room), `SettingsRepositoryTest`, `SavingsRepositoryTest`, `MigrationTest`, `SavingsScreenTest`, `TransactionEntryScreenTest` (Compose, incl. focus, keypad size, landscape rail).
 - **SQL Queries**: `data/local/FinanceDao.kt` — Where the raw database commands live.
 - **Repository Implementation**: `data/repository/RoomFinanceRepository.kt` — Orchestrates how data is saved (including the "seed/roll forward" logic).

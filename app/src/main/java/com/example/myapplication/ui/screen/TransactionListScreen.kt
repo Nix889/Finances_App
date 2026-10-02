@@ -42,6 +42,7 @@ import com.example.myapplication.data.model.Wallet
 import com.example.myapplication.ui.viewmodel.FinanceViewModel
 import com.example.myapplication.ui.components.ConfirmDeleteDialog
 import com.example.myapplication.ui.components.EmptyState
+import com.example.myapplication.ui.components.MonthStepper
 import com.example.myapplication.ui.components.ExpenseColor
 import com.example.myapplication.ui.components.IncomeColor
 import com.example.myapplication.ui.components.SectionHeader
@@ -121,24 +122,11 @@ fun TransactionListScreen(
     ) { padding ->
         Column(modifier = Modifier.padding(padding)) {
             // Month selector
-            val ym = YearMonth.parse(monthYear)
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                IconButton(onClick = { viewModel.changeMonth(ym.minusMonths(1).toString()) }) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous month")
-                }
-                Text(
-                    ym.format(MONTH_FORMAT),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                IconButton(onClick = { viewModel.changeMonth(ym.plusMonths(1).toString()) }) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next month")
-                }
-            }
+            MonthStepper(
+                monthYear = monthYear,
+                onMonthChange = { viewModel.changeMonth(it) },
+                modifier = Modifier.padding(horizontal = 8.dp)
+            )
 
             // Search + filters button
             Row(
@@ -404,7 +392,6 @@ fun TransactionCard(
 
 private val CARD_DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM dd, HH:mm")
 private val DAY_HEADER_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d")
-private val MONTH_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy")
 
 /** transaction id -> lowercase text that search matches against (note, concept, label, wallet, subcategory, amount). */
 private fun buildSearchIndex(data: MonthlyData): Map<String, String> {
