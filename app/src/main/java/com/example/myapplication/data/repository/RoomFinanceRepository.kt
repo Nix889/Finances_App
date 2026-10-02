@@ -24,8 +24,6 @@ class RoomFinanceRepository(
 
     override fun getAllLoanTransactions(): Flow<List<Transaction>> = dao.getAllLoanTransactions()
 
-    override fun getAllSavingGoalTransactions(): Flow<List<Transaction>> = dao.getAllSavingGoalTransactions()
-
     override fun getSavingPots(): Flow<List<SavingPot>> = dao.getAllSavingPots()
     override fun getSavingEntries(): Flow<List<SavingEntry>> = dao.getAllSavingEntries()
     override fun getSavingEntriesForPot(potId: String): Flow<List<SavingEntry>> = dao.getSavingEntriesForPot(potId)
@@ -326,6 +324,7 @@ class RoomFinanceRepository(
             // Deleting a wallet's transfers changes the *other* wallet's balance too.
             val partnerRecalc = if (alsoDeleteTransactions) {
                 val removed = dao.getWalletTransactionsForRange(walletId, "0000-00", "9999-99")
+                dao.deleteSavingEntriesForWalletTransactions(walletId)
                 dao.deleteTransactionsForWallet(walletId)
                 recalculationStartMonths(removed.map { it to null }) - walletId
             } else emptyMap()
@@ -414,6 +413,16 @@ class RoomFinanceRepository(
         }
     }
 
+    override suspend fun insertTransactionsWithEntries(transactions: List<Transaction>, entries: Map<String, List<SavingEntry>>) {
+        db.withTransaction {
+            insertTransactionsInternal(transactions)
+            for (tx in transactions) {
+                dao.deleteSavingEntriesForTransaction(tx.id)
+                entries[tx.id]?.takeIf { it.isNotEmpty() }?.let { dao.insertSavingEntries(it) }
+            }
+        }
+    }
+
     private suspend fun insertTransactionsInternal(transactions: List<Transaction>) {
         db.withTransaction {
             val changes = mutableListOf<Pair<Transaction?, Transaction?>>()
@@ -437,6 +446,7 @@ class RoomFinanceRepository(
             val changes = mutableListOf<Pair<Transaction?, Transaction?>>()
             for (id in transactionIds) {
                 val original = dao.getTransactionById(id) ?: continue
+                dao.deleteSavingEntriesForTransaction(id)
                 dao.deleteTransactionById(id)
                 changes.add(original to null)
             }

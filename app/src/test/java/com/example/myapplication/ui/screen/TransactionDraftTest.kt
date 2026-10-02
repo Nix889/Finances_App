@@ -107,11 +107,11 @@ class TransactionDraftTest {
 
     @Test
     fun `loan keeps person and clears category`() {
-        val d = validExpense().apply { type = TransactionType.LOAN_TAKEN; personId = "p1"; savingGoalId = "g1" }
+        val d = validExpense().apply { type = TransactionType.LOAN_TAKEN; personId = "p1"; savingPotId = "g1" }
         val tx = d.toTransaction()
         assertEquals("", tx.categoryId)
         assertEquals("p1", tx.personId)
-        assertNull("loans never link to a saving goal", tx.savingGoalId)
+        assertNull("loans never link to a saving pot", tx.savingPotId)
     }
 
     @Test
@@ -180,7 +180,7 @@ class TransactionDraftTest {
     fun `saver round trips a batch of drafts`() {
         val list = mutableStateListOf(
             validExpense(),
-            validExpense().apply { type = TransactionType.TRANSFER; toWalletId = "w2"; savingGoalId = "g1"; subCategoryId = null }
+            validExpense().apply { type = TransactionType.TRANSFER; toWalletId = "w2"; savingPotId = "g1"; subCategoryId = null }
         )
         val saved = with(TransactionDraftListSaver) { SaverScope { true }.save(list) }
         assertNotNull(saved)
@@ -190,7 +190,7 @@ class TransactionDraftTest {
         assertEquals("s1", restored[0].subCategoryId)
         assertEquals(TransactionType.TRANSFER, restored[1].type)
         assertEquals("w2", restored[1].toWalletId)
-        assertEquals("g1", restored[1].savingGoalId)
+        assertEquals("g1", restored[1].savingPotId)
         assertNull(restored[1].subCategoryId) // null survives as null
     }
 }

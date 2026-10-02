@@ -72,14 +72,14 @@ class SavingsRepositoryTest {
         repo.insertTransaction(
             Transaction(
                 id = "t1", amount = 10.0, note = "", dateTimestamp = 1_767_225_600_000L, categoryId = "c",
-                walletId = "S", type = TransactionType.EXPENSE, savingGoalId = "g1"
+                walletId = "S", type = TransactionType.EXPENSE, savingPotId = "g1"
             )
         )
         assertEquals(true, repo.legacySavingRowCount().first() > 0)
         repo.startFreshSavings()
         assertEquals(0, repo.legacySavingRowCount().first())
         val tx = db.financeDao().getTransactionById("t1")!!
-        assertNull(tx.savingGoalId)
+        assertNull(tx.savingPotId)
         assertEquals(10.0, tx.amount, 0.0)
     }
 
@@ -102,5 +102,57 @@ class SavingsRepositoryTest {
         assertEquals(false, db.financeDao().getWalletById("S")!!.isSavings)
         repo.setWalletSavings("S", true)
         assertEquals(true, db.financeDao().getWalletById("S")!!.isSavings)
+    }
+
+    private fun tx(id: String, amount: Double = 100.0) = Transaction(
+        id = id, amount = amount, note = "", dateTimestamp = 1_767_225_600_000L, categoryId = "c",
+        walletId = "S", type = TransactionType.EXPENSE
+    )
+
+    @Test
+    fun entriesLinkedToATransactionAreReplacedOnEdit() = runBlocking {
+        repo.saveSavingPot(pot("p1"))
+        repo.insertTransactionsWithEntries(listOf(tx("t1")), mapOf("t1" to listOf(entry("e1", "p1", -40.0, txId = "t1"))))
+        assertEquals(-40.0, repo.getSavingPotBalance("p1"), 0.0)
+        // edit: the transaction now takes 25 from the pot
+        repo.insertTransactionsWithEntries(listOf(tx("t1", 90.0)), mapOf("t1" to listOf(entry("e2", "p1", -25.0, txId = "t1"))))
+        assertEquals(-25.0, repo.getSavingPotBalance("p1"), 0.0)
+        // edit again with no pot: entries disappear
+        repo.insertTransactionsWithEntries(listOf(tx("t1", 90.0)), emptyMap())
+        assertEquals(0.0, repo.getSavingPotBalance("p1"), 0.0)
+    }
+
+    @Test
+    fun deletingATransactionRemovesItsEntries() = runBlocking {
+        repo.saveSavingPot(pot("p1"))
+        repo.addSavingEntry(entry("manual", "p1", 200.0))
+        repo.insertTransactionsWithEntries(listOf(tx("t1")), mapOf("t1" to listOf(entry("e1", "p1", -40.0, txId = "t1"))))
+        repo.deleteTransaction("t1")
+        assertEquals(200.0, repo.getSavingPotBalance("p1"), 0.0)
+        assertEquals(listOf("manual"), repo.getSavingEntries().first().map { it.id })
+    }
+
+    @Test
+    fun undoingADeleteRestoresTheTransactionAndItsEntries() = runBlocking {
+        repo.saveSavingPot(pot("p1"))
+        val original = tx("t1")
+        val linked = listOf(entry("e1", "p1", -40.0, txId = "t1"))
+        repo.insertTransactionsWithEntries(listOf(original), mapOf("t1" to linked))
+        repo.deleteTransaction("t1")
+        assertEquals(0.0, repo.getSavingPotBalance("p1"), 0.0)
+        repo.insertTransactionsWithEntries(listOf(original), mapOf("t1" to linked))
+        assertEquals(-40.0, repo.getSavingPotBalance("p1"), 0.0)
+    }
+
+    @Test
+    fun deletingAWalletWithTransactionsRemovesTheirEntries() = runBlocking {
+        repo.addWallet(Wallet("T", "Other", "#000", "Wallet", 0L, 0.0, false), 0.0, "2026-01")
+        repo.saveSavingPot(pot("p1"))
+        repo.insertTransactionsWithEntries(
+            listOf(tx("t1").copy(walletId = "T")),
+            mapOf("t1" to listOf(entry("e1", "p1", 55.0, txId = "t1")))
+        )
+        repo.deleteWallet("T", alsoDeleteTransactions = true)
+        assertEquals(0.0, repo.getSavingPotBalance("p1"), 0.0)
     }
 }

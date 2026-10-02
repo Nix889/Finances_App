@@ -4,6 +4,7 @@ import com.example.myapplication.data.model.PotKind
 import com.example.myapplication.data.model.PotRuleType
 import com.example.myapplication.data.model.SavingEntry
 import com.example.myapplication.data.model.SavingPot
+import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.model.EntrySource
 import com.example.myapplication.util.round
 
@@ -126,4 +127,92 @@ fun plannedSavings(pots: List<SavingPot>): Double =
 fun availableToSave(spendableBalance: Double, expenseBudget: Double, expensesThisMonth: Double): Double {
     val remainingBudget = maxOf(0.0, expenseBudget - expensesThisMonth)
     return maxOf(0.0, (spendableBalance - remainingBudget).round())
+}
+
+// ---------------------------------------------------------------------------------------------
+// Linking transactions to pots
+// ---------------------------------------------------------------------------------------------
+
+/** Marks a transaction whose deposit is divided across all pots of the wallet ("Split across pots"). */
+const val SPLIT_ACROSS_POTS = "__split__"
+
+enum class PotLinkMode {
+    /** The transaction does not interact with savings pots. */
+    NONE,
+    /** Money enters a savings wallet; the user can reserve it for a pot (or split it). */
+    DEPOSIT,
+    /** Money leaves a savings wallet; if it eats into reserved money the user picks the pot it comes from. */
+    WITHDRAW
+}
+
+/**
+ * Which pot interaction a transaction has, from the type and whether its source / destination
+ * wallets are savings wallets. For transfers [sourceIsSavings] is the source wallet and
+ * [destIsSavings] the destination; for every other type only the transaction's own wallet
+ * ([sourceIsSavings]) matters. A transfer between two savings wallets is handled on the Savings
+ * screen instead (Reserve / Release), so it has no link.
+ */
+fun potLinkMode(
+    type: TransactionType,
+    sourceIsSavings: Boolean,
+    destIsSavings: Boolean
+): PotLinkMode = when (type) {
+    TransactionType.INCOME,
+    TransactionType.ADJUSTMENT ->
+        if (sourceIsSavings) PotLinkMode.DEPOSIT else PotLinkMode.NONE
+    TransactionType.EXPENSE,
+    TransactionType.LOAN_GIVEN ->
+        if (sourceIsSavings) PotLinkMode.WITHDRAW else PotLinkMode.NONE
+    TransactionType.LOAN_TAKEN -> PotLinkMode.NONE
+    TransactionType.TRANSFER -> when {
+        destIsSavings && !sourceIsSavings -> PotLinkMode.DEPOSIT
+        sourceIsSavings && !destIsSavings -> PotLinkMode.WITHDRAW
+        else -> PotLinkMode.NONE
+    }
+}
+
+/** One change to a pot's balance caused by a transaction. */
+data class PotEntryPlan(val potId: String, val amount: Double, val source: EntrySource)
+
+/**
+ * Entries a transaction should produce.
+ *
+ * @param pots active pots of the savings wallet involved
+ * @param balances current pot balances **excluding** entries this transaction already produced
+ *        (when editing) so the plan is computed as if the transaction were new
+ * @param walletBalanceBefore / [reservedBefore] the savings wallet's balance and reserved amount
+ *        before this transaction (again excluding its own earlier effects)
+ * @param selected a pot id, [SPLIT_ACROSS_POTS], or null for "no pot"
+ */
+fun planPotEntries(
+    mode: PotLinkMode,
+    type: TransactionType,
+    amount: Double,
+    selected: String?,
+    pots: List<SavingPot>,
+    balances: Map<String, Double>,
+    walletBalanceBefore: Double,
+    reservedBefore: Double
+): List<PotEntryPlan> {
+    if (amount <= 0.0 || selected == null) return emptyList()
+    val active = pots.filter { !it.archived }
+    return when (mode) {
+        PotLinkMode.NONE -> emptyList()
+        PotLinkMode.DEPOSIT -> {
+            val source = if (type == TransactionType.TRANSFER) EntrySource.ALLOCATION else EntrySource.GAIN
+            if (selected == SPLIT_ACROSS_POTS) {
+                proportionalSplit(amount, active, balances).filterValues { it > 0.0 }.map { (id, part) -> PotEntryPlan(id, part, source) }
+            } else if (active.any { it.id == selected }) {
+                listOf(PotEntryPlan(selected, amount.round(), source))
+            } else emptyList()
+        }
+        PotLinkMode.WITHDRAW -> {
+            if (selected == SPLIT_ACROSS_POTS || active.none { it.id == selected }) return emptyList()
+            val guard = outflowGuard(walletBalanceBefore, reservedBefore, amount)
+            if (guard is OutflowGuard.DipsIntoPots) {
+                val take = minOf(guard.dip, maxOf(0.0, balances[selected] ?: 0.0)).round()
+                if (take > 0.0) listOf(PotEntryPlan(selected, -take, EntrySource.WITHDRAWAL)) else emptyList()
+            } else emptyList()
+        }
+    }
 }

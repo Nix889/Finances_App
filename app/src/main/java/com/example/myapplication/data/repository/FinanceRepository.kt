@@ -19,8 +19,6 @@ import kotlinx.coroutines.flow.Flow
 interface FinanceRepository {
     fun getMonthlyData(monthYear: String): Flow<MonthlyData>
     fun getAllLoanTransactions(): Flow<List<Transaction>>
-    fun getAllSavingGoalTransactions(): Flow<List<Transaction>>
-
     // ---- Saving pots ------------------------------------------------------------------------
     fun getSavingPots(): Flow<List<SavingPot>>
     fun getSavingEntries(): Flow<List<SavingEntry>>
@@ -79,6 +77,12 @@ interface FinanceRepository {
 
     suspend fun insertTransaction(transaction: Transaction)
     suspend fun insertTransactions(transactions: List<Transaction>)
+
+    /**
+     * Inserts/updates [transactions] and replaces the pot entries linked to each of them with
+     * `entries[transaction.id]` (none when absent), all in one transaction.
+     */
+    suspend fun insertTransactionsWithEntries(transactions: List<Transaction>, entries: Map<String, List<SavingEntry>>)
     suspend fun deleteTransaction(transactionId: String)
     suspend fun deleteTransactions(transactionIds: List<String>)
     suspend fun getTransactionById(transactionId: String): Transaction?

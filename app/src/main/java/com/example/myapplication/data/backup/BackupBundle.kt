@@ -70,7 +70,7 @@ object BackupCodec {
 
     /**
      * CSV of the transactions of [monthYear] ("yyyy-MM") or of all months when null, newest first.
-     * Columns: date, time, type, amount, wallet, category, subcategory, person, concept, note, goal.
+     * Columns: date, time, type, amount, wallet, category, subcategory, person, concept, note, pot.
      * Transfers show the destination wallet in the category column.
      */
     fun toCsv(bundle: BackupBundle, monthYear: String?, zone: ZoneId = ZoneId.systemDefault()): String {
@@ -79,14 +79,14 @@ object BackupCodec {
         val subcategories = bundle.subcategories.associate { it.id to it.name } +
             bundle.savingCategories.associate { it.id to it.name }
         val persons = bundle.persons.associate { it.id to it.name }
-        val goals = bundle.savingGoals.associate { it.id to it.name }
+        val pots = bundle.savingPots.associate { it.id to it.name }
 
         val rows = bundle.transactions
             .filter { monthYear == null || it.monthYear == monthYear }
             .sortedByDescending { it.dateTimestamp }
 
         return buildString {
-            append("date,time,type,amount,wallet,category,subcategory,person,concept,note,goal\n")
+            append("date,time,type,amount,wallet,category,subcategory,person,concept,note,pot\n")
             rows.forEach { tx ->
                 val moment = Instant.ofEpochMilli(tx.dateTimestamp).atZone(zone)
                 val category = if (tx.type.name == "TRANSFER") wallets[tx.categoryId].orEmpty() else categories[tx.categoryId].orEmpty()
@@ -102,7 +102,7 @@ object BackupCodec {
                         persons[tx.personId].orEmpty(),
                         tx.concept,
                         tx.note,
-                        goals[tx.savingGoalId].orEmpty()
+                        pots[tx.savingPotId].orEmpty()
                     ).joinToString(",") { csvEscape(it) }
                 )
                 append('\n')

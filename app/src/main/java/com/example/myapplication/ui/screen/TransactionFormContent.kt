@@ -37,6 +37,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.data.model.*
+import com.example.myapplication.data.savings.OutflowGuard
+import com.example.myapplication.data.savings.PotLinkMode
+import com.example.myapplication.data.savings.SPLIT_ACROSS_POTS
+import com.example.myapplication.data.savings.outflowGuard
 import com.example.myapplication.ui.components.*
 import com.example.myapplication.ui.viewmodel.FinanceViewModel
 import com.example.myapplication.util.CategoryIcons
@@ -55,7 +59,7 @@ class TransactionDraft(
     initialPersonId: String = "",
     initialCategoryId: String = "",
     initialSubCategoryId: String? = null,
-    initialSavingGoalId: String? = null,
+    initialSavingPotId: String? = null,
     initialAmount: String = "",
     initialConcept: String = "",
     initialNote: String = "",
@@ -67,7 +71,7 @@ class TransactionDraft(
     var personId by mutableStateOf(initialPersonId)
     var categoryId by mutableStateOf(initialCategoryId)
     var subCategoryId by mutableStateOf(initialSubCategoryId)
-    var savingGoalId by mutableStateOf(initialSavingGoalId)
+    var savingPotId by mutableStateOf(initialSavingPotId)
     var amountExpression by mutableStateOf(initialAmount)
     var concept by mutableStateOf(initialConcept)
     var note by mutableStateOf(initialNote)
@@ -116,13 +120,13 @@ class TransactionDraft(
         )
         return when (type) {
             TransactionType.TRANSFER -> common.copy(
-                categoryId = toWalletId, personId = null, subCategoryId = null, savingGoalId = null
+                categoryId = toWalletId, personId = null, subCategoryId = null, savingPotId = savingPotId
             )
             TransactionType.LOAN_GIVEN, TransactionType.LOAN_TAKEN -> common.copy(
-                categoryId = "", personId = personId, subCategoryId = null, savingGoalId = null
+                categoryId = "", personId = personId, subCategoryId = null, savingPotId = null
             )
             else -> common.copy(
-                categoryId = categoryId, personId = null, subCategoryId = subCategoryId, savingGoalId = savingGoalId
+                categoryId = categoryId, personId = null, subCategoryId = subCategoryId, savingPotId = savingPotId
             )
         }
     }
@@ -136,7 +140,7 @@ class TransactionDraft(
             initialCategoryId = if (tx.type == TransactionType.TRANSFER ||
                 tx.type == TransactionType.LOAN_GIVEN || tx.type == TransactionType.LOAN_TAKEN) "" else tx.categoryId,
             initialSubCategoryId = tx.subCategoryId,
-            initialSavingGoalId = tx.savingGoalId,
+            initialSavingPotId = tx.savingPotId,
             initialAmount = BigDecimal.valueOf(tx.amount).stripTrailingZeros().toPlainString(),
             initialConcept = tx.concept,
             initialNote = tx.note,
@@ -147,7 +151,7 @@ class TransactionDraft(
 
 private fun draftToList(d: TransactionDraft): List<Any> = listOf(
     d.type.name, d.walletId, d.toWalletId, d.personId, d.categoryId, d.subCategoryId ?: "",
-    d.savingGoalId ?: "", d.amountExpression, d.concept, d.note, d.dateTimestamp
+    d.savingPotId ?: "", d.amountExpression, d.concept, d.note, d.dateTimestamp
 )
 
 private fun draftFromList(l: List<Any>) = TransactionDraft(
@@ -157,7 +161,7 @@ private fun draftFromList(l: List<Any>) = TransactionDraft(
     initialPersonId = l[3] as String,
     initialCategoryId = l[4] as String,
     initialSubCategoryId = (l[5] as String).ifEmpty { null },
-    initialSavingGoalId = (l[6] as String).ifEmpty { null },
+    initialSavingPotId = (l[6] as String).ifEmpty { null },
     initialAmount = l[7] as String,
     initialConcept = l[8] as String,
     initialNote = l[9] as String,
@@ -246,6 +250,22 @@ fun TransactionFormContent(
     }
 
     val tendencyAmount = rememberTendencyAmount(draft, viewModel)
+
+    val allPots by viewModel.savingPots.collectAsState()
+    val potBalancesNow by viewModel.potBalances.collectAsState()
+    val allEntries by viewModel.savingEntries.collectAsState()
+    val reservedByWallet by viewModel.walletReserved.collectAsState()
+    val potContext = potLinkContext(draft, monthlyData, allPots, potBalancesNow, allEntries, reservedByWallet, original)
+    // A pot choice that no longer applies (wallet or type changed) is dropped.
+    LaunchedEffect(potContext.mode, potContext.potWalletId) {
+        val chosen = draft.savingPotId
+        if (chosen != null && (potContext.mode == PotLinkMode.NONE ||
+                (chosen != SPLIT_ACROSS_POTS && potContext.pots.none { it.id == chosen }) ||
+                (chosen == SPLIT_ACROSS_POTS && potContext.mode == PotLinkMode.WITHDRAW))
+        ) {
+            draft.savingPotId = null
+        }
+    }
 
     val formattedDate = remember(draft.dateTimestamp) {
         LocalDateTime.ofInstant(Instant.ofEpochMilli(draft.dateTimestamp), ZoneId.systemDefault())
@@ -418,33 +438,8 @@ fun TransactionFormContent(
                 WalletSelectorRow(monthlyData, monthlyData.wallets, draft.walletId) { draft.walletId = it }
             }
 
-            // 2b. Optional saving goal link (not for loans)
-            if (draft.type != TransactionType.LOAN_GIVEN && draft.type != TransactionType.LOAN_TAKEN) {
-                val goals = monthlyData.savingGoals.filter {
-                    // Under the Savings category, only offer goals of the chosen savings subcategory.
-                    draft.categoryId != "cat_savings_system" || it.savingCategoryId == draft.subCategoryId
-                }
-                if (goals.isNotEmpty()) {
-                    Text("Savings goal (optional)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        item {
-                            FilterChip(
-                                selected = draft.savingGoalId == null,
-                                onClick = { draft.savingGoalId = null },
-                                label = { Text("None") }
-                            )
-                        }
-                        items(goals) { goal ->
-                            FilterChip(
-                                selected = draft.savingGoalId == goal.id,
-                                onClick = { draft.savingGoalId = goal.id },
-                                label = { Text(goal.name) },
-                                leadingIcon = { Icon(Icons.Default.Savings, null, Modifier.size(18.dp)) }
-                            )
-                        }
-                    }
-                }
-            }
+            // 2b. Saving pots: reserve a deposit for a pot, or say which pot a withdrawal comes from
+            PotLinkSection(draft, potContext, monthlyData)
 
             // 3. Date & Time (collapsed into a summary row)
             CollapsibleSection(
@@ -698,13 +693,6 @@ fun presetConceptName(draft: TransactionDraft, monthlyData: MonthlyData): String
     }
 }
 
-/** Balance effect of a transaction on one wallet. */
-private fun effectOn(walletId: String, type: TransactionType, from: String, to: String, amount: Double): Double = when (type) {
-    TransactionType.INCOME, TransactionType.LOAN_TAKEN, TransactionType.ADJUSTMENT -> if (from == walletId) amount else 0.0
-    TransactionType.EXPENSE, TransactionType.LOAN_GIVEN -> if (from == walletId) -amount else 0.0
-    TransactionType.TRANSFER -> (if (from == walletId) -amount else 0.0) + (if (to == walletId) amount else 0.0)
-}
-
 /** "Cash: $120.00 -> $70.00" lines for both wallets, plus a non-blocking overdraft warning. */
 @Composable
 private fun TransferPreview(draft: TransactionDraft, monthlyData: MonthlyData, original: Transaction?) {
@@ -784,6 +772,93 @@ private fun CollapsibleSection(
             AnimatedVisibility(visible = expanded) {
                 Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) { content() }
             }
+        }
+    }
+}
+
+/**
+ * Pot controls under the wallet picker. Deposits into a savings wallet offer "reserve for a pot";
+ * spending from one asks "which pot?" - but only when the amount really eats into reserved money.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PotLinkSection(draft: TransactionDraft, ctx: PotLinkContext, monthlyData: MonthlyData) {
+    if (ctx.mode == PotLinkMode.NONE) return
+    val amount = draft.evaluatedAmount
+    val wallet = ctx.walletName.orEmpty()
+
+    if (ctx.mode == PotLinkMode.DEPOSIT) {
+        Text("Reserve for a pot (optional)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        if (ctx.pots.isEmpty()) {
+            Text(
+                "$wallet has no pots yet. Create one on the Savings screen to reserve money for it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            return
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                FilterChip(selected = draft.savingPotId == null, onClick = { draft.savingPotId = null }, label = { Text("None") })
+            }
+            items(ctx.pots) { pot ->
+                FilterChip(
+                    selected = draft.savingPotId == pot.id,
+                    onClick = { draft.savingPotId = pot.id },
+                    label = { Text(pot.name) },
+                    leadingIcon = { Icon(Icons.Default.Savings, null, Modifier.size(18.dp)) }
+                )
+            }
+            if (ctx.pots.size >= 2) {
+                item {
+                    FilterChip(
+                        selected = draft.savingPotId == SPLIT_ACROSS_POTS,
+                        onClick = { draft.savingPotId = SPLIT_ACROSS_POTS },
+                        label = { Text("Split across pots") }
+                    )
+                }
+            }
+        }
+        val plan = ctx.plan(draft)
+        if (plan.isNotEmpty()) {
+            val names = ctx.pots.associate { it.id to it.name }
+            Text(
+                plan.joinToString(" · ") { "${formatCurrency(it.amount)} to ${names[it.potId].orEmpty()}" },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+    } else {
+        val guard = outflowGuard(ctx.walletBalanceBefore, ctx.reservedBefore, amount)
+        if (guard !is OutflowGuard.DipsIntoPots) return
+        Text(
+            "This takes ${formatCurrency(guard.dip)} out of money reserved in $wallet's pots.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+            fontWeight = FontWeight.Bold
+        )
+        Text("Take from which pot?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                FilterChip(selected = draft.savingPotId == null, onClick = { draft.savingPotId = null }, label = { Text("Don't adjust pots") })
+            }
+            items(ctx.pots.filter { (ctx.balances[it.id] ?: 0.0) > 0.0 }) { pot ->
+                FilterChip(
+                    selected = draft.savingPotId == pot.id,
+                    onClick = { draft.savingPotId = pot.id },
+                    label = { Text("${pot.name} (${formatCurrency(ctx.balances[pot.id] ?: 0.0)})") },
+                    leadingIcon = { Icon(Icons.Default.Savings, null, Modifier.size(18.dp)) }
+                )
+            }
+        }
+        val plan = ctx.plan(draft)
+        if (plan.isNotEmpty()) {
+            val names = ctx.pots.associate { it.id to it.name }
+            Text(
+                plan.joinToString(" · ") { "${formatCurrency(-it.amount)} released from ${names[it.potId].orEmpty()}" },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary
+            )
         }
     }
 }

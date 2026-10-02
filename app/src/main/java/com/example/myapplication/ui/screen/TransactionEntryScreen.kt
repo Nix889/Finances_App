@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import com.example.myapplication.data.model.MonthlyData
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.TransactionType
+import com.example.myapplication.data.savings.PotEntryPlan
+import com.example.myapplication.data.savings.PotLinkMode
 import com.example.myapplication.data.settings.KeypadAlignment
 import com.example.myapplication.data.settings.LocalAppSettings
 import com.example.myapplication.data.settings.RailSide
@@ -90,6 +92,10 @@ fun TransactionEntryScreen(
     val isEditing = transactionId != null
     val seedId = transactionId ?: duplicateId
     val monthlyData by viewModel.monthlyData.collectAsState()
+    val allPots by viewModel.savingPots.collectAsState()
+    val potBalancesNow by viewModel.potBalances.collectAsState()
+    val allEntries by viewModel.savingEntries.collectAsState()
+    val reservedByWallet by viewModel.walletReserved.collectAsState()
 
     // Wait for the source transaction to be available, then freeze a copy of it.
     var seed by remember { mutableStateOf<Transaction?>(null) }
@@ -157,6 +163,18 @@ fun TransactionEntryScreen(
     // Always show the strip again when the user changes page or the batch size changes.
     LaunchedEffect(pagerState.currentPage, drafts.size) { stripOffsetPx = 0f }
 
+    // How a draft interacts with saving pots (deposit / withdrawal) given the current balances.
+    fun linkFor(draft: TransactionDraft, base: Transaction?) =
+        potLinkContext(draft, monthlyData, allPots, potBalancesNow, allEntries, reservedByWallet, base)
+
+    // The transaction row to store: the pot choice is kept only when it actually applies.
+    fun buildTransaction(draft: TransactionDraft, base: Transaction?): Pair<Transaction, List<PotEntryPlan>> {
+        val ctx = linkFor(draft, base)
+        val tx = draft.toTransaction(base, presetConceptName(draft, monthlyData))
+            .let { if (ctx.mode == PotLinkMode.NONE) it.copy(savingPotId = null) else it }
+        return tx to ctx.plan(draft)
+    }
+
     fun save() {
         if (isSubmitting) return
         if (isEditing) {
@@ -164,15 +182,14 @@ fun TransactionEntryScreen(
             val draft = drafts[0]
             if (!draft.isValid) return
             isSubmitting = true
-            viewModel.updateTransaction(
-                draft.toTransaction(base, presetConceptName(draft, monthlyData)),
-                original = base
-            )
+            val (tx, plan) = buildTransaction(draft, base)
+            viewModel.updateTransaction(tx, original = base, potPlan = plan)
         } else {
             val valid = drafts.filter { it.isValid }
             if (valid.isEmpty()) return
             isSubmitting = true
-            viewModel.addTransactions(valid.map { it.toTransaction(fallbackConcept = presetConceptName(it, monthlyData)) })
+            val built = valid.map { buildTransaction(it, null) }
+            viewModel.addTransactions(built.map { it.first }, built.associate { (tx, plan) -> tx.id to plan })
             valid.last().let { defaults.remember(it.walletId, it.type) }
         }
         onNavigateBack()
@@ -183,7 +200,8 @@ fun TransactionEntryScreen(
         val page = pagerState.currentPage
         val draft = drafts.getOrNull(page) ?: return
         if (!draft.isValid) return
-        viewModel.addTransactions(listOf(draft.toTransaction(fallbackConcept = presetConceptName(draft, monthlyData))))
+        val (tx, plan) = buildTransaction(draft, null)
+        viewModel.addTransactions(listOf(tx), mapOf(tx.id to plan))
         defaults.remember(draft.walletId, draft.type)
         drafts[page] = newDraft()
         stripOffsetPx = 0f

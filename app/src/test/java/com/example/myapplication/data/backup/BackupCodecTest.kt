@@ -87,7 +87,7 @@ class BackupCodecTest {
     @Test
     fun `csv has header and newest first rows`() {
         val csv = BackupCodec.toCsv(sample(), monthYear = null, zone = zone).trim().lines()
-        assertEquals("date,time,type,amount,wallet,category,subcategory,person,concept,note,goal", csv[0])
+        assertEquals("date,time,type,amount,wallet,category,subcategory,person,concept,note,pot", csv[0])
         assertEquals(4, csv.size)
         assertTrue("newest first", csv[1].startsWith("2026-02-01"))
         assertTrue(csv[3].startsWith("2026-01-01"))

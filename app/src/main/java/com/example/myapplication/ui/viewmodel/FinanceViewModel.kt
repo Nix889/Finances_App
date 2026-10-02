@@ -12,6 +12,7 @@ import com.example.myapplication.data.model.EntrySource
 import com.example.myapplication.data.model.PotKind
 import com.example.myapplication.data.model.SavingEntry
 import com.example.myapplication.data.model.SavingPot
+import com.example.myapplication.data.savings.PotEntryPlan
 import com.example.myapplication.data.savings.potBalances
 import com.example.myapplication.data.savings.walletReserved
 import com.example.myapplication.util.formatCurrency
@@ -210,11 +211,6 @@ class FinanceViewModel(
             postMessage("Savings reset. Create your first pot.")
         }
     }
-
-    /** goalId -> all-time net amount contributed by transactions linked to that goal. */
-    val savingGoalContributions: StateFlow<Map<String, Double>> = repository.getAllSavingGoalTransactions()
-        .map { it.savedPerGoal() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     fun changeMonth(monthYear: String) {
         _currentMonthYear.value = monthYear
@@ -437,7 +433,7 @@ class FinanceViewModel(
         concept: String = "",
         subCategoryId: String? = null,
         timestamp: Long = System.currentTimeMillis(),
-        savingGoalId: String? = null
+        savingPotId: String? = null
     ) {
         viewModelScope.launch {
             val roundedAmount = amount.round()
@@ -451,7 +447,7 @@ class FinanceViewModel(
                 personId = personId,
                 concept = concept,
                 subCategoryId = subCategoryId,
-                savingGoalId = savingGoalId
+                savingPotId = savingPotId
             )
             repository.insertTransaction(newTransaction)
         }
@@ -460,17 +456,33 @@ class FinanceViewModel(
     fun deleteTransaction(transactionId: String) {
         viewModelScope.launch {
             val original = repository.getTransactionById(transactionId) ?: return@launch
+            val linkedEntries = repository.getSavingEntriesForTransaction(transactionId)
             repository.deleteTransaction(transactionId)
             _undoEvents.tryEmit(UndoEvent("Transaction deleted") {
-                viewModelScope.launch { repository.insertTransaction(original) }
+                viewModelScope.launch {
+                    repository.insertTransactionsWithEntries(listOf(original), mapOf(original.id to linkedEntries))
+                }
             })
         }
     }
 
-    fun addTransactions(transactions: List<Transaction>) {
+    /** Turns planned pot changes for [tx] into stored entries dated like the transaction. */
+    private fun entriesFor(tx: Transaction, plans: List<PotEntryPlan>): List<SavingEntry> {
+        val month = java.time.Instant.ofEpochMilli(tx.dateTimestamp).atZone(java.time.ZoneId.systemDefault())
+            .let { YearMonth.from(it).toString() }
+        return plans.map {
+            SavingEntry(
+                potId = it.potId, amount = it.amount, timestamp = tx.dateTimestamp, monthYear = month,
+                source = it.source, note = tx.concept, transactionId = tx.id
+            )
+        }
+    }
+
+    /** @param potPlans pot entries to create per transaction id (from the entry form's pot choice). */
+    fun addTransactions(transactions: List<Transaction>, potPlans: Map<String, List<PotEntryPlan>> = emptyMap()) {
         viewModelScope.launch {
             val rounded = transactions.map { it.copy(amount = it.amount.round()) }
-            repository.insertTransactions(rounded)
+            repository.insertTransactionsWithEntries(rounded, rounded.associate { it.id to entriesFor(it, potPlans[it.id].orEmpty()) })
             val ids = rounded.map { it.id }
             _undoEvents.tryEmit(UndoEvent(if (ids.size == 1) "Transaction saved" else "${ids.size} transactions saved") {
                 viewModelScope.launch { repository.deleteTransactions(ids) }
@@ -502,13 +514,23 @@ class FinanceViewModel(
     }
 
     /** @param original the row before the edit; when given, an Undo is offered that restores it. */
-    fun updateTransaction(updatedTransaction: Transaction, original: Transaction? = null) {
+    fun updateTransaction(
+        updatedTransaction: Transaction,
+        original: Transaction? = null,
+        potPlan: List<PotEntryPlan> = emptyList()
+    ) {
         viewModelScope.launch {
             val finalTransaction = updatedTransaction.copy(amount = updatedTransaction.amount.round())
-            repository.insertTransaction(finalTransaction)
+            val originalEntries = original?.let { repository.getSavingEntriesForTransaction(it.id) }.orEmpty()
+            repository.insertTransactionsWithEntries(
+                listOf(finalTransaction),
+                mapOf(finalTransaction.id to entriesFor(finalTransaction, potPlan))
+            )
             if (original != null) {
                 _undoEvents.tryEmit(UndoEvent("Changes saved") {
-                    viewModelScope.launch { repository.insertTransaction(original) }
+                    viewModelScope.launch {
+                        repository.insertTransactionsWithEntries(listOf(original), mapOf(original.id to originalEntries))
+                    }
                 })
             }
         }

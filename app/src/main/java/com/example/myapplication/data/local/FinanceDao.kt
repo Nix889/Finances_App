@@ -91,6 +91,12 @@ interface FinanceDao {
     @Query("SELECT * FROM saving_entries WHERE transactionId = :transactionId")
     suspend fun getSavingEntriesForTransaction(transactionId: String): List<SavingEntry>
 
+    @Query(
+        "DELETE FROM saving_entries WHERE transactionId IN " +
+            "(SELECT id FROM transactions WHERE walletId = :walletId OR (type = 'TRANSFER' AND categoryId = :walletId))"
+    )
+    suspend fun deleteSavingEntriesForWalletTransactions(walletId: String)
+
     @Query("DELETE FROM saving_entries WHERE id = :id")
     suspend fun deleteSavingEntryById(id: String)
 
@@ -143,9 +149,6 @@ interface FinanceDao {
     @Query("DELETE FROM categories") suspend fun clearCategories()
     @Query("DELETE FROM persons") suspend fun clearPersons()
     @Query("DELETE FROM wallets") suspend fun clearWallets()
-
-    @Query("SELECT * FROM transactions WHERE savingGoalId IS NOT NULL")
-    fun getAllSavingGoalTransactions(): Flow<List<Transaction>>
 
     @Query("SELECT * FROM transactions WHERE monthYear BETWEEN :startMonthYear AND :endMonthYear")
     fun getTransactionsForRange(startMonthYear: String, endMonthYear: String): Flow<List<Transaction>>

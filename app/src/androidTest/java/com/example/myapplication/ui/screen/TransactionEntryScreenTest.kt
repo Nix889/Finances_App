@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.unit.dp
 import com.example.myapplication.data.settings.AppSettings
 import com.example.myapplication.data.settings.KeypadSize
@@ -144,5 +146,38 @@ class TransactionEntryScreenTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Amount, zero dollars").assertIsDisplayed()
         composeRule.onNodeWithText("Confirm").assertIsDisplayed()
+    }
+
+    // ---- saving pots -------------------------------------------------------------------------
+
+    private fun seedSavingsWorld() = runBlocking {
+        val repo = RoomFinanceRepository(db)
+        val month = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM"))
+        repo.addWallet(Wallet("v", "Vault", "#000", "Wallet", 0L, 0.0, true), 1000.0, month)
+        repo.saveSavingPot(com.example.myapplication.data.model.SavingPot(id = "p1", name = "Trip", walletId = "v"))
+        repo.addSavingEntry(com.example.myapplication.data.model.SavingEntry(potId = "p1", amount = 900.0, monthYear = month))
+    }
+
+    @Test
+    fun spendingReservedMoneyAsksWhichPotToTakeFrom() {
+        seedSavingsWorld()
+        show()
+        composeRule.onNodeWithText("Vault", substring = true).performClick()
+        composeRule.onNodeWithContentDescription("Amount, zero dollars").performClick()
+        listOf("5", "0", "0").forEach { composeRule.onNodeWithText(it).performClick() }
+        composeRule.waitForIdle()
+        // balance 1000, 900 reserved, spending 500 dips 400 into the pot
+        composeRule.onNodeWithText("Take from which pot?").assertIsDisplayed()
+    }
+
+    @Test
+    fun spendingOnlyUnreservedMoneyShowsNoPotQuestion() {
+        seedSavingsWorld()
+        show()
+        composeRule.onNodeWithText("Vault", substring = true).performClick()
+        composeRule.onNodeWithContentDescription("Amount, zero dollars").performClick()
+        listOf("5", "0").forEach { composeRule.onNodeWithText(it).performClick() }
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("Take from which pot?").assertCountEquals(0)
     }
 }
