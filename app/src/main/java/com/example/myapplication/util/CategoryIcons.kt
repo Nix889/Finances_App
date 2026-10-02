@@ -25,7 +25,9 @@ object CategoryIcons {
         "LocalCafe" to Icons.Default.LocalCafe,
         "LocalBar" to Icons.Default.LocalBar,
         "Storefront" to Icons.Default.Storefront,
-        "Category" to Icons.Default.Category
+        "Category" to Icons.Default.Category,
+        "Savings" to Icons.Default.Savings,
+        "Shield" to Icons.Default.Shield
     )
 
     private val byName: Map<String, ImageVector> by lazy { iconList.toMap() }

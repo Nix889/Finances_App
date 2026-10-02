@@ -33,6 +33,7 @@ class RoomFinanceRepository(
     override suspend fun deleteSavingPot(potId: String) = dao.deleteSavingPotById(potId)
     override suspend fun addSavingEntry(entry: SavingEntry) = dao.insertSavingEntry(entry)
     override suspend fun addSavingEntries(entries: List<SavingEntry>) = dao.insertSavingEntries(entries)
+    override suspend fun deleteSavingEntry(entryId: String) = dao.deleteSavingEntryById(entryId)
     override suspend fun getSavingEntriesForTransaction(transactionId: String) = dao.getSavingEntriesForTransaction(transactionId)
     override suspend fun deleteSavingEntriesForTransaction(transactionId: String) = dao.deleteSavingEntriesForTransaction(transactionId)
     override suspend fun getSavingPotBalance(potId: String): Double = dao.getSavingPotBalance(potId)
@@ -136,20 +137,10 @@ class RoomFinanceRepository(
             val savingCategories = flows[10] as List<SavingCategory>
             val savingCategoryBudgets = flows[11] as List<SavingCategoryBudget>
 
-            val mappedSavingSubcategories = savingCategories.map { sc ->
-                Subcategory(
-                    id = sc.id,
-                    categoryId = "cat_savings_system",
-                    name = sc.name,
-                    iconName = sc.iconName
-                )
-            }
-            val combinedSubcategories = subcategories + mappedSavingSubcategories
-
-            val combinedSubBudgets = subBudgets.associate { it.subCategoryId to it.budgetAmount } +
-                savingCategoryBudgets.associate { it.savingCategoryId to it.budgetAmount }
-            val combinedSubPercentages = subBudgets.associate { it.subCategoryId to it.percentage } +
-                savingCategoryBudgets.associate { it.savingCategoryId to it.percentage }
+            // Savings no longer leak into expense categories/budgets: the pots model keeps them separate.
+            val combinedSubcategories = subcategories
+            val combinedSubBudgets = subBudgets.associate { it.subCategoryId to it.budgetAmount }
+            val combinedSubPercentages = subBudgets.associate { it.subCategoryId to it.percentage }
 
             MonthlyData(
                 monthYear = monthYear,

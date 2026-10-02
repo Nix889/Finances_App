@@ -8,8 +8,13 @@ import com.example.myapplication.data.model.*
 import com.example.myapplication.data.repository.FinanceRepository
 import com.example.myapplication.data.backup.BACKUP_FORMAT_VERSION
 import com.example.myapplication.data.backup.BackupCodec
+import com.example.myapplication.data.model.EntrySource
+import com.example.myapplication.data.model.PotKind
+import com.example.myapplication.data.model.SavingEntry
+import com.example.myapplication.data.model.SavingPot
 import com.example.myapplication.data.savings.potBalances
 import com.example.myapplication.data.savings.walletReserved
+import com.example.myapplication.util.formatCurrency
 import com.example.myapplication.util.round
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -120,6 +125,83 @@ class FinanceViewModel(
     val hasLegacySavings: StateFlow<Boolean> = repository.legacySavingRowCount()
         .map { it > 0 }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    fun entriesForPot(potId: String): Flow<List<SavingEntry>> = repository.getSavingEntriesForPot(potId)
+
+    /** Creates or updates a pot (name, kind, target, wallet, appearance, rule). */
+    fun savePot(pot: SavingPot) {
+        viewModelScope.launch {
+            repository.saveSavingPot(
+                pot.copy(
+                    name = pot.name.trim(),
+                    targetAmount = if (pot.kind == PotKind.GOAL) pot.targetAmount?.round() else null,
+                    ruleValue = pot.ruleValue.round()
+                )
+            )
+        }
+    }
+
+    /** Reserves [amount] of the pot's savings wallet for the pot. Offers Undo. */
+    fun allocateToPot(
+        potId: String,
+        amount: Double,
+        note: String = "",
+        source: EntrySource = EntrySource.ALLOCATION
+    ) {
+        val value = amount.round()
+        if (value <= 0.0) return
+        viewModelScope.launch {
+            val entry = newPotEntry(potId, value, source, note)
+            repository.addSavingEntry(entry)
+            _undoEvents.tryEmit(UndoEvent("Reserved ${formatCurrency(value)}") {
+                viewModelScope.launch { repository.deleteSavingEntry(entry.id) }
+            })
+        }
+    }
+
+    /** Releases up to [amount] (never more than the pot holds) back to the wallet's spendable part. */
+    fun withdrawFromPot(potId: String, amount: Double, note: String = "") {
+        viewModelScope.launch {
+            val balance = repository.getSavingPotBalance(potId)
+            val value = minOf(amount.round(), balance)
+            if (value <= 0.0) return@launch
+            val entry = newPotEntry(potId, -value, EntrySource.WITHDRAWAL, note)
+            repository.addSavingEntry(entry)
+            _undoEvents.tryEmit(UndoEvent("Released ${formatCurrency(value)}") {
+                viewModelScope.launch { repository.deleteSavingEntry(entry.id) }
+            })
+        }
+    }
+
+    /** Archives a pot, releasing whatever it still holds so the wallet's reserved amount drops. */
+    fun archivePot(potId: String) {
+        viewModelScope.launch {
+            val pot = savingPots.value.find { it.id == potId } ?: return@launch
+            val balance = repository.getSavingPotBalance(potId)
+            if (balance > 0.0) repository.addSavingEntry(newPotEntry(potId, -balance, EntrySource.WITHDRAWAL, "Archived"))
+            repository.saveSavingPot(pot.copy(archived = true))
+        }
+    }
+
+    fun restorePot(potId: String) {
+        viewModelScope.launch {
+            val pot = savingPots.value.find { it.id == potId } ?: return@launch
+            repository.saveSavingPot(pot.copy(archived = false))
+        }
+    }
+
+    /** Permanently deletes an archived pot together with its history. */
+    fun deletePot(potId: String) {
+        viewModelScope.launch { repository.deleteSavingPot(potId) }
+    }
+
+    private fun newPotEntry(potId: String, amount: Double, source: EntrySource, note: String): SavingEntry {
+        val now = System.currentTimeMillis()
+        return SavingEntry(
+            potId = potId, amount = amount, timestamp = now,
+            monthYear = YearMonth.now().toString(), source = source, note = note
+        )
+    }
 
     /** Discards the old savings data (goals, subcategories, allocations, targets, goal links). */
     fun startFreshSavings() {

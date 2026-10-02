@@ -91,6 +91,9 @@ interface FinanceDao {
     @Query("SELECT * FROM saving_entries WHERE transactionId = :transactionId")
     suspend fun getSavingEntriesForTransaction(transactionId: String): List<SavingEntry>
 
+    @Query("DELETE FROM saving_entries WHERE id = :id")
+    suspend fun deleteSavingEntryById(id: String)
+
     @Query("DELETE FROM saving_entries WHERE transactionId = :transactionId")
     suspend fun deleteSavingEntriesForTransaction(transactionId: String)
 

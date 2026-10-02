@@ -546,7 +546,8 @@ fun MainApp(
                     } else {
                         SavingGoalsScreen(
                             viewModel = financeViewModel,
-                            onNavigateBack = { navController.popBackStack() }
+                            onOpenDrawer = { scope.launch { drawerState.open() } },
+                            onNavigateToWallets = { navController.navigate(Screen.WalletManagement.route) }
                         )
                     }
                 }

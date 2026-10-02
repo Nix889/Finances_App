@@ -29,6 +29,7 @@ interface FinanceRepository {
     suspend fun deleteSavingPot(potId: String)
     suspend fun addSavingEntry(entry: SavingEntry)
     suspend fun addSavingEntries(entries: List<SavingEntry>)
+    suspend fun deleteSavingEntry(entryId: String)
     suspend fun getSavingEntriesForTransaction(transactionId: String): List<SavingEntry>
     suspend fun deleteSavingEntriesForTransaction(transactionId: String)
     suspend fun getSavingPotBalance(potId: String): Double
