@@ -2,6 +2,7 @@ package com.example.myapplication.ui.screen
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -85,6 +86,17 @@ class TransactionEntryScreenTest {
         listOf("7", "+", "3").forEach { composeRule.onNodeWithText(it).performClick() }
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Amount, 7 plus 3, equals $10.00").assertIsDisplayed()
+    }
+
+    @Test
+    fun tappingAmountDropsFocusFromConcept() {
+        show()
+        composeRule.onNodeWithText("Concept (optional)").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Amount, zero dollars").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Concept (optional)").assertIsNotFocused()
+        composeRule.onNodeWithText("7").assertIsDisplayed()
     }
 
     @Test

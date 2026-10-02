@@ -37,6 +37,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import android.content.pm.ApplicationInfo
 import androidx.compose.ui.graphics.Shape
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.TransactionType
@@ -85,6 +89,8 @@ fun TransactionEntryScreen(
     val original = if (isEditing) seed else null
 
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val defaults = remember { EntryDefaults(context) }
     fun newDraft() = TransactionDraft(initialType = defaults.lastType, initialWalletId = defaults.lastWalletId)
 
@@ -164,13 +170,14 @@ fun TransactionEntryScreen(
         stripOffsetPx = 0f
     }
 
+    Box(Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding()
+            // One combined inset (status + navigation + cutout + IME) avoids counting the
+            // navigation bar twice when the system keyboard opens.
+            .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
         TopAppBar(
             title = {
@@ -266,7 +273,13 @@ fun TransactionEntryScreen(
                         draft = draft,
                         viewModel = viewModel,
                         keypadVisible = keypadVisible || wide,
-                        onAmountClick = { keypadVisible = true },
+                        onAmountClick = {
+                            // The amount is not a text field, so Concept/Note would otherwise keep
+                            // focus (and the system keyboard) while the keypad opens.
+                            focusManager.clearFocus(force = true)
+                            keyboardController?.hide()
+                            keypadVisible = true
+                        },
                         onTextInputFocused = { keypadVisible = false },
                         modifier = Modifier.fillMaxSize(),
                         original = original
@@ -321,6 +334,10 @@ fun TransactionEntryScreen(
                 onSave = ::save
             )
         }
+    }
+    if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+        InsetsDebugReadout(Modifier.align(Alignment.TopEnd))
+    }
     }
 
     if (showDiscardConfirm) {
@@ -517,5 +534,21 @@ private fun KeypadPanel(
                 saveAndNewEnabled = draft.isValid
             )
         }
+    }
+}
+
+/** Debug-only: shows the bottom inset values to verify keyboard/navigation-bar handling on a device. */
+@Composable
+private fun InsetsDebugReadout(modifier: Modifier = Modifier) {
+    val density = LocalDensity.current
+    val ime = with(density) { WindowInsets.ime.getBottom(this).toDp() }
+    val nav = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+    val status = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+    Surface(modifier = modifier.padding(top = 56.dp, end = 4.dp), color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f), shape = RoundedCornerShape(6.dp)) {
+        Text(
+            "ime=${ime.value.toInt()} nav=${nav.value.toInt()} status=${status.value.toInt()}",
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
     }
 }

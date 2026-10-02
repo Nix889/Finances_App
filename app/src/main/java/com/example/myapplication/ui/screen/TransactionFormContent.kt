@@ -25,7 +25,10 @@ import androidx.compose.ui.semantics.semantics
 import com.example.myapplication.util.readableForegroundOn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -196,6 +199,7 @@ fun TransactionFormContent(
     val monthlyData by viewModel.monthlyData.collectAsState()
     var showDatePicker by remember { mutableStateOf(false) }
     var showAddPerson by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
     val recentCategoryIds by remember(draft.type) { viewModel.recentCategoryIds(draft.type) }
         .collectAsState(initial = emptyList())
 
@@ -274,6 +278,8 @@ fun TransactionFormContent(
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                // Tapping empty form space drops focus from Concept/Note.
+                .pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } }
                 .padding(horizontal = 16.dp)
                 .padding(top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
