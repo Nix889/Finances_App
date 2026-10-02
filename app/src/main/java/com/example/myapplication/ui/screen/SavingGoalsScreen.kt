@@ -23,10 +23,17 @@ import androidx.compose.ui.unit.dp
 import com.example.myapplication.LocalPrivacyMode
 import com.example.myapplication.data.model.EntrySource
 import com.example.myapplication.data.model.PotKind
+import com.example.myapplication.data.model.PotRuleType
+import java.time.YearMonth
 import com.example.myapplication.data.model.SavingEntry
 import com.example.myapplication.data.model.SavingPot
 import com.example.myapplication.data.model.Wallet
+import com.example.myapplication.data.savings.PotSuggestion
+import com.example.myapplication.data.savings.availableToSave
+import com.example.myapplication.data.savings.expensesThisMonth
 import com.example.myapplication.data.savings.isOverReserved
+import com.example.myapplication.data.savings.spendableTotal
+import com.example.myapplication.data.savings.suggestions
 import com.example.myapplication.data.savings.isReached
 import com.example.myapplication.data.savings.unreserved
 import com.example.myapplication.ui.components.ConfirmDeleteDialog
@@ -72,8 +79,19 @@ fun SavingGoalsScreen(
     var deletingPot by remember { mutableStateOf<SavingPot?>(null) }
     var archivingPot by remember { mutableStateOf<SavingPot?>(null) }
 
+    val entries by viewModel.savingEntries.collectAsState()
     val savingsWallets = monthlyData.wallets.filter { it.isSavings }
     val visiblePots = pots.filter { showArchived || !it.archived }
+
+    // "What could I still save this month?" - only meaningful for the real current month, because
+    // applied suggestions are recorded in that month.
+    val isCurrentMonth = monthlyData.monthYear == YearMonth.now().toString()
+    val available = availableToSave(
+        spendableTotal(monthlyData, reservedByWallet),
+        monthlyData.getTotalExpenseBudget(),
+        expensesThisMonth(monthlyData)
+    )
+    val monthSuggestions = if (isCurrentMonth) suggestions(pots, balances, entries, monthlyData.monthYear, available) else emptyList()
 
     Scaffold(
         topBar = {
@@ -127,6 +145,19 @@ fun SavingGoalsScreen(
                         reserved = reservedByWallet[wallet.id] ?: 0.0,
                         isPrivacyMode = isPrivacyMode
                     )
+                }
+
+                if (monthSuggestions.isNotEmpty()) {
+                    item(key = "suggestions") {
+                        SuggestionsCard(
+                            suggestions = monthSuggestions,
+                            availableToSave = available,
+                            isPrivacyMode = isPrivacyMode,
+                            onApply = { chosen ->
+                                viewModel.applySuggestions(chosen, "Suggested saving")
+                            }
+                        )
+                    }
                 }
 
                 if (visiblePots.isEmpty()) {
@@ -443,8 +474,13 @@ private fun PotEditDialog(
     var walletId by remember { mutableStateOf(pot?.walletId ?: savingsWallets.firstOrNull()?.id ?: "") }
     var iconName by remember { mutableStateOf(pot?.iconName ?: "Savings") }
     var colorHex by remember { mutableStateOf(pot?.colorHex ?: POT_COLORS[9]) }
+    var ruleType by remember { mutableStateOf(pot?.ruleType ?: PotRuleType.NONE) }
+    var ruleText by remember { mutableStateOf(pot?.ruleValue?.takeIf { it > 0.0 }?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "") }
+    val ruleValue = ruleText.replace(',', '.').toDoubleOrNull()
+    val ruleValid = ruleType == PotRuleType.NONE || (ruleValue != null && ruleValue > 0.0 &&
+        (ruleType == PotRuleType.MONTHLY_FIXED || ruleValue <= 100.0))
     val target = targetText.replace(',', '.').toDoubleOrNull()
-    val valid = name.isNotBlank() && walletId.isNotBlank() && (kind == PotKind.OPEN || (target != null && target > 0.0))
+    val valid = ruleValid && name.isNotBlank() && walletId.isNotBlank() && (kind == PotKind.OPEN || (target != null && target > 0.0))
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -479,6 +515,45 @@ private fun PotEditDialog(
                             label = { Text(w.name) }
                         )
                     }
+                }
+
+                Text("Suggest saving into this pot", style = MaterialTheme.typography.labelMedium)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(PotRuleType.values().toList()) { type ->
+                        FilterChip(
+                            selected = ruleType == type,
+                            onClick = { ruleType = type },
+                            label = {
+                                Text(
+                                    when (type) {
+                                        PotRuleType.NONE -> "Never"
+                                        PotRuleType.INCOME_PERCENT -> "% of each income"
+                                        PotRuleType.LEFTOVER_PERCENT -> "% of what's left"
+                                        PotRuleType.MONTHLY_FIXED -> "Fixed per month"
+                                    }
+                                )
+                            }
+                        )
+                    }
+                }
+                if (ruleType != PotRuleType.NONE) {
+                    OutlinedTextField(
+                        value = ruleText,
+                        onValueChange = { ruleText = it },
+                        label = { Text(if (ruleType == PotRuleType.MONTHLY_FIXED) "Amount per month (${CurrencyConfig.symbol})" else "Percent (0-100)") },
+                        singleLine = true,
+                        isError = !ruleValid,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                    )
+                    Text(
+                        when (ruleType) {
+                            PotRuleType.INCOME_PERCENT -> "After you record an income, the app asks whether to reserve this share."
+                            PotRuleType.LEFTOVER_PERCENT -> "A share of what is left after this month's expense budget; offered on this screen."
+                            else -> "Offered every month on this screen. You always confirm; nothing happens silently."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
 
                 Text("Colour", style = MaterialTheme.typography.labelMedium)
@@ -517,7 +592,9 @@ private fun PotEditDialog(
                             targetAmount = if (kind == PotKind.GOAL) target else null,
                             walletId = walletId,
                             iconName = iconName,
-                            colorHex = colorHex
+                            colorHex = colorHex,
+                            ruleType = ruleType,
+                            ruleValue = if (ruleType == PotRuleType.NONE) 0.0 else ruleValue ?: 0.0
                         )
                     )
                 }
@@ -525,4 +602,53 @@ private fun PotEditDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
+}
+
+/** "Suggested this month": one row per pot with a rule; each can be unchecked, then applied together. */
+@Composable
+private fun SuggestionsCard(
+    suggestions: List<PotSuggestion>,
+    availableToSave: Double,
+    isPrivacyMode: Boolean,
+    onApply: (Map<String, Double>) -> Unit
+) {
+    val selected = remember(suggestions.map { it.pot.id to it.remaining }) {
+        mutableStateMapOf<String, Boolean>().apply { suggestions.forEach { put(it.pot.id, true) } }
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f))
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Suggested this month", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                "You could still put aside about ${formatCurrencyOrMask(availableToSave, isPrivacyMode)} after this month's expense budget.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            suggestions.forEach { s ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = selected[s.pot.id] == true, onCheckedChange = { selected[s.pot.id] = it })
+                    Column(Modifier.weight(1f)) {
+                        Text(s.pot.name, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            when (s.pot.ruleType) {
+                                PotRuleType.LEFTOVER_PERCENT -> "${s.pot.ruleValue.toInt()}% of what's left"
+                                PotRuleType.MONTHLY_FIXED -> "fixed monthly amount"
+                                else -> ""
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(formatCurrencyOrMask(s.remaining, isPrivacyMode), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                }
+            }
+            Button(
+                onClick = { onApply(suggestions.filter { selected[it.pot.id] == true }.associate { it.pot.id to it.remaining }) },
+                enabled = suggestions.any { selected[it.pot.id] == true },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Reserve selected") }
+        }
+    }
 }

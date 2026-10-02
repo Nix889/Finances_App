@@ -13,6 +13,7 @@ import com.example.myapplication.data.model.PotKind
 import com.example.myapplication.data.model.SavingEntry
 import com.example.myapplication.data.model.SavingPot
 import com.example.myapplication.data.savings.PotEntryPlan
+import com.example.myapplication.data.savings.plannedSavings
 import com.example.myapplication.data.savings.potBalances
 import com.example.myapplication.data.savings.walletReserved
 import com.example.myapplication.util.formatCurrency
@@ -128,6 +129,28 @@ class FinanceViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     fun entriesForPot(potId: String): Flow<List<SavingEntry>> = repository.getSavingEntriesForPot(potId)
+
+    /** "Planned savings this month": the fixed monthly amounts of active pots. */
+    val plannedSavings: StateFlow<Double> = savingPots
+        .map { plannedSavings(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+
+    /**
+     * Applies accepted savings suggestions (pot id -> amount) as entries of source SUGGESTION in the
+     * current month, with a single Undo for the whole batch.
+     */
+    fun applySuggestions(allocations: Map<String, Double>, note: String) {
+        val valid = allocations.filterValues { it > 0.0 }
+        if (valid.isEmpty()) return
+        viewModelScope.launch {
+            val entries = valid.map { (potId, amount) -> newPotEntry(potId, amount.round(), EntrySource.SUGGESTION, note) }
+            repository.addSavingEntries(entries)
+            val total = entries.sumOf { it.amount }
+            _undoEvents.tryEmit(UndoEvent("Reserved ${formatCurrency(total)} for ${entries.size} pot(s)") {
+                viewModelScope.launch { entries.forEach { repository.deleteSavingEntry(it.id) } }
+            })
+        }
+    }
 
     /** Creates or updates a pot (name, kind, target, wallet, appearance, rule). */
     fun savePot(pot: SavingPot) {

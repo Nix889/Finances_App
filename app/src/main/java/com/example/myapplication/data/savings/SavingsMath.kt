@@ -216,3 +216,17 @@ fun planPotEntries(
         }
     }
 }
+
+/**
+ * Money that can be spent: normal wallets in full, savings wallets only for the part their pots
+ * do not reserve.
+ */
+fun spendableTotal(data: com.example.myapplication.data.model.MonthlyData, reservedByWallet: Map<String, Double>): Double =
+    data.wallets.sumOf { w ->
+        val balance = data.getWalletBalance(w.id)
+        if (w.isSavings) unreserved(balance, reservedByWallet[w.id] ?: 0.0) else balance
+    }.round()
+
+/** Expenses recorded in the month (transfers, loans and income excluded). */
+fun expensesThisMonth(data: com.example.myapplication.data.model.MonthlyData): Double =
+    data.transactions.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }.round()

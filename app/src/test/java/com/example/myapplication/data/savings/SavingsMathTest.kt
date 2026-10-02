@@ -190,4 +190,42 @@ class SavingsMathTest {
         assertEquals(2000.0, availableToSave(2000.0, 1500.0, 1800.0), 0.0)
         assertEquals(0.0, availableToSave(100.0, 1500.0, 0.0), 0.0)
     }
+
+    // ---- spendable total / expenses ----------------------------------------------------------
+
+    @Test
+    fun `spendable total counts normal wallets fully and savings wallets minus reserved`() {
+        val data = com.example.myapplication.data.model.MonthlyData(
+            monthYear = "2026-03",
+            wallets = listOf(
+                com.example.myapplication.data.model.Wallet("cash", "Cash", "#000", "Wallet", 0L, 0.0, false),
+                com.example.myapplication.data.model.Wallet("vault", "Vault", "#000", "Wallet", 0L, 0.0, true)
+            ),
+            walletConfigs = listOf(
+                com.example.myapplication.data.model.WalletMonthlyConfig("cash", "2026-03", 300.0),
+                com.example.myapplication.data.model.WalletMonthlyConfig("vault", "2026-03", 1000.0)
+            )
+        )
+        assertEquals(400.0 + 300.0, spendableTotal(data, mapOf("vault" to 600.0)), 0.0)
+        // over-reserved savings wallet contributes nothing, never a negative
+        assertEquals(300.0, spendableTotal(data, mapOf("vault" to 5000.0)), 0.0)
+    }
+
+    @Test
+    fun `expenses this month ignore income transfers and loans`() {
+        fun tx(type: com.example.myapplication.data.model.TransactionType, amount: Double) = com.example.myapplication.data.model.Transaction(
+            amount = amount, note = "", dateTimestamp = 0L, categoryId = "c", walletId = "w", type = type, monthYear = "2026-03"
+        )
+        val data = com.example.myapplication.data.model.MonthlyData(
+            monthYear = "2026-03",
+            transactions = listOf(
+                tx(com.example.myapplication.data.model.TransactionType.EXPENSE, 40.0),
+                tx(com.example.myapplication.data.model.TransactionType.EXPENSE, 10.5),
+                tx(com.example.myapplication.data.model.TransactionType.INCOME, 999.0),
+                tx(com.example.myapplication.data.model.TransactionType.TRANSFER, 50.0),
+                tx(com.example.myapplication.data.model.TransactionType.LOAN_GIVEN, 70.0)
+            )
+        )
+        assertEquals(50.5, expensesThisMonth(data), 0.0)
+    }
 }

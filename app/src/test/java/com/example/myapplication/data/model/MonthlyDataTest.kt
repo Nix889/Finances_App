@@ -101,22 +101,20 @@ class MonthlyDataTest {
         val cat2 = Category(id = "c2", name = "Rent", iconName = "Home", colorHex = "#00FF00", type = TransactionType.EXPENSE)
         val sub1 = Subcategory(id = "s1", categoryId = "c1", name = "General")
         val sub2 = Subcategory(id = "s2", categoryId = "c1", name = "Groceries")
-        val goal1 = SavingGoal(id = "g1", name = "Emergency Fund", targetAmount = 500.0)
 
         val data = MonthlyData(
             monthYear = "2026-01",
             categories = listOf(cat1, cat2),
             subcategories = listOf(sub1, sub2),
             subcategoryBudgets = mapOf("s1" to 100.0, "s2" to 200.0),
-            categoryBudgets = mapOf("c2" to 800.0),
-            savingGoals = listOf(goal1),
-            monthlySavingTargets = mapOf("g1" to 500.0)
+            categoryBudgets = mapOf("c2" to 800.0)
         )
 
         assertEquals(300.0, data.getCategoryTotalBudget("c1"), 0.0)
         assertEquals(800.0, data.getCategoryTotalBudget("c2"), 0.0)
         assertEquals(1100.0, data.getTotalExpenseBudget(), 0.0)
-        assertEquals(500.0, data.getTotalSavingsBudget(), 0.0)
-        assertEquals(1600.0, data.getGlobalMonthlyBudget(), 0.0)
+        // planned savings (fixed monthly pot rules) are added; goal targets no longer are
+        assertEquals(1600.0, data.getGlobalMonthlyBudget(plannedSavings = 500.0), 0.0)
+        assertEquals(1100.0, data.getGlobalMonthlyBudget(plannedSavings = 0.0), 0.0)
     }
 }

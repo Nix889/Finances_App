@@ -57,6 +57,7 @@ fun HomeScreen(
 ) {
     val monthlyData by viewModel.monthlyData.collectAsState()
     val showBudgetConfirmation by viewModel.showBudgetConfirmation.collectAsState()
+    val plannedSavings by viewModel.plannedSavings.collectAsState()
     val context = LocalContext.current
 
     LaunchedEffect(monthlyData.monthYear) {
@@ -96,7 +97,7 @@ fun HomeScreen(
             MonthlyBudgetConfirmationDialog(
                 currentMonthYear = monthlyData.monthYear,
                 totalPreviousExpenseBudget = monthlyData.getTotalExpenseBudget(),
-                totalPreviousSavingsTarget = monthlyData.getTotalSavingsBudget(),
+                totalPreviousSavingsTarget = plannedSavings,
                 onConfirmAndCopy = { viewModel.confirmMonthlyBudget(context, copyFromPreviousMonth = true) },
                 onCustomize = { viewModel.confirmMonthlyBudget(context, copyFromPreviousMonth = false); onNavigateToStatistics() },
                 onDismiss = { viewModel.dismissBudgetConfirmation(context) }
@@ -110,7 +111,7 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
-                TotalBalanceCard(monthlyData)
+                TotalBalanceCard(monthlyData, plannedSavings)
             }
 
             item {
@@ -156,12 +157,12 @@ fun HomeScreen(
 }
 
 @Composable
-fun TotalBalanceCard(monthlyData: MonthlyData) {
+fun TotalBalanceCard(monthlyData: MonthlyData, plannedSavings: Double) {
     val totalBalance = monthlyData.wallets.sumOf { monthlyData.getWalletBalance(it.id) }
     val isPrivacyMode = LocalPrivacyMode.current
-    val globalBudget = monthlyData.getGlobalMonthlyBudget()
+    val globalBudget = monthlyData.getGlobalMonthlyBudget(plannedSavings)
     val expenseBudget = monthlyData.getTotalExpenseBudget()
-    val savingsBudget = monthlyData.getTotalSavingsBudget()
+    val savingsBudget = plannedSavings
 
     Card(
         modifier = Modifier

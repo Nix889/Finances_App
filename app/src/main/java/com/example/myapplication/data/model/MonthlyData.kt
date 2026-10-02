@@ -25,35 +25,6 @@ data class MonthlyData(
         return wallets.sumOf { getWalletBalance(it.id) }.round()
     }
 
-    /**
-     * General Savings Credit Pool = max(0.0, Total Liquid Balance - Total Expense Budget)
-     */
-    fun getAvailableSavingsPool(): Double {
-        return maxOf(0.0, getTotalLiquidBalance() - getTotalExpenseBudget()).round()
-    }
-
-    /**
-     * Deficit Amount = max(0.0, Total Expense Budget - Total Liquid Balance)
-     */
-    fun getDeficitAmount(): Double {
-        return maxOf(0.0, getTotalExpenseBudget() - getTotalLiquidBalance()).round()
-    }
-
-    /**
-     * Saving Category Budget = computed share of the Available Savings Pool.
-     */
-    fun getSavingCategoryBudget(savingCategoryId: String): Double {
-        val explicitAmount = savingCategoryBudgets[savingCategoryId] ?: 0.0
-        val percentage = savingCategoryBudgetPercentages[savingCategoryId]
-        val pool = getAvailableSavingsPool()
-        if (percentage != null && percentage > 0.0) {
-            return (pool * (percentage / 100.0)).round()
-        }
-        if (explicitAmount > 0.0) {
-            return explicitAmount.round()
-        }
-        return 0.0
-    }
     /** Balance of every wallet, computed in one pass over the month's transactions (cached per instance). */
     @delegate:Transient
     private val walletBalances: Map<String, Double> by lazy {
@@ -99,20 +70,11 @@ data class MonthlyData(
     }
 
     /**
-     * Total Savings Target = Sum of all monthly saving targets for active saving goals.
+     * Global Monthly Budget = Total Expense Budget + the savings the user plans to put aside this
+     * month ([plannedSavings], from the pots' fixed monthly rules).
      */
-    fun getTotalSavingsBudget(): Double {
-        if (monthlySavingTargets.isNotEmpty()) {
-            return monthlySavingTargets.values.sum().round()
-        }
-        return savingGoals.sumOf { it.targetAmount }.round()
-    }
-
-    /**
-     * Global Monthly Budget = Total Expense Budget + Total Savings Target.
-     */
-    fun getGlobalMonthlyBudget(): Double {
-        return (getTotalExpenseBudget() + getTotalSavingsBudget()).round()
+    fun getGlobalMonthlyBudget(plannedSavings: Double): Double {
+        return (getTotalExpenseBudget() + plannedSavings).round()
     }
 
     /**

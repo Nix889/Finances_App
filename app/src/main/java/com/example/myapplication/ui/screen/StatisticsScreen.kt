@@ -174,7 +174,7 @@ fun StatisticsScreen(
 
             // Global Budget Card
             item {
-                GlobalBudgetOverviewCard(monthlyData = monthlyData)
+                GlobalBudgetOverviewCard(monthlyData = monthlyData, plannedSavings = viewModel.plannedSavings.collectAsState().value)
             }
 
             // Balance Comparison Card
@@ -688,11 +688,11 @@ fun SubcategoryDonutChart(
 }
 
 @Composable
-fun GlobalBudgetOverviewCard(monthlyData: MonthlyData) {
+fun GlobalBudgetOverviewCard(monthlyData: MonthlyData, plannedSavings: Double) {
     val isPrivacyMode = LocalPrivacyMode.current
     val totalExpenseBudget = monthlyData.getTotalExpenseBudget()
-    val totalSavingsTarget = monthlyData.getTotalSavingsBudget()
-    val globalBudget = monthlyData.getGlobalMonthlyBudget()
+    val totalSavingsTarget = plannedSavings
+    val globalBudget = monthlyData.getGlobalMonthlyBudget(plannedSavings)
     
     val actualExpenses = monthlyData.transactions
         .filter { it.type == TransactionType.EXPENSE }
@@ -725,7 +725,7 @@ fun GlobalBudgetOverviewCard(monthlyData: MonthlyData) {
                     Text(formatCurrencyOrMask(totalExpenseBudget, isPrivacyMode), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("Savings Target Total", style = MaterialTheme.typography.labelSmall)
+                    Text("Planned savings this month", style = MaterialTheme.typography.labelSmall)
                     Text(formatCurrencyOrMask(totalSavingsTarget, isPrivacyMode), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 }
             }

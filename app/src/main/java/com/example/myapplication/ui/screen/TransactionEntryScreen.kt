@@ -49,6 +49,10 @@ import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.savings.PotEntryPlan
 import com.example.myapplication.data.savings.PotLinkMode
+import com.example.myapplication.data.savings.PotSuggestion
+import com.example.myapplication.data.savings.suggestions
+import com.example.myapplication.util.formatCurrency as formatMoney
+import java.time.YearMonth
 import com.example.myapplication.data.settings.KeypadAlignment
 import com.example.myapplication.data.settings.LocalAppSettings
 import com.example.myapplication.data.settings.RailSide
@@ -131,6 +135,8 @@ fun TransactionEntryScreen(
     var isSubmitting by remember { mutableStateOf(false) }
     var keypadVisible by rememberSaveable { mutableStateOf(false) }
     var showDiscardConfirm by rememberSaveable { mutableStateOf(false) }
+    // Income-percentage savings suggestions offered right after an income was saved.
+    var incomePrompt by remember { mutableStateOf<List<PotSuggestion>?>(null) }
 
     // Layout mode. "rail" = side rail; on tall wide screens (tablets) the keypad is permanent.
     val configuration = LocalConfiguration.current
@@ -191,6 +197,16 @@ fun TransactionEntryScreen(
             val built = valid.map { buildTransaction(it, null) }
             viewModel.addTransactions(built.map { it.first }, built.associate { (tx, plan) -> tx.id to plan })
             valid.last().let { defaults.remember(it.walletId, it.type) }
+
+            // After an income, offer to reserve the pots' income percentages before leaving.
+            val income = valid.filter { it.type == TransactionType.INCOME }.sumOf { it.evaluatedAmount }
+            val offers = if (income > 0.0) {
+                suggestions(allPots, potBalancesNow, allEntries, YearMonth.now().toString(), 0.0, incomeAmount = income)
+            } else emptyList()
+            if (offers.isNotEmpty()) {
+                incomePrompt = offers
+                return
+            }
         }
         onNavigateBack()
     }
@@ -417,6 +433,21 @@ fun TransactionEntryScreen(
     if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
         InsetsDebugReadout(Modifier.align(Alignment.TopEnd))
     }
+    }
+
+    incomePrompt?.let { offers ->
+        IncomeSavingsDialog(
+            offers = offers,
+            onApply = { chosen ->
+                viewModel.applySuggestions(chosen, "Share of income")
+                incomePrompt = null
+                onNavigateBack()
+            },
+            onSkip = {
+                incomePrompt = null
+                onNavigateBack()
+            }
+        )
     }
 
     if (showDiscardConfirm) {
@@ -724,4 +755,40 @@ private fun InsetsDebugReadout(modifier: Modifier = Modifier) {
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
         )
     }
+}
+
+/** Offered after saving an income: reserve each pot's percentage of it (all pre-selected, all optional). */
+@Composable
+private fun IncomeSavingsDialog(
+    offers: List<PotSuggestion>,
+    onApply: (Map<String, Double>) -> Unit,
+    onSkip: () -> Unit
+) {
+    val selected = remember { mutableStateMapOf<String, Boolean>().apply { offers.forEach { put(it.pot.id, true) } } }
+    AlertDialog(
+        onDismissRequest = onSkip,
+        title = { Text("Save part of this income?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Reserve these shares for your pots. Nothing moves between wallets.", style = MaterialTheme.typography.bodySmall)
+                offers.forEach { offer ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = selected[offer.pot.id] == true, onCheckedChange = { selected[offer.pot.id] = it })
+                        Column(Modifier.weight(1f)) {
+                            Text(offer.pot.name, style = MaterialTheme.typography.bodyMedium)
+                            Text("${offer.pot.ruleValue.toInt()}% of the income", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text(formatMoney(offer.suggested), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onApply(offers.filter { selected[it.pot.id] == true }.associate { it.pot.id to it.suggested }) },
+                enabled = offers.any { selected[it.pot.id] == true }
+            ) { Text("Reserve") }
+        },
+        dismissButton = { TextButton(onClick = onSkip) { Text("Not now") } }
+    )
 }

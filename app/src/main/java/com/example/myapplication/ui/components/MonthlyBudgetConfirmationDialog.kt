@@ -76,7 +76,7 @@ fun MonthlyBudgetConfirmationDialog(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Savings Targets:", style = MaterialTheme.typography.bodySmall)
+                            Text("Planned savings:", style = MaterialTheme.typography.bodySmall)
                             Text(formatCurrency(totalPreviousSavingsTarget), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
