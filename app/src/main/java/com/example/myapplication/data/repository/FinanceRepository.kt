@@ -51,13 +51,6 @@ interface FinanceRepository {
     /** Most-used category ids for [type] since [cutoff] (epoch millis), most frequent first. */
     fun getRecentCategoryIds(type: TransactionType, cutoff: Long, limit: Int): Flow<List<String>>
 
-    /**
-     * Makes sure every wallet has a [com.example.myapplication.data.model.WalletMonthlyConfig]
-     * row for [monthYear], seeding new months from the previous month's derived ending balance
-     * so balances carry forward instead of silently resetting to zero.
-     */
-    suspend fun ensureMonthSeeded(monthYear: String)
-
     /** Full-month replace, used only by the raw-JSON import/restore feature. */
     suspend fun saveMonthlyData(monthlyData: MonthlyData)
 
@@ -74,13 +67,17 @@ interface FinanceRepository {
         wallets: List<Wallet>,
         categories: List<Category>,
         persons: List<Person>,
-        monthYear: String,
         initialBalances: Map<String, Double>
     )
 
-    suspend fun addWallet(wallet: Wallet, initialBalance: Double, monthYear: String)
+    /** Creates the wallet with its entered balance as its first balance checkpoint (in its creation month). */
+    suspend fun addWallet(wallet: Wallet, initialBalance: Double)
     suspend fun updateWallet(wallet: Wallet)
-    suspend fun updateWalletConfig(walletId: String, monthYear: String, initialBalance: Double)
+    /** Asserts that [walletId] held [balance] at the start of [monthYear]; replaces a checkpoint of that month. */
+    suspend fun setBalanceCheckpoint(walletId: String, monthYear: String, balance: Double)
+
+    /** Removes a checkpoint; refuses (returns false) to remove a wallet's last one. */
+    suspend fun removeBalanceCheckpoint(walletId: String, monthYear: String): Boolean
     suspend fun getWalletTransactionCount(walletId: String): Int
     suspend fun deleteWallet(walletId: String, alsoDeleteTransactions: Boolean)
 

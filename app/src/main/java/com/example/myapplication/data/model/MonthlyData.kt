@@ -7,6 +7,7 @@ import com.squareup.moshi.JsonClass
 data class MonthlyData(
     val monthYear: String, // Format: YYYY-MM
     val wallets: List<Wallet> = emptyList(),
+    /** Computed opening balance of this month per wallet (balance checkpoints + transactions). */
     val walletConfigs: List<WalletMonthlyConfig> = emptyList(),
     val transactions: List<Transaction> = emptyList(),
     val categories: List<Category> = emptyList(),
@@ -15,6 +16,8 @@ data class MonthlyData(
     val categoryBudgets: Map<String, Double> = emptyMap(), // categoryId -> budgetAmount
     val subcategoryBudgets: Map<String, Double> = emptyMap(), // subCategoryId -> budgetAmount
     val subcategoryBudgetPercentages: Map<String, Double?> = emptyMap(), // subCategoryId -> percentage
+    /** walletId -> untracked difference that appears at the start of this month (see `data/balance`). */
+    val walletGaps: Map<String, Double> = emptyMap(),
 ) {
     fun getTotalLiquidBalance(): Double {
         return wallets.sumOf { getWalletBalance(it.id) }.round()

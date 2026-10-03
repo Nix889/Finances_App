@@ -139,7 +139,7 @@ composeCompiler {
 
 | Finding | Status |
 |---|---|
-| #1 balance chain | Done: starts at the changed month, single query per wallet, in-memory carry, writes only changed months (`BalanceChain.kt`, `RoomFinanceRepository.recalculateChain`). 12 simulated statements vs 288 for a 36-month edit. Unit-tested (`BalanceChainTest`) plus instrumented tests |
+| #1 balance chain | Superseded (phase 3a): balances are computed from checkpoints on read (`data/balance/WalletBalances.kt`); there is no chain, and no writes on navigation or edit. The earlier incremental chain (`BalanceChain.kt`) is kept only as a test oracle (`LegacyChainOracle`). |
 | #2 re-emission | Done: `debounce(40)` on the combined monthly flow; fewer config writes comes from #1 |
 | #3 recent categories | Done: one aggregate query, shared flow per type in the ViewModel |
 | #4 layout churn | **Not changed.** A translation-based strip could not be verified without a device and risks visual regressions; the current resize-based strip is kept. Re-evaluate with `adb shell dumpsys gfxinfo` on the `benchmark` build |

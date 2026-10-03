@@ -47,16 +47,13 @@ class FinanceViewModel(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val monthlyData: StateFlow<MonthlyData> = _currentMonthYear
-        .flatMapLatest { monthYear ->
-            flow {
-                // Seeds this month's wallet balances from the previous month's ending
-                // balance before the first emission, so balances carry forward instead
-                // of silently resetting to zero when the user navigates to a new month.
-                repository.ensureMonthSeeded(monthYear)
-                emitAll(repository.getMonthlyData(monthYear))
-            }
-        }
+        .flatMapLatest { monthYear -> repository.getMonthlyData(monthYear) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MonthlyData(_currentMonthYear.value))
+
+    init {
+        // Every category needs its "General" subcategory; this used to piggy-back on month seeding.
+        viewModelScope.launch { repository.reconcileGeneralSubcategories() }
+    }
 
     val allLoanTransactions: StateFlow<List<Transaction>> = repository.getAllLoanTransactions()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -250,7 +247,7 @@ class FinanceViewModel(
     fun addWallet(name: String, balance: Double, colorHex: String, iconName: String, isSavings: Boolean = false) {
         viewModelScope.launch {
             val newWallet = Wallet(name = name, colorHex = colorHex, iconName = iconName, isSavings = isSavings)
-            repository.addWallet(newWallet, balance.round(), currentMonthYear.value)
+            repository.addWallet(newWallet, balance.round())
         }
     }
 
@@ -532,13 +529,8 @@ class FinanceViewModel(
 
     fun seedInitialData(wallets: List<Wallet>, categories: List<Category>, persons: List<Person> = emptyList(), initialBalances: Map<String, Double> = emptyMap()) {
         viewModelScope.launch {
-            repository.seedInitialData(wallets, categories, persons, currentMonthYear.value, initialBalances)
+            repository.seedInitialData(wallets, categories, persons, initialBalances)
         }
     }
 
-    fun updateWalletConfig(walletId: String, monthYear: String, initialBalance: Double) {
-        viewModelScope.launch {
-            repository.updateWalletConfig(walletId, monthYear, initialBalance)
-        }
-    }
 }

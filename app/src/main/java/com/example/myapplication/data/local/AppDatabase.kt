@@ -22,7 +22,7 @@ import com.example.myapplication.data.model.*
         SavingPot::class,
         SavingEntry::class
     ],
-    version = 13,
+    version = 14,
     exportSchema = true
 )
 @TypeConverters(Converters::class)

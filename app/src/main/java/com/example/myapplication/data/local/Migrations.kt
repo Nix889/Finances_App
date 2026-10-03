@@ -1,7 +1,15 @@
 package com.example.myapplication.data.local
 
+import android.util.Log
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.myapplication.data.balance.WalletMonthDelta
+import com.example.myapplication.data.balance.groupDeltas
+import com.example.myapplication.data.balance.pruneToCheckpoints
+import com.example.myapplication.data.model.WalletMonthlyConfig
+import java.time.Instant
+import java.time.YearMonth
+import java.time.ZoneId
 
 /**
  * v4 -> v5: adds indices on columns every query filters by (monthYear/walletId/categoryId/personId)
@@ -223,4 +231,46 @@ val MIGRATION_12_13 = object : Migration(12, 13) {
     }
 }
 
-val ALL_MIGRATIONS = arrayOf(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
+/**
+ * Balances are now computed, so the derived month rows in `wallet_monthly_configs` are reduced to real
+ * balance checkpoints. Per wallet the creation-month row is kept, plus any other stored row whose value
+ * differs from what the checkpoints compute (see `pruneToCheckpoints`), so no balance shown before the
+ * upgrade changes; kept mismatches become visible gaps and are logged under "BalanceMigration".
+ * No schema change.
+ */
+val MIGRATION_13_14 = object : Migration(13, 14) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        val created = mutableMapOf<String, Long>()
+        db.query("SELECT id, creationTimestamp FROM wallets").use { c ->
+            while (c.moveToNext()) created[c.getString(0)] = c.getLong(1)
+        }
+        val stored = mutableListOf<WalletMonthlyConfig>()
+        db.query("SELECT walletId, monthYear, initialBalance FROM wallet_monthly_configs").use { c ->
+            while (c.moveToNext()) stored += WalletMonthlyConfig(c.getString(0), c.getString(1), c.getDouble(2))
+        }
+        val nets = mutableListOf<WalletMonthDelta>()
+        db.query(WALLET_MONTH_DELTAS_SQL).use { c ->
+            while (c.moveToNext()) nets += WalletMonthDelta(c.getString(0), c.getString(1), c.getDouble(2))
+        }
+        val netsByWallet = groupDeltas(nets)
+
+        var dropped = 0
+        var mismatches = 0
+        for ((walletId, createdAt) in created) {
+            val anchor = YearMonth.from(Instant.ofEpochMilli(createdAt).atZone(ZoneId.systemDefault()))
+            val result = pruneToCheckpoints(walletId, anchor, stored, netsByWallet[walletId].orEmpty())
+            val keptMonths = result.kept.map { it.monthYear }.toSet()
+            stored.filter { it.walletId == walletId && it.monthYear !in keptMonths }.forEach {
+                db.execSQL("DELETE FROM wallet_monthly_configs WHERE walletId = ? AND monthYear = ?", arrayOf<Any>(it.walletId, it.monthYear))
+                dropped++
+            }
+            result.mismatches.forEach {
+                mismatches++
+                Log.w("BalanceMigration", "wallet ${it.walletId} ${it.month}: stored ${it.stored} but computed ${it.computed}; kept as checkpoint")
+            }
+        }
+        Log.i("BalanceMigration", "wallets=${created.size} rowsBefore=${stored.size} dropped=$dropped keptMismatches=$mismatches")
+    }
+}
+
+val ALL_MIGRATIONS = arrayOf(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)

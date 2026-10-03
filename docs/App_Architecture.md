@@ -18,22 +18,22 @@ Unlike a simple list of transactions, this app organizes data **by month**.
 
 ### How it works:
 1.  **Monthly Context**: Most screens only show data for a specific "Month-Year" (e.g., "2024-09").
-2.  **The Seed Process**: When you navigate to a new month, the app runs `ensureMonthSeeded`. This "carries forward" the closing balance of the previous month to become the starting balance of the new month.
-3.  **Balance Calculation**: Balances are **derived**. The app takes a starting "Initial Balance" for that month and adds/subtracts all transactions within that same month.
+2.  **Balance checkpoints**: `wallet_monthly_configs` holds user-asserted *checkpoints* ("at the start of month M this wallet held X"); a wallet's creation balance is its first one. Nothing else is stored.
+3.  **Balance Calculation**: Balances are **computed on read** (`data/balance/WalletBalances.kt`): the opening balance of a month is the nearest checkpoint at or before it plus the net of the months in between (before the first checkpoint: derived backward from it). Reading any month, even in the future, writes nothing.
 
 > [!IMPORTANT]
-> Because balances are carried forward, changing a transaction in an *old* month will eventually require a "re-sync" of the initial balances for all subsequent months.
-
-### Data entities (Room schema v11)
+> Editing or deleting a transaction needs no re-sync: only the transaction changes. A later checkpoint pins every balance after it, so entering older history never moves today's balance; if a later checkpoint disagrees with what the history explains, the difference is an *untracked difference* (gap), exposed as `MonthlyData.walletGaps` (UI planned) instead of being hidden.
+### Data entities (Room schema v14)
 `Wallet`, `WalletMonthlyConfig`, `Transaction`, `Category`, `Subcategory` (FK to Category, cascade delete), `Person`, `SavingGoal`, `SavingCategory`, `CategoryBudget`, `SubcategoryBudget`, `SavingCategoryBudget`, `MonthlySavingTarget`.
 
+- **Transfers** keep their source in `walletId` and their destination in `Transaction.toWalletId` (null for every other type); `categoryId` is `""` for transfers and loans. Before schema v13 the destination lived in `categoryId`; migration 12->13 moved it. Never read a transfer destination from `categoryId`.
 - **Transaction types**: `INCOME`, `EXPENSE`, `TRANSFER`, `LOAN_GIVEN`, `LOAN_TAKEN`, `ADJUSTMENT` (adds to balance like income).
-- **Transactions** carry optional `subCategoryId`, `savingGoalId`, `personId` and a `concept`; indexed on `monthYear`, `walletId`, `categoryId`, `subCategoryId`, `personId`, `savingGoalId`.
+- **Transactions** carry optional `subCategoryId`, `savingGoalId`, `personId` and a `concept`; indexed on `monthYear`, `dateTimestamp`, `walletId`, `toWalletId`, `categoryId`, `subCategoryId`, `personId`, `savingGoalId`.
 - **Budgets are per month**: category, subcategory (optionally as a percentage) and saving-category budgets, plus monthly saving-goal targets. On a new month the user is asked (`MonthlyBudgetConfirmationDialog`) whether to copy budgets from the previous month (`copyBudgetsFromPreviousMonth`).
 - **Savings** are organised as `SavingCategory` -> `SavingGoal`, with their own budgets and targets (the "Savings rebuild").
 - **Writes are targeted**: ViewModel mutators call single-entity repository/DAO methods inside `db.withTransaction`. Do not reintroduce the old "snapshot -> wipe month -> reinsert" pattern (it caused lost updates).
-- **Migrations**: explicit `Migration`s 4->5 ... 10->11 in `Migrations.kt` (`ALL_MIGRATIONS`); schema JSONs live in `app/schemas/`. `fallbackToDestructiveMigration()` is not used.
-- **`reconcileGeneralSubcategories()`** runs when a month is seeded, to keep the default "General" subcategories consistent.
+- **Migrations**: explicit `Migration`s 4->5 ... 13->14 in `Migrations.kt` (`ALL_MIGRATIONS`); schema JSONs live in `app/schemas/`. `fallbackToDestructiveMigration()` is not used.
+- **`reconcileGeneralSubcategories()`** runs once when `FinanceViewModel` is created, to keep the default "General" subcategories consistent.
 
 ---
 
@@ -70,8 +70,10 @@ Adding (single or batch), editing and duplicating share one screen, `Transaction
 - **Saving goals**: a transaction can link to a goal (`savingGoalId`); goal progress shown = manual `currentAmount` + net linked transactions (`savedPerGoal()`, `FinanceViewModel#savingGoalContributions`).
 - **ADJUSTMENT** transactions open read-only (delete only).
 
-### Balance recalculation rule
-Any insert/update/delete of a transaction must recalculate the carry-forward chain of **every wallet it touched before or after the change**, including a transfer's destination wallet. `recalculateChain` starts at the changed month, carries balances forward in memory (`BalanceChain.kt`) and writes only months whose value changed; the wallet creation month keeps its stored opening balance. `data/repository/TransactionImpact.kt` (`recalculationStartMonths`) is the single place that decides this; `RoomFinanceRepository` insert/delete/deleteWallet all use it.
+### Balance rule
+The wallet balance effect of a transaction is defined once: `signedEffect` in `data/balance/WalletBalances.kt`, mirrored by the SQL in `FinanceDao#getWalletMonthDeltas` (`WALLET_MONTH_DELTAS_SQL`) and `MonthlyData.walletBalances`. Income, loan taken and adjustment add; expense, loan given and the source side of a transfer subtract; a transfer adds to its `toWalletId`. Change all three together. `getMonthlyData` combines the checkpoints with these monthly nets (`openingBalances`, `balanceGaps`), so there is no chain to recalculate.
+
+On upgrade to schema v14 the old derived month rows were reduced to checkpoints without changing any displayed balance (`MIGRATION_13_14`, log tag `BalanceMigration`); backup format v4 stores checkpoints, and older files are reduced on restore (`BackupBundle.normalized`).
 
 ### Dashboard and statistics
 - **Home** (`HomeScreen`) shows a `MonthStepper` (`ui/components/SharedComponents.kt`, also used by the transaction list) above the balance card; the month is the shared `FinanceViewModel#currentMonthYear`, so it changes every screen. "Recent transactions" are the first 10 of `monthlyData.transactions`, which `getTransactionsByMonth` returns newest-first (`ORDER BY dateTimestamp DESC`).
@@ -101,4 +103,12 @@ See `docs/Transaction_UX_Review.md` for the review and what was implemented or s
 - **Transactions**: `Transaction.savingPotId` (column still named `savingGoalId`) holds the chosen pot, or `SPLIT_ACROSS_POTS`. The entry form builds a `PotLinkContext` (`ui/screen/PotLinking.kt`) and the screen turns it into `PotEntryPlan`s; `FinanceViewModel.addTransactions/updateTransaction` pass them to `insertTransactionsWithEntries`, which stores/replaces the linked entries atomically. Deleting a transaction (or wallet) removes its entries; Undo restores both.
 - **Wallet guards**: a wallet with active pots cannot be deleted or un-flagged.
 - **Legacy**: the old goals/subcategories/allocations tables (`saving_goals`, `saving_categories`, `saving_category_budgets`, `monthly_saving_targets`) still exist but are unused; `SavingsRedesignIntro` offers a backup then `startFreshSavings()` clears them. A future migration can drop them.
-- **Backups** are format v2 (`pots`, `entries`); v1 files still restore.
+- **Backups** are format v4 (v2 added `pots`, `entries`; v3 transfers use `toWalletId`; v4 `walletConfigs` are balance checkpoints). v1/v2 files still restore: `BackupCodec.fromJson` and `restoreBackup` run every transaction through `normalizeLegacyTransfer()` (`data/backup/LegacyTransfers.kt`); newer-than-v3 files are refused.
+
+## 8. Statistics foundations (`data/stats/`)
+Pure, unit-tested statistics rules; nothing here touches Android or the database directly.
+- **`Period`** (`Month`, `MonthRange`, `Year`, `YearToDate`) resolves to `[startMillis, endMillis)` in the device time zone (`bounds()`), lists its months and knows its `previous()` period (same length, immediately before).
+- **`StatRow`**: transactions summed per month/type/category/subcategory/wallet. `FinanceDao#getStatRows` produces them with one `GROUP BY` over `dateTimestamp` (indexed); `List<Transaction>.toStatRows()` builds the same rows in memory. `FinanceRepository#getStatRows(period)` / `getTopConcepts(period, limit)` expose them.
+- **`StatsCalculators.kt`**: `cashFlow`, `monthlyCashFlow`, `categoryBreakdown`, `subcategoryBreakdown`, `roundedPercentages` (adds to exactly 100), `periodComparison`, `categoryDeltas`, `monthPace`, `safeToSpend`, `netWorth`.
+- **Accounting rules** (defined once, in the header of `StatsCalculators.kt`): income = `INCOME`, expense = `EXPENSE`; transfers are never income/expense; loans are not spending and only appear in net worth (netted per person); `ADJUSTMENT` is reported apart (`CashFlow.adjustments`) and never enters income, expense or the savings rate; pot movements are `SavingEntry` rows, so they need no rule.
+- **Safe-to-spend** = `min(max(0, budget - spent - upcomingRecurring), max(0, spendable)) / daysLeft` (today included). Both it and `monthPace` return null without a budget or outside the running month.

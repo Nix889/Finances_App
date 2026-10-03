@@ -74,8 +74,8 @@ class BackupCodecTest {
     }
 
     @Test
-    fun `current format is v3 and transfers keep their destination in toWalletId`() {
-        assertEquals(3, BACKUP_FORMAT_VERSION)
+    fun `current format is v4 and transfers keep their destination in toWalletId`() {
+        assertEquals(4, BACKUP_FORMAT_VERSION)
         val restored = BackupCodec.fromJson(BackupCodec.toJson(sample()))!!
         val transfer = restored.transactions.single { it.type == TransactionType.TRANSFER }
         assertEquals("w2", transfer.toWalletId)
@@ -100,6 +100,39 @@ class BackupCodecTest {
         val expense = restored.transactions.single { it.id == "t2" }
         assertNull(expense.toWalletId)
         assertEquals("c1", expense.categoryId)
+    }
+
+    private fun v3Json(configs: String) = """
+        {"backupVersion":3,"exportedAt":1,"currencyCode":"USD",
+         "wallets":[{"id":"w1","name":"Cash","colorHex":"#00FF00","iconName":"Wallet","creationTimestamp":1768435200000}],
+         "walletConfigs":[$configs],
+         "transactions":[{"id":"t1","amount":100.0,"note":"","dateTimestamp":1768435200000,"categoryId":"c1",
+                          "walletId":"w1","type":"INCOME","monthYear":"2026-01"}]}
+    """.trimIndent()
+
+    private fun cfg(month: String, value: Double) = """{"walletId":"w1","monthYear":"$month","initialBalance":$value}"""
+
+    @Test
+    fun `v3 backup with a derived chain of month rows is reduced to its checkpoint`() {
+        val json = v3Json(listOf(cfg("2026-01", 500.0), cfg("2026-02", 600.0), cfg("2026-03", 600.0)).joinToString(","))
+        val restored = BackupCodec.fromJson(json)!!
+        assertEquals(listOf(WalletMonthlyConfig("w1", "2026-01", 500.0)), restored.walletConfigs)
+    }
+
+    @Test
+    fun `v3 backup keeps a stored row that the history cannot explain`() {
+        val json = v3Json(listOf(cfg("2026-01", 500.0), cfg("2026-02", 600.0), cfg("2026-03", 900.0)).joinToString(","))
+        val restored = BackupCodec.fromJson(json)!!
+        assertEquals(
+            listOf(WalletMonthlyConfig("w1", "2026-01", 500.0), WalletMonthlyConfig("w1", "2026-03", 900.0)),
+            restored.walletConfigs
+        )
+    }
+
+    @Test
+    fun `v4 checkpoints are left exactly as stored`() {
+        val json = v3Json(listOf(cfg("2026-01", 500.0), cfg("2026-02", 600.0)).joinToString(",")).replace("\"backupVersion\":3", "\"backupVersion\":4")
+        assertEquals(2, BackupCodec.fromJson(json)!!.walletConfigs.size)
     }
 
     @Test

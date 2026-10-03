@@ -54,7 +54,7 @@ class TransactionEntryScreenTest {
         runBlocking {
             val wallet = Wallet(id = "w1", name = "Cash", colorHex = "#4CAF50", iconName = "Wallet")
             val food = Category(id = "c1", name = "Food", iconName = "Restaurant", colorHex = "#FF9800", type = TransactionType.EXPENSE)
-            repo.seedInitialData(listOf(wallet), listOf(food), emptyList(), month, mapOf("w1" to 100.0))
+            repo.seedInitialData(listOf(wallet), listOf(food), emptyList(), mapOf("w1" to 100.0))
         }
         viewModel = FinanceViewModel(repo)
     }
@@ -153,7 +153,7 @@ class TransactionEntryScreenTest {
     private fun seedSavingsWorld() = runBlocking {
         val repo = RoomFinanceRepository(db)
         val month = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM"))
-        repo.addWallet(Wallet("v", "Vault", "#000", "Wallet", 0L, 0.0, true), 1000.0, month)
+        repo.addWallet(Wallet("v", "Vault", "#000", "Wallet", 0L, 0.0, true), 1000.0)
         repo.saveSavingPot(com.example.myapplication.data.model.SavingPot(id = "p1", name = "Trip", walletId = "v"))
         repo.addSavingEntry(com.example.myapplication.data.model.SavingEntry(potId = "p1", amount = 900.0, monthYear = month))
     }

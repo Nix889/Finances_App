@@ -30,7 +30,7 @@ These files provide "helper" functions used across the whole app:
 - **Currency**: `util/CurrencyFormat.kt` (`CurrencyConfig`, `formatCurrency`, `PRIVACY_MASK`).
 - **Debug SQL counter**: `util/DbStats.kt` (`adb logcat -s DbStats`).
 - **Entry defaults**: `util/EntryDefaults.kt` - last-used wallet/type for new transactions.
-- **Balance impact**: `data/repository/TransactionImpact.kt` - which wallets/months to recalculate for a change; `data/repository/BalanceChain.kt` - the pure carry-forward maths.
+- **Balances**: `data/balance/WalletBalances.kt` - checkpoints, computed openings, gaps and the migration/backup pruning; no chain, no writes on read.
 - **Expression Evaluator**: `util/MathEvaluator.kt` parses `+ - * /` for the keypad; `ui/components/NumericKeypad.kt` is its UI.
 - **Category Icons**: `util/CategoryIcons.kt` maps icon names to vector icons.
 - **App Reset**: `util/AppReset.kt` does the full local wipe (used by "Forgot pattern?").
@@ -43,10 +43,12 @@ These files provide "helper" functions used across the whole app:
 ---
 
 ## 3. Data Storage (The "Brain")
-- **Database Definition**: `data/local/AppDatabase.kt` (version 11, schemas exported to `app/schemas/`)
+- **Database Definition**: `data/local/AppDatabase.kt` (version 14, schemas exported to `app/schemas/`)
 - **Migrations**: `data/local/Migrations.kt`. Add a new `Migration` and append it to `ALL_MIGRATIONS` on every schema bump.
 - **Models**: `data/model/*.kt` (`MonthlyData.kt` holds the derived-balance logic).
+- **Statistics rules**: `data/stats/Period.kt`, `StatRow.kt`, `StatsCalculators.kt` (see `docs/App_Architecture.md` section 8); SQL aggregates `getStatRows` / `getTopConcepts` in `FinanceDao.kt`.
+- **Legacy transfers**: `data/backup/LegacyTransfers.kt` converts pre-v13 transfers (destination in `categoryId`) on restore/import.
 - **Legacy JSON import**: `data/repository/MigratingFinanceRepository.kt` wraps `RoomFinanceRepository` and does the one-time import of old JSON files.
-- **Tests**: unit - `MoneyTest`, `MonthlyDataTest`, `PatternSecurityTest`, `MathEvaluatorTest`, `AmountParserTest`, `ColorUtilsTest`, `TransactionDraftTest`, `TransactionImpactTest`, `BalanceChainTest`, `BackupCodecTest`, `CurrencyConfigTest`, `SavingsMathTest`, `PotLinkTest`; instrumented (`app/src/androidTest`, need a device/emulator) - `RoomFinanceRepositoryTest` (in-memory Room), `SettingsRepositoryTest`, `SavingsRepositoryTest`, `MigrationTest`, `SavingsScreenTest`, `TransactionEntryScreenTest` (Compose, incl. focus, keypad size, landscape rail).
+- **Tests**: unit - `MoneyTest`, `MonthlyDataTest`, `PatternSecurityTest`, `MathEvaluatorTest`, `AmountParserTest`, `ColorUtilsTest`, `WalletBalancesTest`, `WalletBalancesDifferentialTest`, `PruneToCheckpointsTest`, `WalletBalancesTest`, `WalletBalancesDifferentialTest`, `PruneToCheckpointsTest`, `PeriodTest`, `StatRowTest`, `StatsCalculatorsTest`, `LegacyTransfersTest`, `TransactionDraftTest`, `BackupCodecTest`, `CurrencyConfigTest`, `SavingsMathTest`, `PotLinkTest`; instrumented (`app/src/androidTest`, need a device/emulator) - `RoomFinanceRepositoryTest` (in-memory Room), `SettingsRepositoryTest`, `SavingsRepositoryTest`, `MigrationTest`, `SavingsScreenTest`, `TransactionEntryScreenTest` (Compose, incl. focus, keypad size, landscape rail).
 - **SQL Queries**: `data/local/FinanceDao.kt` — Where the raw database commands live.
 - **Repository Implementation**: `data/repository/RoomFinanceRepository.kt` — Orchestrates how data is saved (including the "seed/roll forward" logic).

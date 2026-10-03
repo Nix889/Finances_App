@@ -85,4 +85,29 @@ class MigrationTest {
             assertEquals(2, it.count)
         }
     }
+
+    @Test
+    fun migrate13To14_reducesDerivedRowsToCheckpointsWithoutChangingAnyBalance() {
+        // Created 2026-01-15 (local), so January is the anchor month.
+        val created = java.time.LocalDate.of(2026, 1, 15).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        helper.createDatabase(dbName, 13).apply {
+            execSQL("INSERT INTO wallets (id, name, colorHex, iconName, creationTimestamp, initialBalance, isSavings) VALUES ('A', 'A', '#fff', 'Wallet', $created, 0.0, 0)")
+            execSQL("INSERT INTO transactions (id, amount, note, dateTimestamp, categoryId, walletId, type, personId, monthYear, concept, subCategoryId, savingGoalId, toWalletId) VALUES ('t1', 100.0, '', $created, 'c', 'A', 'INCOME', NULL, '2026-01', '', NULL, NULL, NULL)")
+            // Consistent derived chain, then a March row the history cannot explain (900 instead of 600).
+            execSQL("INSERT INTO wallet_monthly_configs (walletId, monthYear, initialBalance) VALUES ('A', '2026-01', 500.0)")
+            execSQL("INSERT INTO wallet_monthly_configs (walletId, monthYear, initialBalance) VALUES ('A', '2026-02', 600.0)")
+            execSQL("INSERT INTO wallet_monthly_configs (walletId, monthYear, initialBalance) VALUES ('A', '2026-03', 900.0)")
+            execSQL("INSERT INTO wallet_monthly_configs (walletId, monthYear, initialBalance) VALUES ('A', '2026-04', 900.0)")
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(dbName, 14, true, MIGRATION_13_14)
+
+        val kept = mutableMapOf<String, Double>()
+        db.query("SELECT monthYear, initialBalance FROM wallet_monthly_configs WHERE walletId = 'A' ORDER BY monthYear").use {
+            while (it.moveToNext()) kept[it.getString(0)] = it.getDouble(1)
+        }
+        // Anchor kept, consistent February dropped, unexplained March kept, April (explained by March) dropped.
+        assertEquals(mapOf("2026-01" to 500.0, "2026-03" to 900.0), kept)
+    }
 }

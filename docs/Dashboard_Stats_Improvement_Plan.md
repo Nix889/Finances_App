@@ -1,6 +1,6 @@
 # Dashboard & Statistics Improvement Plan
 
-Status: **Phase 1 implemented** (not yet committed); Phases 2-7 pending, each with its own planning session. Based on a static review of the architecture docs, the data layer, `HomeScreen`, `StatisticsScreen` and `SavingsMath`. Nothing was run on a device, so runtime/performance points are inferred from the code.
+Status: **Phases 1, 2 and 3a implemented** (Phase 1 committed; 2 and 3a not yet); 3b (ViewModel split), 3c (legacy history wizard) and 4-7 pending, each with its own planning session. Based on a static review of the architecture docs, the data layer, `HomeScreen`, `StatisticsScreen` and `SavingsMath`. Nothing was run on a device, so runtime/performance points are inferred from the code.
 
 ## 1. Decisions taken
 
@@ -69,13 +69,13 @@ Status: **Phase 1 implemented** (not yet committed); Phases 2-7 pending, each wi
 - Tests for the parser and budget consistency.
 
 ### Phase 2: foundations
-- `Period` type (month, range, year, rolling) and helpers.
+- `Period` type: month, month range, calendar year, year-to-date (rolling days dropped). Selected by timestamp bounds with a new `dateTimestamp` index.
 - Pure calculators in `data/stats/` with unit tests: cash flow, savings rate, category breakdown, previous-period comparison, pace and safe-to-spend, top concepts.
 - SQL aggregate queries (`GROUP BY monthYear, categoryId`, etc.) behind the repository.
-- `toWalletId` column on transactions: Room migration, backup format v3, v1/v2 still restorable (to confirm, see section 5).
+- `toWalletId` column on transactions (migration 12->13 moves the destination out of `categoryId`), backup format v3, v1/v2 files normalised on restore.
 - Accounting rules from section 3 implemented and tested.
 
-### Phase 3: balances and ViewModel split
+### Phase 3a: computed balances (done); 3b: ViewModel split; 3c: legacy history wizard
 - SQL-computed balances replace `ensureMonthSeeded` and the chain rewrites; old and new results compared on existing repository tests (and real data) before removing the old path.
 - `FinanceViewModel` split into `HomeViewModel`, `StatisticsViewModel`, `SavingsViewModel`, `TransactionsViewModel` plus use cases.
 - `Context` / `SharedPreferences` removed from ViewModels.
@@ -104,8 +104,8 @@ Status: **Phase 1 implemented** (not yet committed); Phases 2-7 pending, each wi
 - Update `App_Architecture.md`, `Developer_Map.md` (schema version, new files, tests).
 
 ## 5. Open questions
-1. **Backups (Phase 2):** keep v1 and v2 backups restorable after the `toWalletId` change? (Proposed: yes.)
-2. **Risk of SQL balances (Phase 3):** proceed behind tests and a comparison on real data, or move it to the end?
+1. ~~Backups (Phase 2)~~ **Closed**: v3 format; v1/v2 and legacy single-month JSON are normalised on read.
+2. ~~Risk of SQL balances~~ **Closed**: balances are computed from user-asserted checkpoints on read; the migration preserves every displayed balance (kept mismatches become gaps) and is audited/logged; a differential test compares the formula with the old chain. Legacy history entry (checkpoint wizard + reconcile) is Phase 3c.
 3. **Recurrence rules (Phase 6):** which are needed (daily, weekly, monthly on day N, yearly)? After a long absence, post every missed occurrence or only the latest?
-4. **Safe-to-spend formula:** use only the expense budget, or also subtract planned pot savings for the month?
+4. ~~Safe-to-spend formula~~ **Closed**: `min(max(0, budget - spent - upcomingRecurring), max(0, spendable)) / daysLeft`; planned pot savings are not subtracted; null when there is no budget.
 5. **Vico:** confirm the version and check Compose BOM compatibility before Phase 4.

@@ -2,6 +2,7 @@ package com.example.myapplication.data.local
 
 import androidx.room.*
 import com.example.myapplication.data.model.*
+import com.example.myapplication.data.balance.WalletMonthDelta
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.stats.ConceptTotal
 import com.example.myapplication.data.stats.StatRow
@@ -16,14 +17,25 @@ interface FinanceDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertWallet(wallet: Wallet)
 
-    @Query("SELECT * FROM wallet_monthly_configs WHERE monthYear = :monthYear")
-    fun getWalletConfigsByMonth(monthYear: String): Flow<List<WalletMonthlyConfig>>
+    // ---- Wallet balance checkpoints (wallet_monthly_configs) and monthly nets --------------------
+    @Query("SELECT * FROM wallet_monthly_configs")
+    fun getAllWalletConfigs(): Flow<List<WalletMonthlyConfig>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertWalletConfig(config: WalletMonthlyConfig)
 
-    @Update
-    suspend fun updateWalletConfig(config: WalletMonthlyConfig)
+    @Query("DELETE FROM wallet_monthly_configs WHERE walletId = :walletId AND monthYear = :monthYear")
+    suspend fun deleteWalletConfig(walletId: String, monthYear: String)
+
+    @Query("SELECT COUNT(*) FROM wallet_monthly_configs WHERE walletId = :walletId")
+    suspend fun countWalletConfigs(walletId: String): Int
+
+    /** Net effect of every transaction on every wallet per month; mirrors `signedEffect` in `data/balance`. */
+    @Query(WALLET_MONTH_DELTAS_SQL)
+    fun getWalletMonthDeltas(): Flow<List<WalletMonthDelta>>
+
+    @Query(WALLET_MONTH_DELTAS_SQL)
+    suspend fun getWalletMonthDeltasOnce(): List<WalletMonthDelta>
 
     @Query("SELECT * FROM wallets WHERE id = :id")
     suspend fun getWalletById(id: String): Wallet?
@@ -193,34 +205,11 @@ interface FinanceDao {
     @Query("DELETE FROM transactions WHERE monthYear = :monthYear")
     suspend fun deleteTransactionsByMonth(monthYear: String)
 
-    @Query("DELETE FROM wallet_monthly_configs WHERE monthYear = :monthYear")
-    suspend fun deleteWalletConfigsByMonth(monthYear: String)
-
     @Query("DELETE FROM category_budgets WHERE monthYear = :monthYear")
     suspend fun deleteBudgetsByMonth(monthYear: String)
 
     @Query("DELETE FROM category_budgets WHERE categoryId = :categoryId")
     suspend fun deleteBudgetsByCategory(categoryId: String)
-
-    // Rollover: most recent wallet config strictly before a given month
-    @Query("SELECT * FROM wallet_monthly_configs WHERE walletId = :walletId AND monthYear < :monthYear ORDER BY monthYear DESC LIMIT 1")
-    suspend fun getLatestConfigBefore(walletId: String, monthYear: String): WalletMonthlyConfig?
-
-    // Rollover: earliest wallet config strictly after a given month
-    @Query("SELECT * FROM wallet_monthly_configs WHERE walletId = :walletId AND monthYear > :monthYear ORDER BY monthYear ASC LIMIT 1")
-    suspend fun getLatestConfigAfter(walletId: String, monthYear: String): WalletMonthlyConfig?
-
-    @Query("SELECT * FROM wallet_monthly_configs WHERE walletId = :walletId AND monthYear = :monthYear LIMIT 1")
-    suspend fun getConfigForWalletMonth(walletId: String, monthYear: String): WalletMonthlyConfig?
-
-    @Query("SELECT * FROM wallet_monthly_configs WHERE walletId = :walletId AND monthYear >= :monthYear")
-    suspend fun getConfigsForWalletFrom(walletId: String, monthYear: String): List<WalletMonthlyConfig>
-
-    @Query("SELECT MIN(monthYear) FROM wallet_monthly_configs WHERE walletId = :walletId")
-    suspend fun getOldestConfigMonth(walletId: String): String?
-
-    @Query("SELECT MAX(monthYear) FROM wallet_monthly_configs WHERE walletId = :walletId")
-    suspend fun getLatestConfigMonth(walletId: String): String?
 
     // Categories
     @Query("SELECT * FROM categories")
@@ -306,3 +295,13 @@ interface FinanceDao {
     suspend fun insertSavingCategoryBudget(budget: SavingCategoryBudget)
 
 }
+
+/** Per wallet and month: net of every transaction touching it (source side, plus the destination side of transfers). */
+internal const val WALLET_MONTH_DELTAS_SQL =
+    "SELECT wid AS walletId, monthYear, SUM(delta) AS delta FROM (" +
+        "SELECT walletId AS wid, monthYear, " +
+        "CASE WHEN type IN ('INCOME', 'LOAN_TAKEN', 'ADJUSTMENT') THEN amount ELSE -amount END AS delta " +
+        "FROM transactions " +
+        "UNION ALL " +
+        "SELECT toWalletId AS wid, monthYear, amount AS delta FROM transactions WHERE toWalletId IS NOT NULL" +
+        ") GROUP BY wid, monthYear"

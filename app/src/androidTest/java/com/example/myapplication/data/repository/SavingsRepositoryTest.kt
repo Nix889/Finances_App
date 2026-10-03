@@ -31,7 +31,7 @@ class SavingsRepositoryTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
         repo = RoomFinanceRepository(db)
-        repo.addWallet(Wallet("S", "Savings", "#000", "Wallet", 0L, 0.0, true), 1000.0, "2026-01")
+        repo.addWallet(Wallet("S", "Savings", "#000", "Wallet", 0L, 0.0, true), 1000.0)
     }
 
     @After
@@ -146,7 +146,7 @@ class SavingsRepositoryTest {
 
     @Test
     fun deletingAWalletWithTransactionsRemovesTheirEntries() = runBlocking {
-        repo.addWallet(Wallet("T", "Other", "#000", "Wallet", 0L, 0.0, false), 0.0, "2026-01")
+        repo.addWallet(Wallet("T", "Other", "#000", "Wallet", 0L, 0.0, false), 0.0)
         repo.saveSavingPot(pot("p1"))
         repo.insertTransactionsWithEntries(
             listOf(tx("t1").copy(walletId = "T")),

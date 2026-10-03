@@ -1,4 +1,8 @@
-package com.example.myapplication.data.repository
+package com.example.myapplication.data.balance
+
+// TEST ORACLE: the carry-forward chain that production code used before balances became computed
+// from checkpoints (kept verbatim apart from the transfer column). WalletBalancesDifferentialTest
+// checks the new formula against it.
 
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.TransactionType

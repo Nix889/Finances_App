@@ -26,7 +26,7 @@ If you want an AI agent to help you modify the app, copy-paste the relevant inst
 > **Rules:**
 > 1. ALL currency math must use `.round()` from `Money.kt`.
 > 2. Primary balance logic is in `MonthlyData.getWalletBalance`.
-> 3. Verify that changes don't break the 'carry forward' logic (`ensureMonthSeeded` in `RoomFinanceRepository`).
+> 3. Verify that changes keep balances correct (`data/balance/WalletBalances.kt`; balances are computed from checkpoints, not carried forward).
 > 4. Add or update unit tests (see `MonthlyDataTest`, `MoneyTest`)."
 
 ## Playbook 4: Security or Auth Changes
@@ -42,7 +42,7 @@ If you want an AI agent to help you modify the app, copy-paste the relevant inst
 > 1. The form lives in `ui/screen/TransactionFormContent.kt`; it is hosted by `TransactionEntryScreen`, which handles create, batch and edit (`transactionId` route argument).
 > 2. Amount input uses `NumericKeypad` + `MathEvaluator`.
 > 3. Batch saves go through `FinanceViewModel#addTransactions` -> `insertTransactions` (atomic). Mutate transactions only via ViewModel methods so the undo snackbar fires.
-> 3b. Any change to how a transaction affects balances must keep `TransactionImpact.kt` and `RoomFinanceRepositoryTest` in sync.
+> 3b. Any change to how a transaction affects balances must keep `signedEffect`, `WALLET_MONTH_DELTAS_SQL` and `MonthlyData.walletBalances` in sync (and their tests).
 > 4. Keep the amount display pinned and the keypad a sibling of the pager (never an overlay); keep the rail layout (landscape/tablet) working and do not re-stack inset modifiers (single `safeDrawing`). Use `TransactionDraft.from/toTransaction` for conversions and add new draft fields to the saver (`draftToList/draftFromList`).
 > 5. See `docs/Transaction_UX_Review.md` for the improvement backlog."
 

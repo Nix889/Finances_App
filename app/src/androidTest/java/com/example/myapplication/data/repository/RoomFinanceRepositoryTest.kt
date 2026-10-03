@@ -44,9 +44,9 @@ class RoomFinanceRepositoryTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
         repo = RoomFinanceRepository(db)
-        repo.addWallet(wallet("A"), 100.0, "2026-01")
-        repo.addWallet(wallet("B"), 0.0, "2026-01")
-        repo.addWallet(wallet("C"), 0.0, "2026-01")
+        repo.addWallet(wallet("A"), 100.0)
+        repo.addWallet(wallet("B"), 0.0)
+        repo.addWallet(wallet("C"), 0.0)
     }
 
     @After
@@ -54,8 +54,12 @@ class RoomFinanceRepositoryTest {
         db.close()
     }
 
+    /** Computed opening balance of [month] ("yyyy-MM") for a wallet, as the UI sees it. */
+    private suspend fun opening(walletId: String, month: String): Double =
+        repo.getMonthlyData(month).first().walletConfigs.single { it.walletId == walletId }.initialBalance
+
     private suspend fun febInitial(walletId: String): Double =
-        db.financeDao().getConfigForWalletMonth(walletId, "2026-02")?.initialBalance ?: Double.NaN
+        opening(walletId, "2026-02")
 
     @Test
     fun transfer_carriesForwardToBothWallets() = runBlocking {
@@ -86,7 +90,7 @@ class RoomFinanceRepositoryTest {
         repo.insertTransaction(transfer("t1", "A", "B", 40.0))
         repo.insertTransaction(transfer("t1", "A", "B", 40.0, ts = millis(2026, 3, 5)))
         assertEquals(100.0, febInitial("A"), 0.001)
-        assertEquals(60.0, db.financeDao().getConfigForWalletMonth("A", "2026-04")!!.initialBalance, 0.001)
+        assertEquals(60.0, opening("A", "2026-04"), 0.001)
     }
 
     @Test
@@ -105,12 +109,32 @@ class RoomFinanceRepositoryTest {
     }
 
     @Test
-    fun editInLaterMonth_doesNotTouchEarlierMonths() = runBlocking {
-        // Plant a sentinel in an old month; a change months later must not rewrite it.
-        db.financeDao().insertWalletConfig(com.example.myapplication.data.model.WalletMonthlyConfig("A", "2026-03", 999.0))
+    fun laterCheckpoint_pinsTheBalanceAndShowsAGap() = runBlocking {
+        // History explains 100 in March, but the user asserts 999: the balance is pinned and the
+        // difference is reported instead of being hidden.
+        repo.setBalanceCheckpoint("A", "2026-03", 999.0)
         repo.insertTransaction(transfer("t1", "A", "B", 10.0, ts = millis(2026, 6, 10)))
-        assertEquals(999.0, db.financeDao().getConfigForWalletMonth("A", "2026-03")!!.initialBalance, 0.0)
-        assertEquals(90.0, db.financeDao().getConfigForWalletMonth("A", "2026-07")!!.initialBalance, 0.001)
+        assertEquals(100.0, opening("A", "2026-02"), 0.001)
+        assertEquals(999.0, opening("A", "2026-03"), 0.0)
+        assertEquals(989.0, opening("A", "2026-07"), 0.001)
+        assertEquals(899.0, repo.getMonthlyData("2026-03").first().walletGaps["A"]!!, 0.001)
+        assertEquals(null, repo.getMonthlyData("2026-04").first().walletGaps["A"])
+    }
+
+    @Test
+    fun removingTheLastCheckpoint_isRefused() = runBlocking {
+        assertEquals(false, repo.removeBalanceCheckpoint("A", "2026-01"))
+        repo.setBalanceCheckpoint("A", "2026-03", 5.0)
+        assertEquals(true, repo.removeBalanceCheckpoint("A", "2026-03"))
+        assertEquals(100.0, opening("A", "2026-05"), 0.001)
+    }
+
+    @Test
+    fun readingAFarFutureMonth_writesNothing() = runBlocking {
+        val before = db.financeDao().snapshotWalletConfigs().size
+        repo.getMonthlyData("2040-06").first()
+        repo.getMonthlyData("2019-01").first()
+        assertEquals(before, db.financeDao().snapshotWalletConfigs().size)
     }
 
     @Test
@@ -122,9 +146,9 @@ class RoomFinanceRepositoryTest {
         repo.insertTransaction(income)
         repo.insertTransaction(income.copy(note = "edited"))
         repo.insertTransaction(income.copy(note = "edited again"))
-        assertEquals(100.0, db.financeDao().getConfigForWalletMonth("A", "2026-01")!!.initialBalance, 0.0)
+        assertEquals(100.0, opening("A", "2026-01"), 0.0)
         // opening(Dec) = opening(Jan) - net(Dec) = 100 - 30
-        assertEquals(70.0, db.financeDao().getConfigForWalletMonth("A", "2025-12")!!.initialBalance, 0.0)
+        assertEquals(70.0, opening("A", "2025-12"), 0.0)
     }
 
     @Test

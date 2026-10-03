@@ -1,5 +1,6 @@
 package com.example.myapplication.data.backup
 
+import com.example.myapplication.data.balance.pruneAllToCheckpoints
 import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.CategoryBudget
 import com.example.myapplication.data.model.MonthlySavingTarget
@@ -21,7 +22,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /** Current backup file format. Bump when the bundle changes shape; restore refuses newer files. */
-const val BACKUP_FORMAT_VERSION = 3
+const val BACKUP_FORMAT_VERSION = 4
 
 /**
  * Every table of the database, one list per table - a complete, restorable snapshot. (The older
@@ -44,6 +45,7 @@ data class BackupBundle(
     val monthlySavingTargets: List<MonthlySavingTarget> = emptyList(),
     val savingCategories: List<SavingCategory> = emptyList(),
     val savingCategoryBudgets: List<SavingCategoryBudget> = emptyList(),
+    // v4: walletConfigs are balance checkpoints (older files hold derived month rows and are pruned on read).
     // v3: transfers carry their destination in Transaction.toWalletId (older files are normalised on read).
     // v2: saving pots model. The four legacy savings lists above are kept so backups made before
     // "start fresh" stay complete and v1 files still restore.
@@ -120,5 +122,14 @@ object BackupCodec {
     }
 }
 
-/** Brings a bundle written by an older app version into the current shape (see [normalizeLegacyTransfer]). */
-fun BackupBundle.normalized(): BackupBundle = copy(transactions = transactions.map { it.normalizeLegacyTransfer() })
+/**
+ * Brings a bundle written by an older app version into the current shape: transfers get their
+ * `toWalletId` ([normalizeLegacyTransfer]) and, before format v4, the derived month rows in
+ * `walletConfigs` are reduced to real balance checkpoints without changing any balance
+ * ([pruneAllToCheckpoints]). Safe to apply more than once.
+ */
+fun BackupBundle.normalized(zone: ZoneId = ZoneId.systemDefault()): BackupBundle {
+    val txs = transactions.map { it.normalizeLegacyTransfer() }
+    val checkpoints = if (backupVersion < 4) pruneAllToCheckpoints(wallets, walletConfigs, txs, zone) else walletConfigs
+    return copy(transactions = txs, walletConfigs = checkpoints)
+}
