@@ -35,7 +35,7 @@ class BackupCodecTest {
             ),
             Transaction(
                 id = "t2", amount = 40.0, note = "", dateTimestamp = 1_767_312_000_000L, // 2026-01-02
-                categoryId = "w2", walletId = "w1", type = TransactionType.TRANSFER, concept = "Transfer", monthYear = "2026-01"
+                categoryId = "", toWalletId = "w2", walletId = "w1", type = TransactionType.TRANSFER, concept = "Transfer", monthYear = "2026-01"
             ),
             Transaction(
                 id = "t3", amount = 5.0, note = "=HYPERLINK(\"x\")", dateTimestamp = 1_769_904_000_000L, // 2026-02-01
@@ -71,6 +71,35 @@ class BackupCodecTest {
         assertEquals(original.categoryBudgets, restored.categoryBudgets)
         assertEquals("EUR", restored.currencyCode)
         assertEquals(BACKUP_FORMAT_VERSION, restored.backupVersion)
+    }
+
+    @Test
+    fun `current format is v3 and transfers keep their destination in toWalletId`() {
+        assertEquals(3, BACKUP_FORMAT_VERSION)
+        val restored = BackupCodec.fromJson(BackupCodec.toJson(sample()))!!
+        val transfer = restored.transactions.single { it.type == TransactionType.TRANSFER }
+        assertEquals("w2", transfer.toWalletId)
+        assertEquals("", transfer.categoryId)
+    }
+
+    @Test
+    fun `v2 backup with a transfer stored in categoryId is normalised on read`() {
+        val v2 = """
+            {"backupVersion":2,"exportedAt":1,"currencyCode":"USD","transactions":[
+              {"id":"t1","amount":40.0,"note":"","dateTimestamp":1,"categoryId":"w2","walletId":"w1",
+               "type":"TRANSFER","monthYear":"2026-01","concept":"Transfer"},
+              {"id":"t2","amount":5.0,"note":"","dateTimestamp":2,"categoryId":"c1","walletId":"w1",
+               "type":"EXPENSE","monthYear":"2026-01"}
+            ]}
+        """.trimIndent()
+        val restored = BackupCodec.fromJson(v2)!!
+        assertEquals(2, restored.backupVersion)
+        val transfer = restored.transactions.single { it.id == "t1" }
+        assertEquals("w2", transfer.toWalletId)
+        assertEquals("", transfer.categoryId)
+        val expense = restored.transactions.single { it.id == "t2" }
+        assertNull(expense.toWalletId)
+        assertEquals("c1", expense.categoryId)
     }
 
     @Test
@@ -129,7 +158,7 @@ class BackupCodecTest {
         assertEquals(listOf(pot), restored.savingPots)
         assertEquals(listOf(entry), restored.savingEntries)
         assertTrue(restored.wallets.first { it.id == "w3" }.isSavings)
-        assertEquals(2, restored.backupVersion)
+        assertEquals(BACKUP_FORMAT_VERSION, restored.backupVersion)
     }
 
     @Test

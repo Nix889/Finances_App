@@ -33,8 +33,8 @@ data class MonthlyData(
                     balances[tx.walletId] = (balances[tx.walletId] ?: 0.0) - tx.amount
                 TransactionType.TRANSFER -> {
                     balances[tx.walletId] = (balances[tx.walletId] ?: 0.0) - tx.amount
-                    if (tx.categoryId.isNotBlank()) {
-                        balances[tx.categoryId] = (balances[tx.categoryId] ?: 0.0) + tx.amount
+                    if (!tx.toWalletId.isNullOrBlank()) {
+                        balances[tx.toWalletId] = (balances[tx.toWalletId] ?: 0.0) + tx.amount
                     }
                 }
             }

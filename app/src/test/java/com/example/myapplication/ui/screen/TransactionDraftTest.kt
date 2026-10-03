@@ -97,10 +97,11 @@ class TransactionDraftTest {
     }
 
     @Test
-    fun `transfer stores destination wallet in categoryId`() {
+    fun `transfer stores destination wallet in toWalletId and no category`() {
         val d = validExpense().apply { type = TransactionType.TRANSFER; toWalletId = "w2" }
         val tx = d.toTransaction()
-        assertEquals("w2", tx.categoryId)
+        assertEquals("w2", tx.toWalletId)
+        assertEquals("", tx.categoryId)
         assertEquals("w1", tx.walletId)
         assertNull(tx.subCategoryId)
     }
@@ -141,7 +142,7 @@ class TransactionDraftTest {
         val cases = listOf(
             base,
             base.copy(type = TransactionType.INCOME),
-            base.copy(type = TransactionType.TRANSFER, categoryId = "w2", subCategoryId = null),
+            base.copy(type = TransactionType.TRANSFER, categoryId = "", toWalletId = "w2", subCategoryId = null),
             base.copy(type = TransactionType.LOAN_GIVEN, categoryId = "", subCategoryId = null, personId = "p"),
             base.copy(type = TransactionType.LOAN_TAKEN, categoryId = "", subCategoryId = null, personId = "p")
         )

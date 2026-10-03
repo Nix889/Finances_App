@@ -120,13 +120,13 @@ class TransactionDraft(
         )
         return when (type) {
             TransactionType.TRANSFER -> common.copy(
-                categoryId = toWalletId, personId = null, subCategoryId = null, savingPotId = savingPotId
+                categoryId = "", toWalletId = toWalletId, personId = null, subCategoryId = null, savingPotId = savingPotId
             )
             TransactionType.LOAN_GIVEN, TransactionType.LOAN_TAKEN -> common.copy(
-                categoryId = "", personId = personId, subCategoryId = null, savingPotId = null
+                categoryId = "", toWalletId = null, personId = personId, subCategoryId = null, savingPotId = null
             )
             else -> common.copy(
-                categoryId = categoryId, personId = null, subCategoryId = subCategoryId, savingPotId = savingPotId
+                categoryId = categoryId, toWalletId = null, personId = null, subCategoryId = subCategoryId, savingPotId = savingPotId
             )
         }
     }
@@ -135,7 +135,7 @@ class TransactionDraft(
         fun from(tx: Transaction) = TransactionDraft(
             initialType = tx.type,
             initialWalletId = tx.walletId,
-            initialToWalletId = if (tx.type == TransactionType.TRANSFER) tx.categoryId else "",
+            initialToWalletId = if (tx.type == TransactionType.TRANSFER) tx.toWalletId.orEmpty() else "",
             initialPersonId = tx.personId ?: "",
             initialCategoryId = if (tx.type == TransactionType.TRANSFER ||
                 tx.type == TransactionType.LOAN_GIVEN || tx.type == TransactionType.LOAN_TAKEN) "" else tx.categoryId,
@@ -702,7 +702,7 @@ private fun TransferPreview(draft: TransactionDraft, monthlyData: MonthlyData, o
     fun before(walletId: String): Double {
         val current = monthlyData.getWalletBalance(walletId)
         // When editing, the saved row is already counted in the balance; take it back out first.
-        val saved = original?.let { effectOn(walletId, it.type, it.walletId, it.categoryId, it.amount) } ?: 0.0
+        val saved = original?.let { effectOn(walletId, it.type, it.walletId, it.toWalletId.orEmpty(), it.amount) } ?: 0.0
         return current - saved
     }
 

@@ -21,7 +21,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /** Current backup file format. Bump when the bundle changes shape; restore refuses newer files. */
-const val BACKUP_FORMAT_VERSION = 2
+const val BACKUP_FORMAT_VERSION = 3
 
 /**
  * Every table of the database, one list per table - a complete, restorable snapshot. (The older
@@ -44,6 +44,7 @@ data class BackupBundle(
     val monthlySavingTargets: List<MonthlySavingTarget> = emptyList(),
     val savingCategories: List<SavingCategory> = emptyList(),
     val savingCategoryBudgets: List<SavingCategoryBudget> = emptyList(),
+    // v3: transfers carry their destination in Transaction.toWalletId (older files are normalised on read).
     // v2: saving pots model. The four legacy savings lists above are kept so backups made before
     // "start fresh" stay complete and v1 files still restore.
     val savingPots: List<SavingPot> = emptyList(),
@@ -60,7 +61,7 @@ object BackupCodec {
     /** @return the bundle, or null when [json] is not a backup file (e.g. a legacy single-month export). */
     fun fromJson(json: String): BackupBundle? = try {
         // Cheap structural check first so a legacy MonthlyData file is not misread as an empty backup.
-        if (!json.contains("\"backupVersion\"")) null else adapter.fromJson(json)
+        if (!json.contains("\"backupVersion\"")) null else adapter.fromJson(json)?.normalized()
     } catch (e: Exception) {
         null
     }
@@ -89,7 +90,7 @@ object BackupCodec {
             append("date,time,type,amount,wallet,category,subcategory,person,concept,note,pot\n")
             rows.forEach { tx ->
                 val moment = Instant.ofEpochMilli(tx.dateTimestamp).atZone(zone)
-                val category = if (tx.type.name == "TRANSFER") wallets[tx.categoryId].orEmpty() else categories[tx.categoryId].orEmpty()
+                val category = if (tx.type.name == "TRANSFER") wallets[tx.toWalletId].orEmpty() else categories[tx.categoryId].orEmpty()
                 append(
                     listOf(
                         moment.format(dateFormat),
@@ -118,3 +119,6 @@ object BackupCodec {
         } else safe
     }
 }
+
+/** Brings a bundle written by an older app version into the current shape (see [normalizeLegacyTransfer]). */
+fun BackupBundle.normalized(): BackupBundle = copy(transactions = transactions.map { it.normalizeLegacyTransfer() })

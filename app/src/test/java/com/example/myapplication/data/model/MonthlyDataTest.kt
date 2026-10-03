@@ -9,12 +9,14 @@ class MonthlyDataTest {
         amount: Double,
         type: TransactionType,
         walletId: String = "w1",
-        categoryId: String = "c1"
+        categoryId: String = "c1",
+        toWalletId: String? = null
     ) = Transaction(
         amount = amount,
         note = "",
         dateTimestamp = 0L,
         categoryId = categoryId,
+        toWalletId = toWalletId,
         walletId = walletId,
         type = type,
         monthYear = "2026-01"
@@ -41,7 +43,7 @@ class MonthlyDataTest {
     @Test
     fun `transfer out of a wallet decreases it, transfer into it increases it`() {
         // w1 -> w2 transfer: source wallet's transaction has walletId=w1, categoryId=w2 (destination)
-        val outgoing = tx(30.0, TransactionType.TRANSFER, walletId = "w1", categoryId = "w2")
+        val outgoing = tx(30.0, TransactionType.TRANSFER, walletId = "w1", toWalletId = "w2")
         val data = MonthlyData(
             monthYear = "2026-01",
             walletConfigs = listOf(
@@ -56,7 +58,7 @@ class MonthlyDataTest {
 
     @Test
     fun `self-transfer nets to zero instead of creating or destroying money`() {
-        val selfTransfer = tx(40.0, TransactionType.TRANSFER, walletId = "w1", categoryId = "w1")
+        val selfTransfer = tx(40.0, TransactionType.TRANSFER, walletId = "w1", toWalletId = "w1")
         val data = monthlyDataWith(initial = 100.0, transactions = listOf(selfTransfer))
         assertEquals(100.0, data.getWalletBalance("w1"), 0.0)
     }

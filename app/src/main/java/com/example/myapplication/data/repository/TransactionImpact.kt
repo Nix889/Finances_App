@@ -5,11 +5,11 @@ import com.example.myapplication.data.model.TransactionType
 
 /**
  * Every wallet whose balance a transaction touches: its own wallet, plus the destination wallet
- * for a transfer (a transfer stores the destination wallet id in `categoryId`).
+ * for a transfer (its [Transaction.toWalletId]).
  */
 internal fun Transaction.affectedWalletIds(): Set<String> = buildSet {
     add(walletId)
-    if (type == TransactionType.TRANSFER && categoryId.isNotBlank()) add(categoryId)
+    if (type == TransactionType.TRANSFER && !toWalletId.isNullOrBlank()) add(toWalletId)
 }
 
 /**

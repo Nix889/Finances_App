@@ -1,6 +1,9 @@
 package com.example.myapplication.data.repository
 
 import com.example.myapplication.data.backup.BackupBundle
+import com.example.myapplication.data.stats.ConceptTotal
+import com.example.myapplication.data.stats.Period
+import com.example.myapplication.data.stats.StatRow
 import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.CategoryBudget
 import com.example.myapplication.data.model.MonthlyData
@@ -60,6 +63,12 @@ interface FinanceRepository {
 
     fun getTransactionsForRange(startMonthYear: String, endMonthYear: String): Flow<List<Transaction>>
     fun getBudgetsForRange(startMonthYear: String, endMonthYear: String): Flow<List<CategoryBudget>>
+
+    /** Transactions of [period] summed per month/type/category/subcategory/wallet (see `data/stats`). */
+    fun getStatRows(period: Period): Flow<List<StatRow>>
+
+    /** The [limit] biggest expense concepts of [period], grouped case-insensitively. */
+    fun getTopConcepts(period: Period, limit: Int = 10): Flow<List<ConceptTotal>>
 
     suspend fun seedInitialData(
         wallets: List<Wallet>,

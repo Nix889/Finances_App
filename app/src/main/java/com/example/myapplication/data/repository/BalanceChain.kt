@@ -9,13 +9,13 @@ import java.time.YearMonth
 internal fun applyDelta(initial: Double, walletId: String, transactions: List<Transaction>): Double {
     var current = initial
     transactions.forEach { tx ->
-        if (tx.walletId == walletId || (tx.type == TransactionType.TRANSFER && tx.categoryId == walletId)) {
+        if (tx.walletId == walletId || tx.toWalletId == walletId) {
             when (tx.type) {
                 TransactionType.INCOME, TransactionType.LOAN_TAKEN, TransactionType.ADJUSTMENT -> current += tx.amount
                 TransactionType.EXPENSE, TransactionType.LOAN_GIVEN -> current -= tx.amount
                 TransactionType.TRANSFER -> {
                     if (tx.walletId == walletId) current -= tx.amount
-                    if (tx.categoryId == walletId) current += tx.amount
+                    if (tx.toWalletId == walletId) current += tx.amount
                 }
             }
         }
@@ -27,13 +27,13 @@ internal fun applyDelta(initial: Double, walletId: String, transactions: List<Tr
 internal fun applyDeltaInverse(baseBalance: Double, walletId: String, transactions: List<Transaction>): Double {
     var current = baseBalance
     transactions.forEach { tx ->
-        if (tx.walletId == walletId || (tx.type == TransactionType.TRANSFER && tx.categoryId == walletId)) {
+        if (tx.walletId == walletId || tx.toWalletId == walletId) {
             when (tx.type) {
                 TransactionType.INCOME, TransactionType.LOAN_TAKEN, TransactionType.ADJUSTMENT -> current -= tx.amount
                 TransactionType.EXPENSE, TransactionType.LOAN_GIVEN -> current += tx.amount
                 TransactionType.TRANSFER -> {
                     if (tx.walletId == walletId) current += tx.amount
-                    if (tx.categoryId == walletId) current -= tx.amount
+                    if (tx.toWalletId == walletId) current -= tx.amount
                 }
             }
         }

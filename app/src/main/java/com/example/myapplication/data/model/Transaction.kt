@@ -15,7 +15,9 @@ import java.util.UUID
         Index("categoryId"),
         Index("subCategoryId"),
         Index("personId"),
-        Index("savingGoalId")
+        Index("savingGoalId"),
+        Index("toWalletId"),
+        Index("dateTimestamp")
     ]
 )
 @JsonClass(generateAdapter = true)
@@ -25,6 +27,7 @@ data class Transaction(
     val amount: Double,
     val note: String,
     val dateTimestamp: Long,
+    /** The category; empty for transfers and loans (a transfer's destination is [toWalletId]). */
     val categoryId: String,
     val walletId: String,
     val type: TransactionType,
@@ -37,5 +40,7 @@ data class Transaction(
      * or null. The column keeps its historical name `savingGoalId` (SQLite cannot drop/rename columns on minSdk 26).
      */
     @ColumnInfo(name = "savingGoalId")
-    val savingPotId: String? = null
+    val savingPotId: String? = null,
+    /** Destination wallet of a TRANSFER (`walletId` is the source); null for every other type. */
+    val toWalletId: String? = null
 )

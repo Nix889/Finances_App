@@ -3,6 +3,8 @@ package com.example.myapplication.data.local
 import androidx.room.*
 import com.example.myapplication.data.model.*
 import com.example.myapplication.data.model.Transaction
+import com.example.myapplication.data.stats.ConceptTotal
+import com.example.myapplication.data.stats.StatRow
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -35,10 +37,10 @@ interface FinanceDao {
     @Delete
     suspend fun deleteWallet(wallet: Wallet)
 
-    @Query("SELECT COUNT(*) FROM transactions WHERE walletId = :walletId OR (type = 'TRANSFER' AND categoryId = :walletId)")
+    @Query("SELECT COUNT(*) FROM transactions WHERE walletId = :walletId OR toWalletId = :walletId")
     suspend fun countTransactionsForWallet(walletId: String): Int
 
-    @Query("DELETE FROM transactions WHERE walletId = :walletId OR (type = 'TRANSFER' AND categoryId = :walletId)")
+    @Query("DELETE FROM transactions WHERE walletId = :walletId OR toWalletId = :walletId")
     suspend fun deleteTransactionsForWallet(walletId: String)
 
     @Query("DELETE FROM wallet_monthly_configs WHERE walletId = :walletId")
@@ -93,7 +95,7 @@ interface FinanceDao {
 
     @Query(
         "DELETE FROM saving_entries WHERE transactionId IN " +
-            "(SELECT id FROM transactions WHERE walletId = :walletId OR (type = 'TRANSFER' AND categoryId = :walletId))"
+            "(SELECT id FROM transactions WHERE walletId = :walletId OR toWalletId = :walletId)"
     )
     suspend fun deleteSavingEntriesForWalletTransactions(walletId: String)
 
@@ -153,7 +155,24 @@ interface FinanceDao {
     @Query("SELECT * FROM transactions WHERE monthYear BETWEEN :startMonthYear AND :endMonthYear")
     fun getTransactionsForRange(startMonthYear: String, endMonthYear: String): Flow<List<Transaction>>
 
-    @Query("SELECT * FROM transactions WHERE monthYear BETWEEN :startMonthYear AND :endMonthYear AND (walletId = :walletId OR (type = 'TRANSFER' AND categoryId = :walletId))")
+    // ---- Statistics aggregates (bounds are epoch millis: start inclusive, end exclusive) ----------
+    @Query(
+        "SELECT monthYear, type, categoryId, subCategoryId, walletId, SUM(amount) AS total, COUNT(*) AS count " +
+            "FROM transactions WHERE dateTimestamp >= :startMillis AND dateTimestamp < :endMillis " +
+            "GROUP BY monthYear, type, categoryId, subCategoryId, walletId"
+    )
+    fun getStatRows(startMillis: Long, endMillis: Long): Flow<List<StatRow>>
+
+    /** Expenses grouped by trimmed, case-insensitive concept (SQLite `LOWER` is ASCII-only), biggest first. */
+    @Query(
+        "SELECT MIN(TRIM(concept)) AS concept, SUM(amount) AS total, COUNT(*) AS count " +
+            "FROM transactions WHERE type = 'EXPENSE' AND TRIM(concept) != '' " +
+            "AND dateTimestamp >= :startMillis AND dateTimestamp < :endMillis " +
+            "GROUP BY LOWER(TRIM(concept)) ORDER BY SUM(amount) DESC LIMIT :limit"
+    )
+    fun getTopConcepts(startMillis: Long, endMillis: Long, limit: Int): Flow<List<ConceptTotal>>
+
+    @Query("SELECT * FROM transactions WHERE monthYear BETWEEN :startMonthYear AND :endMonthYear AND (walletId = :walletId OR toWalletId = :walletId)")
     suspend fun getWalletTransactionsForRange(walletId: String, startMonthYear: String, endMonthYear: String): List<Transaction>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

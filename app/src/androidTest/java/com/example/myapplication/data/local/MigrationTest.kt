@@ -43,4 +43,46 @@ class MigrationTest {
         db.query("SELECT COUNT(*) FROM saving_pots").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
         db.query("SELECT COUNT(*) FROM saving_entries").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
     }
+
+    @Test
+    fun migrate12To13_movesTransferDestinationOutOfCategoryId() {
+        helper.createDatabase(dbName, 12).apply {
+            execSQL("INSERT INTO wallets (id, name, colorHex, iconName, creationTimestamp, initialBalance, isSavings) VALUES ('A', 'A', '#fff', 'Wallet', 0, 0.0, 0)")
+            execSQL("INSERT INTO wallets (id, name, colorHex, iconName, creationTimestamp, initialBalance, isSavings) VALUES ('B', 'B', '#fff', 'Wallet', 0, 0.0, 0)")
+            execSQL("INSERT INTO transactions (id, amount, note, dateTimestamp, categoryId, walletId, type, personId, monthYear, concept, subCategoryId, savingGoalId) VALUES ('tr', 40.0, '', 0, 'B', 'A', 'TRANSFER', NULL, '2026-01', 'Transfer', NULL, NULL)")
+            execSQL("INSERT INTO transactions (id, amount, note, dateTimestamp, categoryId, walletId, type, personId, monthYear, concept, subCategoryId, savingGoalId) VALUES ('ex', 10.0, '', 0, 'food', 'A', 'EXPENSE', NULL, '2026-01', '', NULL, NULL)")
+            execSQL("INSERT INTO transactions (id, amount, note, dateTimestamp, categoryId, walletId, type, personId, monthYear, concept, subCategoryId, savingGoalId) VALUES ('ln', 5.0, '', 0, '', 'A', 'LOAN_GIVEN', 'p', '2026-01', '', NULL, NULL)")
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(dbName, 13, true, MIGRATION_12_13)
+
+        db.query("SELECT categoryId, toWalletId FROM transactions WHERE id = 'tr'").use {
+            it.moveToFirst()
+            assertEquals("", it.getString(0))
+            assertEquals("B", it.getString(1))
+        }
+        // Non-transfers keep their category and get no destination.
+        db.query("SELECT categoryId, toWalletId FROM transactions WHERE id = 'ex'").use {
+            it.moveToFirst()
+            assertEquals("food", it.getString(0))
+            assertEquals(true, it.isNull(1))
+        }
+        db.query("SELECT toWalletId FROM transactions WHERE id = 'ln'").use {
+            it.moveToFirst()
+            assertEquals(true, it.isNull(0))
+        }
+        // Re-running the data step is harmless: the transfer is already moved.
+        db.execSQL(
+            "UPDATE `transactions` SET `toWalletId` = `categoryId`, `categoryId` = '' " +
+                "WHERE `type` = 'TRANSFER' AND `toWalletId` IS NULL AND `categoryId` != ''"
+        )
+        db.query("SELECT toWalletId FROM transactions WHERE id = 'tr'").use {
+            it.moveToFirst()
+            assertEquals("B", it.getString(0))
+        }
+        db.query("SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('index_transactions_toWalletId', 'index_transactions_dateTimestamp')").use {
+            assertEquals(2, it.count)
+        }
+    }
 }

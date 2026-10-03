@@ -2,6 +2,10 @@ package com.example.myapplication.data.repository
 
 import androidx.room.withTransaction
 import com.example.myapplication.data.backup.BackupBundle
+import com.example.myapplication.data.backup.normalizeLegacyTransfer
+import com.example.myapplication.data.stats.ConceptTotal
+import com.example.myapplication.data.stats.Period
+import com.example.myapplication.data.stats.StatRow
 import com.example.myapplication.data.local.AppDatabase
 import com.example.myapplication.data.local.FinanceDao
 import com.example.myapplication.data.model.*
@@ -96,7 +100,7 @@ class RoomFinanceRepository(
             bundle.savingPots.forEach { dao.insertSavingPot(it) }
             bundle.savingEntries.forEach { dao.insertSavingEntry(it) }
             bundle.walletConfigs.forEach { dao.insertWalletConfig(it) }
-            bundle.transactions.forEach { dao.insertTransaction(it) }
+            bundle.transactions.forEach { dao.insertTransaction(it.normalizeLegacyTransfer()) }
             bundle.categoryBudgets.forEach { dao.insertBudget(it) }
             bundle.subcategoryBudgets.forEach { dao.insertSubcategoryBudget(it) }
             bundle.monthlySavingTargets.forEach { dao.insertMonthlySavingTarget(it) }
@@ -240,7 +244,7 @@ class RoomFinanceRepository(
                 dao.insertSubcategoryBudget(SubcategoryBudget(subCatId, monthlyData.monthYear, amount.round()))
             }
             monthlyData.transactions.forEach {
-                val t = if (it.monthYear.isEmpty()) it.copy(monthYear = monthlyData.monthYear) else it
+                val t = (if (it.monthYear.isEmpty()) it.copy(monthYear = monthlyData.monthYear) else it).normalizeLegacyTransfer()
                 dao.insertTransaction(t)
             }
         }
@@ -249,13 +253,13 @@ class RoomFinanceRepository(
     private fun List<Transaction>.sumDeltaFor(walletId: String): Double {
         var delta = 0.0
         forEach { tx ->
-            if (tx.walletId == walletId || (tx.type == TransactionType.TRANSFER && tx.categoryId == walletId)) {
+            if (tx.walletId == walletId || tx.toWalletId == walletId) {
                 when (tx.type) {
                     TransactionType.INCOME, TransactionType.LOAN_TAKEN, TransactionType.ADJUSTMENT -> delta += tx.amount
                     TransactionType.EXPENSE, TransactionType.LOAN_GIVEN -> delta -= tx.amount
                     TransactionType.TRANSFER -> {
                         if (tx.walletId == walletId) delta -= tx.amount
-                        if (tx.categoryId == walletId) delta += tx.amount
+                        if (tx.toWalletId == walletId) delta += tx.amount
                     }
                 }
             }
@@ -265,6 +269,16 @@ class RoomFinanceRepository(
 
     override fun getTransactionsForRange(startMonthYear: String, endMonthYear: String): Flow<List<Transaction>> =
         dao.getTransactionsForRange(startMonthYear, endMonthYear)
+
+    override fun getStatRows(period: Period): Flow<List<StatRow>> {
+        val (start, end) = period.bounds()
+        return dao.getStatRows(start, end).map { rows -> rows.map { it.copy(total = it.total.round()) } }
+    }
+
+    override fun getTopConcepts(period: Period, limit: Int): Flow<List<ConceptTotal>> {
+        val (start, end) = period.bounds()
+        return dao.getTopConcepts(start, end, limit).map { rows -> rows.map { it.copy(total = it.total.round()) } }
+    }
 
     override fun getBudgetsForRange(startMonthYear: String, endMonthYear: String): Flow<List<CategoryBudget>> =
         dao.getBudgetsForRange(startMonthYear, endMonthYear)

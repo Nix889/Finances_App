@@ -15,7 +15,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import com.example.myapplication.data.stats.Period
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 
 @RunWith(AndroidJUnit4::class)
@@ -33,7 +35,7 @@ class RoomFinanceRepositoryTest {
     private fun wallet(id: String) = Wallet(id, id, "#FF0000", "Wallet", creation, 0.0)
 
     private fun transfer(id: String, from: String, to: String, amount: Double, ts: Long = jan20) = Transaction(
-        id = id, amount = amount, note = "", dateTimestamp = ts, categoryId = to, walletId = from,
+        id = id, amount = amount, note = "", dateTimestamp = ts, categoryId = "", toWalletId = to, walletId = from,
         type = TransactionType.TRANSFER
     )
 
@@ -138,5 +140,48 @@ class RoomFinanceRepositoryTest {
 
         val ids = repo.getMonthlyData("2026-01").first().transactions.map { it.id }
         assertEquals(listOf("newest", "mid", "backdated"), ids)
+    }
+
+    private fun expense(id: String, ts: Long, amount: Double, category: String = "food", concept: String = "") = Transaction(
+        id = id, amount = amount, note = "", dateTimestamp = ts, categoryId = category,
+        walletId = "A", type = TransactionType.EXPENSE, concept = concept
+    )
+
+    @Test
+    fun statRows_includeTheFirstInstantAndExcludeTheNextPeriodStart() = runBlocking {
+        repo.insertTransaction(expense("startOfJan", millis(2026, 1, 1), 10.0))
+        repo.insertTransaction(expense("lastJan", millis(2026, 1, 31) + 86_399_000L, 20.0))
+        repo.insertTransaction(expense("startOfFeb", millis(2026, 2, 1), 40.0))
+
+        val rows = repo.getStatRows(Period.Month(YearMonth.of(2026, 1))).first()
+        assertEquals(30.0, rows.sumOf { it.total }, 0.001)
+        assertEquals(2, rows.sumOf { it.count })
+    }
+
+    @Test
+    fun statRows_groupByMonthTypeAndCategory() = runBlocking {
+        repo.insertTransaction(expense("a", millis(2026, 1, 5), 10.0, category = "food"))
+        repo.insertTransaction(expense("b", millis(2026, 1, 6), 5.0, category = "food"))
+        repo.insertTransaction(expense("c", millis(2026, 1, 7), 7.0, category = "fun"))
+        repo.insertTransaction(expense("d", millis(2026, 2, 7), 9.0, category = "food"))
+
+        val rows = repo.getStatRows(Period.MonthRange(YearMonth.of(2026, 1), YearMonth.of(2026, 2))).first()
+        assertEquals(3, rows.size)
+        assertEquals(15.0, rows.single { it.monthYear == "2026-01" && it.categoryId == "food" }.total, 0.001)
+        assertEquals(9.0, rows.single { it.monthYear == "2026-02" }.total, 0.001)
+    }
+
+    @Test
+    fun topConcepts_groupCaseInsensitivelySkipBlanksAndSortBiggestFirst() = runBlocking {
+        repo.insertTransaction(expense("a", millis(2026, 1, 5), 10.0, concept = "Netflix"))
+        repo.insertTransaction(expense("b", millis(2026, 1, 6), 12.0, concept = " netflix "))
+        repo.insertTransaction(expense("c", millis(2026, 1, 7), 50.0, concept = "Rent"))
+        repo.insertTransaction(expense("d", millis(2026, 1, 8), 99.0, concept = "   "))
+        repo.insertTransaction(expense("e", millis(2026, 1, 9), 99.0, concept = ""))
+
+        val top = repo.getTopConcepts(Period.Month(YearMonth.of(2026, 1)), limit = 10).first()
+        assertEquals(listOf("Rent", "Netflix"), top.map { it.concept })
+        assertEquals(22.0, top[1].total, 0.001)
+        assertEquals(2, top[1].count)
     }
 }

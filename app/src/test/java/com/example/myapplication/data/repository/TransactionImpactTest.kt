@@ -11,10 +11,11 @@ class TransactionImpactTest {
         type: TransactionType,
         walletId: String = "A",
         categoryId: String = "cat",
+        toWalletId: String? = null,
         month: String = "2026-03"
     ) = Transaction(
         amount = 10.0, note = "", dateTimestamp = 0L,
-        categoryId = categoryId, walletId = walletId, type = type, monthYear = month
+        categoryId = categoryId, toWalletId = toWalletId, walletId = walletId, type = type, monthYear = month
     )
 
     @Test
@@ -24,7 +25,7 @@ class TransactionImpactTest {
 
     @Test
     fun `transfer touches source and destination`() {
-        assertEquals(setOf("A", "B"), tx(TransactionType.TRANSFER, categoryId = "B").affectedWalletIds())
+        assertEquals(setOf("A", "B"), tx(TransactionType.TRANSFER, toWalletId = "B").affectedWalletIds())
     }
 
     @Test
@@ -34,14 +35,14 @@ class TransactionImpactTest {
 
     @Test
     fun `delete of a transfer refreshes the destination wallet`() {
-        val old = tx(TransactionType.TRANSFER, categoryId = "B")
+        val old = tx(TransactionType.TRANSFER, toWalletId = "B")
         assertEquals(mapOf("A" to "2026-03", "B" to "2026-03"), recalculationStartMonths(listOf(old to null)))
     }
 
     @Test
     fun `changing a transfer destination refreshes old and new destination`() {
-        val old = tx(TransactionType.TRANSFER, categoryId = "B")
-        val new = old.copy(categoryId = "C")
+        val old = tx(TransactionType.TRANSFER, toWalletId = "B")
+        val new = old.copy(toWalletId = "C")
         assertEquals(
             mapOf("A" to "2026-03", "B" to "2026-03", "C" to "2026-03"),
             recalculationStartMonths(listOf(old to new))

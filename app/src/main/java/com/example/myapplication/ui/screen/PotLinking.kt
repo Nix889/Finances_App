@@ -64,7 +64,7 @@ internal fun potLinkContext(
     val ownByPot = own.groupBy { it.potId }.mapValues { (_, list) -> list.sumOf { it.amount } }
     val adjusted = balances.mapValues { (id, value) -> value - (ownByPot[id] ?: 0.0) }
 
-    val savedEffect = original?.let { effectOn(potWallet.id, it.type, it.walletId, it.categoryId, it.amount) } ?: 0.0
+    val savedEffect = original?.let { effectOn(potWallet.id, it.type, it.walletId, it.toWalletId.orEmpty(), it.amount) } ?: 0.0
     val reservedNow = reservedByWallet[potWallet.id] ?: 0.0
     val ownInWallet = own.filter { e -> walletPots.any { it.id == e.potId } }.sumOf { it.amount }
 

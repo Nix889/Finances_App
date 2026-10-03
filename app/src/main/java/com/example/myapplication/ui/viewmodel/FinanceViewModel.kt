@@ -350,8 +350,9 @@ class FinanceViewModel(
                 amount = roundedAmount,
                 note = note,
                 dateTimestamp = timestamp,
-                categoryId = toWalletId, // Use categoryId to store the target wallet ID for transfers
+                categoryId = "",
                 walletId = fromWalletId, // Source
+                toWalletId = toWalletId,
                 type = TransactionType.TRANSFER,
                 concept = "Transfer"
             )

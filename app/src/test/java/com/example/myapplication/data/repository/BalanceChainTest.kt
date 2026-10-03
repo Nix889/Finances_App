@@ -14,9 +14,10 @@ class BalanceChainTest {
         type: TransactionType,
         month: String,
         walletId: String = "A",
-        categoryId: String = "cat"
+        categoryId: String = "cat",
+        toWalletId: String? = null
     ) = Transaction(
-        amount = amount, note = "", dateTimestamp = 0L, categoryId = categoryId,
+        amount = amount, note = "", dateTimestamp = 0L, categoryId = categoryId, toWalletId = toWalletId,
         walletId = walletId, type = type, monthYear = month
     )
 
@@ -37,7 +38,7 @@ class BalanceChainTest {
 
     @Test
     fun `transfer moves money between wallets`() {
-        val t = tx(40.0, TransactionType.TRANSFER, "2026-01", walletId = "A", categoryId = "B")
+        val t = tx(40.0, TransactionType.TRANSFER, "2026-01", walletId = "A", toWalletId = "B")
         assertEquals(60.0, applyDelta(100.0, "A", listOf(t)), 0.0)
         assertEquals(40.0, applyDelta(0.0, "B", listOf(t)), 0.0)
     }
@@ -47,7 +48,7 @@ class BalanceChainTest {
         val txs = listOf(
             tx(100.0, TransactionType.INCOME, "2026-01"),
             tx(30.0, TransactionType.EXPENSE, "2026-01"),
-            tx(40.0, TransactionType.TRANSFER, "2026-01", walletId = "A", categoryId = "B")
+            tx(40.0, TransactionType.TRANSFER, "2026-01", walletId = "A", toWalletId = "B")
         )
         val after = applyDelta(50.0, "A", txs)
         assertEquals(50.0, applyDeltaInverse(after, "A", txs), 0.0)

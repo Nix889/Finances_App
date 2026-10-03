@@ -25,8 +25,8 @@ import kotlin.math.abs
 
 /**
  * Resolves a human-readable label for a transaction's "what was this for" line.
- * Transfers and loans don't point at a real [Category] row (transfers reuse categoryId
- * to hold the destination wallet's id; loans have no category concept at all), so a plain
+ * Transfers and loans have no real [Category] (a transfer points at its destination wallet
+ * through toWalletId; loans have no category concept at all), so a plain
  * `categories.find { it.id == transaction.categoryId }` always missed for those types and
  * fell back to "Unknown". Centralized here so every screen that displays a transaction list
  * resolves the same label the same way.
@@ -39,7 +39,7 @@ fun transactionDisplayLabel(
 ): String {
     return when (transaction.type) {
         TransactionType.TRANSFER -> {
-            val destinationName = wallets.find { it.id == transaction.categoryId }?.name
+            val destinationName = wallets.find { it.id == transaction.toWalletId }?.name
             if (destinationName != null) "Transfer to $destinationName" else "Transfer"
         }
         TransactionType.LOAN_GIVEN -> "Loan given"
