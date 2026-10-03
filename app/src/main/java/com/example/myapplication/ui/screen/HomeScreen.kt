@@ -28,7 +28,7 @@ import com.example.myapplication.data.model.Category
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.filled.SwapHoriz
-import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import com.example.myapplication.ui.viewmodel.HomeViewModel
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -43,7 +43,6 @@ import com.example.myapplication.util.formatCurrencyOrMask
 
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.platform.LocalContext
 import com.example.myapplication.LocalPrivacyMode
 import com.example.myapplication.ui.components.MonthlyBudgetConfirmationDialog
 import com.example.myapplication.util.CategoryIcons
@@ -53,7 +52,7 @@ import java.time.LocalDate
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
-    viewModel: FinanceViewModel,
+    viewModel: HomeViewModel,
     onNavigateToWallets: () -> Unit,
     onNavigateToTransaction: () -> Unit,
     onNavigateToStatistics: () -> Unit,
@@ -62,10 +61,9 @@ fun HomeScreen(
     val monthlyData by viewModel.monthlyData.collectAsState()
     val showBudgetConfirmation by viewModel.showBudgetConfirmation.collectAsState()
     val plannedSavings by viewModel.plannedSavings.collectAsState()
-    val context = LocalContext.current
 
     LaunchedEffect(monthlyData.monthYear) {
-        viewModel.checkMonthlyBudgetConfirmation(context)
+        viewModel.checkMonthlyBudgetConfirmation()
     }
 
     Scaffold(
@@ -102,9 +100,9 @@ fun HomeScreen(
                 currentMonthYear = monthlyData.monthYear,
                 totalPreviousExpenseBudget = monthlyData.getTotalExpenseBudget(),
                 totalPreviousSavingsTarget = plannedSavings,
-                onConfirmAndCopy = { viewModel.confirmMonthlyBudget(context, copyFromPreviousMonth = true) },
-                onCustomize = { viewModel.confirmMonthlyBudget(context, copyFromPreviousMonth = false); onNavigateToStatistics() },
-                onDismiss = { viewModel.dismissBudgetConfirmation(context) }
+                onConfirmAndCopy = { viewModel.confirmMonthlyBudget(copyFromPreviousMonth = true) },
+                onCustomize = { viewModel.confirmMonthlyBudget(copyFromPreviousMonth = false); onNavigateToStatistics() },
+                onDismiss = { viewModel.dismissBudgetConfirmation() }
             )
         }
         LazyColumn(

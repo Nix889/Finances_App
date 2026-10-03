@@ -57,7 +57,7 @@ import com.example.myapplication.data.settings.KeypadAlignment
 import com.example.myapplication.data.settings.LocalAppSettings
 import com.example.myapplication.data.settings.RailSide
 import com.example.myapplication.ui.components.NumericKeypad
-import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import com.example.myapplication.ui.viewmodel.TransactionsViewModel
 import com.example.myapplication.util.EntryDefaults
 import com.example.myapplication.util.formatCurrency
 import kotlinx.coroutines.launch
@@ -87,7 +87,7 @@ private val RAIL_WIDTH = 320.dp
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TransactionEntryScreen(
-    viewModel: FinanceViewModel,
+    viewModel: TransactionsViewModel,
     transactionId: String? = null,
     /** When set, creates a *new* transaction prefilled from this one (date = now). */
     duplicateId: String? = null,
@@ -472,7 +472,7 @@ fun TransactionEntryScreen(
  */
 @Composable
 private fun EntryRail(
-    viewModel: FinanceViewModel,
+    viewModel: TransactionsViewModel,
     drafts: List<TransactionDraft>,
     pagerState: PagerState,
     current: TransactionDraft,

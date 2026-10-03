@@ -26,26 +26,20 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import androidx.navigation.compose.*
-import androidx.room.Room
 import com.example.myapplication.data.local.AppDatabase
-import com.example.myapplication.data.local.ALL_MIGRATIONS
-import com.example.myapplication.data.repository.MigratingFinanceRepository
-import com.example.myapplication.data.repository.RoomFinanceRepository
 import com.example.myapplication.data.settings.LocalAppSettings
-import com.example.myapplication.data.settings.SettingsRepository
 import com.example.myapplication.data.settings.ThemeMode
-import com.example.myapplication.ui.viewmodel.SettingsViewModelFactory
 import com.example.myapplication.ui.navigation.Screen
 import com.example.myapplication.ui.screen.*
 import com.example.myapplication.ui.theme.MyApplicationTheme
-import com.example.myapplication.ui.viewmodel.FinanceViewModel
-import com.example.myapplication.ui.viewmodel.FinanceViewModelFactory
+import com.example.myapplication.app.AppViewModelFactory
+import com.example.myapplication.app.FinanceApp
+import com.example.myapplication.ui.viewmodel.SavingsViewModel
+import com.example.myapplication.domain.AppEvents
 import com.example.myapplication.util.PatternSecurity
 import com.example.myapplication.util.isBiometricUnlockAvailable
 import com.example.myapplication.util.performFullAppReset
 import com.example.myapplication.util.showBiometricUnlockPrompt
-import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -65,29 +59,13 @@ class MainActivity : FragmentActivity() {
         // Mode toggle, which only masks rendered amounts, not the raw framebuffer.
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
 
-        val moshi = Moshi.Builder()
-            .add(KotlinJsonAdapterFactory())
-            .build()
-
-        val isDebuggable = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
-        db = Room.databaseBuilder(applicationContext, AppDatabase::class.java, "finance-db")
-            .addMigrations(*ALL_MIGRATIONS)
-            .apply {
-                if (isDebuggable) {
-                    com.example.myapplication.util.DbStats.enabled = true
-                    setQueryCallback(
-                        { _, _ -> com.example.myapplication.util.DbStats.statements.incrementAndGet() },
-                        java.util.concurrent.Executor { it.run() }
-                    )
-                }
-            }
-            .build()
-
-        val roomRepository = RoomFinanceRepository(db)
-        val repository = MigratingFinanceRepository(applicationContext, moshi, roomRepository)
-        val viewModelFactory = FinanceViewModelFactory(repository)
-        val settingsRepository = SettingsRepository(applicationContext)
-        val settingsViewModelFactory = SettingsViewModelFactory(settingsRepository)
+        // The database, repository and shared state live in the Application's container, so they
+        // are built once per process and survive rotation.
+        val app = application as FinanceApp
+        db = app.database
+        val container = app.container
+        val viewModelFactory = AppViewModelFactory(container)
+        val settingsRepository = container.settingsRepository
 
         val prefs = getSharedPreferences("finance_prefs", Context.MODE_PRIVATE)
         migrateLegacyPlaintextPatternIfPresent(prefs)
@@ -245,7 +223,7 @@ class MainActivity : FragmentActivity() {
                     ) {
                         MainApp(
                             viewModelFactory = viewModelFactory,
-                            settingsViewModelFactory = settingsViewModelFactory,
+                            events = container.events,
                             onChangePattern = { changePatternStage = 1 },
                             onTogglePrivacyMode = { isPrivacyMode = !isPrivacyMode }
                         )
@@ -283,13 +261,12 @@ val LocalPrivacyMode = staticCompositionLocalOf { false }
 
 @Composable
 fun MainApp(
-    viewModelFactory: FinanceViewModelFactory,
-    settingsViewModelFactory: SettingsViewModelFactory,
+    viewModelFactory: AppViewModelFactory,
+    events: AppEvents,
     onChangePattern: () -> Unit,
     onTogglePrivacyMode: () -> Unit
 ) {
     val navController = rememberNavController()
-    val financeViewModel: FinanceViewModel = viewModel(factory = viewModelFactory)
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -447,8 +424,8 @@ fun MainApp(
             color = MaterialTheme.colorScheme.background
         ) {
             val snackbarHostState = remember { SnackbarHostState() }
-            LaunchedEffect(financeViewModel) {
-                financeViewModel.undoEvents.collect { event ->
+            LaunchedEffect(events) {
+                events.events.collect { event ->
                     snackbarHostState.currentSnackbarData?.dismiss()
                     val result = snackbarHostState.showSnackbar(
                         message = event.message,
@@ -465,7 +442,7 @@ fun MainApp(
             ) {
                 composable(Screen.Home.route) {
                     HomeScreen(
-                        viewModel = financeViewModel,
+                        viewModel = viewModel(factory = viewModelFactory),
                         onNavigateToWallets = { navController.navigate(Screen.WalletManagement.route) },
                         onNavigateToTransaction = { navController.navigate(Screen.TransactionEntry.route) },
                         onNavigateToStatistics = { navController.navigate(Screen.Statistics.route) },
@@ -488,7 +465,7 @@ fun MainApp(
                     )
                 ) { backStackEntry ->
                     TransactionEntryScreen(
-                        viewModel = financeViewModel,
+                        viewModel = viewModel(factory = viewModelFactory),
                         transactionId = backStackEntry.arguments?.getString(Screen.TransactionEntry.ARG_ID),
                         duplicateId = backStackEntry.arguments?.getString(Screen.TransactionEntry.ARG_DUPLICATE_ID),
                         onNavigateBack = { navController.popBackStack() }
@@ -496,7 +473,7 @@ fun MainApp(
                 }
                 composable(Screen.Statistics.route) {
                     StatisticsScreen(
-                        viewModel = financeViewModel,
+                        viewModel = viewModel(factory = viewModelFactory),
                         onNavigateBack = { navController.popBackStack() },
                         onOpenDrawer = { scope.launch { drawerState.open() } },
                         onNavigateToCategories = {
@@ -506,25 +483,25 @@ fun MainApp(
                 }
                 composable(Screen.WalletManagement.route) {
                     WalletManagementScreen(
-                        viewModel = financeViewModel,
+                        viewModel = viewModel(factory = viewModelFactory),
                         onOpenDrawer = { scope.launch { drawerState.open() } }
                     )
                 }
                 composable(Screen.CategoryManagement.route) {
                     CategoryManagementScreen(
-                        viewModel = financeViewModel,
+                        viewModel = viewModel(factory = viewModelFactory),
                         onOpenDrawer = { scope.launch { drawerState.open() } }
                     )
                 }
                 composable(Screen.LoanManagement.route) {
                     LoanManagementScreen(
-                        viewModel = financeViewModel,
+                        viewModel = viewModel(factory = viewModelFactory),
                         onOpenDrawer = { scope.launch { drawerState.open() } }
                     )
                 }
                 composable(Screen.TransactionList.route) {
                     TransactionListScreen(
-                        viewModel = financeViewModel,
+                        viewModel = viewModel(factory = viewModelFactory),
                         onOpenDrawer = { scope.launch { drawerState.open() } },
                         onNavigateToTransactionEntry = { navController.navigate(Screen.TransactionEntry.route) },
                         onNavigateToEditTransaction = { id -> navController.navigate(Screen.TransactionEntry.edit(id)) },
@@ -533,22 +510,24 @@ fun MainApp(
                 }
                 composable(Screen.Settings.route) {
                     SettingsScreen(
-                        viewModel = viewModel(factory = settingsViewModelFactory),
-                        financeViewModel = financeViewModel,
+                        viewModel = viewModel(factory = viewModelFactory),
+                        backupViewModel = viewModel(factory = viewModelFactory),
                         onChangePattern = onChangePattern,
                         onOpenDrawer = { scope.launch { drawerState.open() } }
                     )
                 }
                 composable("saving_goals") {
-                    val hasLegacySavings by financeViewModel.hasLegacySavings.collectAsState()
+                    val savingsViewModel: SavingsViewModel = viewModel(factory = viewModelFactory)
+                    val hasLegacySavings by savingsViewModel.hasLegacySavings.collectAsState()
                     if (hasLegacySavings) {
                         SavingsRedesignIntro(
-                            financeViewModel = financeViewModel,
+                            savingsViewModel = savingsViewModel,
+                            backupViewModel = viewModel(factory = viewModelFactory),
                             onOpenDrawer = { scope.launch { drawerState.open() } }
                         )
                     } else {
                         SavingGoalsScreen(
-                            viewModel = financeViewModel,
+                            viewModel = savingsViewModel,
                             onOpenDrawer = { scope.launch { drawerState.open() } },
                             onNavigateToWallets = { navController.navigate(Screen.WalletManagement.route) }
                         )

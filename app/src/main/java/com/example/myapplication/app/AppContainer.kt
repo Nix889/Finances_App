@@ -1,0 +1,60 @@
+package com.example.myapplication.app
+
+import android.content.Context
+import com.example.myapplication.data.repository.FinanceRepository
+import com.example.myapplication.data.settings.SettingsRepository
+import com.example.myapplication.domain.AppEvents
+import com.example.myapplication.domain.AppScope
+import com.example.myapplication.domain.BackupService
+import com.example.myapplication.domain.BudgetRollover
+import com.example.myapplication.domain.BudgetRolloverStore
+import com.example.myapplication.domain.MonthSession
+import com.example.myapplication.domain.PotActions
+import com.example.myapplication.domain.RecordTransactions
+import com.example.myapplication.domain.SavingsSession
+import com.example.myapplication.domain.UpdateWallet
+import kotlinx.coroutines.CoroutineScope
+
+/**
+ * Hand-written dependency container: one per process (owned by [FinanceApp]), so the database, the
+ * selected month and the snackbar bus survive rotation and navigation. ViewModels receive what they
+ * need from here through [AppViewModelFactory]; tests build their own with fakes.
+ *
+ * [scope] is the app-lifetime scope. Anything that must finish even after its screen is closed (a
+ * save followed by navigating back, an Undo run from the app-wide snackbar) runs on it, never on a
+ * ViewModel scope.
+ */
+class AppContainer(
+    val repository: FinanceRepository,
+    val settingsRepository: SettingsRepository,
+    rolloverStore: BudgetRolloverStore,
+    scope: CoroutineScope,
+    logError: (message: String, error: Throwable) -> Unit = { _, _ -> }
+) {
+    val appScope = AppScope(scope)
+    val events = AppEvents()
+
+    val monthSession = MonthSession(repository, scope)
+    val savingsSession = SavingsSession(repository, scope)
+
+    val recordTransactions = RecordTransactions(repository, events, appScope)
+    val updateWallet = UpdateWallet(repository, repository, events)
+    val budgetRollover = BudgetRollover(repository, rolloverStore)
+    val potActions = PotActions(repository, events, appScope)
+    val backupService = BackupService(repository, logError = logError)
+}
+
+/** Remembers the last confirmed budget month in the `finance_prefs` SharedPreferences (cleared by a full app reset). */
+class PrefsBudgetRolloverStore(context: Context) : BudgetRolloverStore {
+    private val prefs = context.getSharedPreferences("finance_prefs", Context.MODE_PRIVATE)
+
+    override fun lastConfirmedMonth(): String? = prefs.getString(KEY, "")?.takeIf { it.isNotEmpty() }
+
+    override fun setLastConfirmedMonth(month: String) {
+        prefs.edit().putString(KEY, month).apply()
+    }
+
+    private companion object {
+        const val KEY = "last_confirmed_budget_month"
+    }
+}

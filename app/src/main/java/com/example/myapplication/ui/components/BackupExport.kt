@@ -5,7 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
-import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import com.example.myapplication.ui.viewmodel.BackupViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -19,7 +19,7 @@ import java.time.format.DateTimeFormatter
  */
 @Composable
 fun rememberBackupExporter(
-    financeViewModel: FinanceViewModel,
+    backupViewModel: BackupViewModel,
     currencyCode: String,
     onResult: (Boolean) -> Unit = {}
 ): () -> Unit {
@@ -30,12 +30,12 @@ fun rememberBackupExporter(
             onResult(false)
         } else scope.launch {
             val ok = runCatching {
-                val json = financeViewModel.createBackupJson(currencyCode)
+                val json = backupViewModel.createBackupJson(currencyCode)
                 withContext(Dispatchers.IO) {
                     context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(json.toByteArray()) }
                 }
             }.isSuccess
-            financeViewModel.postMessage(if (ok) "Backup saved." else "Could not save the backup.")
+            backupViewModel.postMessage(if (ok) "Backup saved." else "Could not save the backup.")
             onResult(ok)
         }
     }

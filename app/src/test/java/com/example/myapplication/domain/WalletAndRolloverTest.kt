@@ -1,0 +1,166 @@
+package com.example.myapplication.domain
+
+import com.example.myapplication.data.model.MonthlyData
+import com.example.myapplication.data.model.SavingPot
+import com.example.myapplication.data.model.TransactionType
+import com.example.myapplication.data.model.Wallet
+import com.example.myapplication.data.model.WalletMonthlyConfig
+import com.example.myapplication.fakes.EventLog
+import com.example.myapplication.fakes.FakeCatalogRepository
+import com.example.myapplication.fakes.FakeRolloverStore
+import com.example.myapplication.fakes.FakeTransactionRepository
+import com.example.myapplication.fakes.FakeWalletRepository
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class UpdateWalletTest {
+
+    private fun wallet(id: String = "w1", savings: Boolean = false) =
+        Wallet(id = id, name = id, colorHex = "#000000", iconName = "Wallet", creationTimestamp = 0L, initialBalance = 0.0, isSavings = savings)
+
+    private fun data(w: Wallet, balance: Double) = MonthlyData(
+        monthYear = "2026-01",
+        wallets = listOf(w),
+        walletConfigs = listOf(WalletMonthlyConfig(w.id, "2026-01", balance))
+    )
+
+    private class Setup(scope: kotlinx.coroutines.CoroutineScope) {
+        val wallets = FakeWalletRepository()
+        val transactions = FakeTransactionRepository()
+        val events = AppEvents()
+        val log = EventLog(events, scope)
+        val useCase = UpdateWallet(wallets, transactions, events, now = { 1234L })
+    }
+
+    @Test
+    fun `no adjustment when the typed balance matches`() = runTest {
+        val s = Setup(backgroundScope)
+        val w = wallet()
+        s.useCase.update(w.copy(name = "Renamed"), currentBalance = 100.0, current = data(w, 100.0))
+        assertEquals("Renamed", s.wallets.updated.single().name)
+        assertTrue(s.transactions.transactions.isEmpty())
+    }
+
+    @Test
+    fun `a different balance records an adjustment of the difference`() = runTest {
+        val s = Setup(backgroundScope)
+        val w = wallet()
+        s.useCase.update(w, currentBalance = 130.5, current = data(w, 100.0))
+        val adjustment = s.transactions.transactions.values.single()
+        assertEquals(TransactionType.ADJUSTMENT, adjustment.type)
+        assertEquals(30.5, adjustment.amount, 0.0)
+        assertEquals("w1", adjustment.walletId)
+        assertEquals(1234L, adjustment.dateTimestamp)
+        assertEquals("", adjustment.categoryId)
+    }
+
+    @Test
+    fun `lowering the balance records a negative adjustment`() = runTest {
+        val s = Setup(backgroundScope)
+        val w = wallet()
+        s.useCase.update(w, currentBalance = 40.0, current = data(w, 100.0))
+        assertEquals(-60.0, s.transactions.transactions.values.single().amount, 0.0)
+    }
+
+    @Test
+    fun `balance null never adjusts`() = runTest {
+        val s = Setup(backgroundScope)
+        val w = wallet()
+        s.useCase.update(w, currentBalance = null, current = data(w, 100.0))
+        assertTrue(s.transactions.transactions.isEmpty())
+    }
+
+    @Test
+    fun `a wallet with active pots stays a savings wallet`() = runTest {
+        val s = Setup(backgroundScope)
+        val savings = wallet(savings = true)
+        s.wallets.potsByWallet["w1"] = listOf(SavingPot(id = "p", name = "Trip", walletId = "w1"))
+        s.useCase.update(savings.copy(isSavings = false), null, data(savings, 0.0))
+        assertTrue(s.wallets.updated.single().isSavings)
+        assertEquals(1, s.log.messages.size)
+    }
+
+    @Test
+    fun `archived pots do not keep the flag`() = runTest {
+        val s = Setup(backgroundScope)
+        val savings = wallet(savings = true)
+        s.wallets.potsByWallet["w1"] = listOf(SavingPot(id = "p", name = "Old", walletId = "w1", archived = true))
+        s.useCase.update(savings.copy(isSavings = false), null, data(savings, 0.0))
+        assertFalse(s.wallets.updated.single().isSavings)
+        assertTrue(s.log.items.isEmpty())
+    }
+
+    @Test
+    fun `delete is refused while pots are active`() = runTest {
+        val s = Setup(backgroundScope)
+        s.wallets.potsByWallet["w1"] = listOf(SavingPot(id = "p", name = "Trip", walletId = "w1"))
+        s.useCase.delete("w1", alsoDeleteTransactions = true)
+        assertTrue(s.wallets.deleted.isEmpty())
+        assertEquals(1, s.log.messages.size)
+    }
+
+    @Test
+    fun `delete passes the transaction choice through`() = runTest {
+        val s = Setup(backgroundScope)
+        s.useCase.delete("w1", alsoDeleteTransactions = false)
+        assertEquals(listOf("w1" to false), s.wallets.deleted)
+    }
+}
+
+class BudgetRolloverTest {
+
+    private fun rollover(store: FakeRolloverStore, catalog: FakeCatalogRepository = FakeCatalogRepository()) =
+        BudgetRollover(catalog, store, realMonth = { "2026-05" })
+
+    @Test
+    fun `prompts for the real current month until it is handled`() {
+        val store = FakeRolloverStore()
+        val r = rollover(store)
+        assertTrue(r.shouldPrompt("2026-05"))
+        r.dismiss("2026-05")
+        assertFalse(r.shouldPrompt("2026-05"))
+    }
+
+    @Test
+    fun `never prompts for another month`() {
+        val r = rollover(FakeRolloverStore())
+        assertFalse(r.shouldPrompt("2026-04"))
+        assertFalse(r.shouldPrompt("2026-06"))
+    }
+
+    @Test
+    fun `a new month prompts again after last month was handled`() {
+        val r = rollover(FakeRolloverStore(last = "2026-04"))
+        assertTrue(r.shouldPrompt("2026-05"))
+    }
+
+    @Test
+    fun `confirm with copy copies from the previous month`() = runTest {
+        val catalog = FakeCatalogRepository()
+        val store = FakeRolloverStore()
+        rollover(store, catalog).confirm("2026-05", copyFromPreviousMonth = true)
+        assertEquals(listOf("2026-04" to "2026-05"), catalog.copied)
+        assertEquals("2026-05", store.last)
+    }
+
+    @Test
+    fun `confirm across a year boundary copies from december`() = runTest {
+        val catalog = FakeCatalogRepository()
+        rollover(FakeRolloverStore(), catalog).confirm("2027-01", copyFromPreviousMonth = true)
+        assertEquals(listOf("2026-12" to "2027-01"), catalog.copied)
+    }
+
+    @Test
+    fun `confirm without copy and dismiss copy nothing but remember the month`() = runTest {
+        val catalog = FakeCatalogRepository()
+        val store = FakeRolloverStore()
+        rollover(store, catalog).confirm("2026-05", copyFromPreviousMonth = false)
+        assertTrue(catalog.copied.isEmpty())
+        assertEquals("2026-05", store.last)
+        assertNull(FakeRolloverStore().last)
+    }
+}

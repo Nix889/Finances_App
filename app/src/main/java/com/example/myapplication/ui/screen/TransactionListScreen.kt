@@ -39,7 +39,7 @@ import com.example.myapplication.data.model.Subcategory
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.model.Wallet
-import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import com.example.myapplication.ui.viewmodel.TransactionsViewModel
 import com.example.myapplication.ui.components.ConfirmDeleteDialog
 import com.example.myapplication.ui.components.EmptyState
 import com.example.myapplication.ui.components.MonthStepper
@@ -58,7 +58,7 @@ import java.time.format.DateTimeFormatter
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun TransactionListScreen(
-    viewModel: FinanceViewModel,
+    viewModel: TransactionsViewModel,
     onOpenDrawer: () -> Unit,
     onNavigateToTransactionEntry: () -> Unit,
     onNavigateToEditTransaction: (String) -> Unit,

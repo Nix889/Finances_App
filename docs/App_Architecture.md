@@ -8,7 +8,7 @@ The app follows a standard Android architectural pattern:
 | Layer | Responsibility | Key Files |
 | :--- | :--- | :--- |
 | **UI (Compose)** | What the user sees and clicks. | `ui/screen/*.kt`, `MainActivity.kt` |
-| **Logic (ViewModel)** | Processes user actions and prepares data. | `ui/viewmodel/FinanceViewModel.kt` |
+| **Logic (ViewModel)** | Processes user actions and prepares data. | `ui/viewmodel/*ViewModel.kt` (thin, per feature) + `domain/` (sessions and use cases) |
 | **Data (Repository & Room)** | Saves and retrieves data from the database. | `data/repository/*.kt`, `data/local/*.kt` |
 
 ---
@@ -33,15 +33,17 @@ Unlike a simple list of transactions, this app organizes data **by month**.
 - **Savings** are organised as `SavingCategory` -> `SavingGoal`, with their own budgets and targets (the "Savings rebuild").
 - **Writes are targeted**: ViewModel mutators call single-entity repository/DAO methods inside `db.withTransaction`. Do not reintroduce the old "snapshot -> wipe month -> reinsert" pattern (it caused lost updates).
 - **Migrations**: explicit `Migration`s 4->5 ... 13->14 in `Migrations.kt` (`ALL_MIGRATIONS`); schema JSONs live in `app/schemas/`. `fallbackToDestructiveMigration()` is not used.
-- **`reconcileGeneralSubcategories()`** runs once when `FinanceViewModel` is created, to keep the default "General" subcategories consistent.
+- **`reconcileGeneralSubcategories()`** runs once when `MonthSession` is created, to keep the default "General" subcategories consistent.
 
 ---
 
-## 3. State Management (StateFlow)
-The app uses `StateFlow` to ensure the UI is always up-to-date.
-- The **ViewModel** exposes a `monthlyData` flow.
-- The **UI Screens** "collect" this flow.
-- **Automatic Updates**: If a transaction is added to the database, the flow automatically emits the new data, and the screen refreshes instantly without needing a manual "reload" button.
+## 3. State Management (container, sessions, ViewModels)
+- **One container per process.** `FinanceApp` (an `Application`, declared in the manifest) builds the Room database once and an `AppContainer` (`app/AppContainer.kt`) that owns the repository, the shared sessions and the use cases. `MainActivity` takes the container from the application, so a rotation no longer rebuilds anything.
+- **Shared sessions** (`domain/Sessions.kt`, app-lifetime scope, collection stops 5 s after the last observer): `MonthSession` holds the selected month and its `monthlyData` (the month is global, so Home, Transactions and Statistics always agree) and `SavingsSession` holds pots, entries, balances, reserved money and planned savings. `AppEvents` is the app-wide snackbar/undo bus that `MainApp` collects.
+- **Thin ViewModels per feature** (`ui/viewmodel/`: Home, Transactions, Wallets, Categories, Loans, Savings, Statistics, Backup, plus Settings) are created per navigation destination by `AppViewModelFactory`. They expose the sessions' `StateFlow`s and forward user actions.
+- **Writes and Undo run on `AppScope`, never on `viewModelScope`.** A destination's ViewModel is cleared when its screen closes, which would cancel a save-then-navigate-back or an Undo run later from the snackbar. `domain/` use cases (`RecordTransactions`, `UpdateWallet`, `BudgetRollover`, `PotActions`, `BackupService`) hold the rules and are unit-tested with small fakes; trivial CRUD is a one-line repository call from the ViewModel.
+- **Narrow repositories**: `data/repository/Repositories.kt` splits the data layer into feature interfaces; `FinanceRepository` extends them all and `RoomFinanceRepository` implements it once.
+- **Automatic updates**: the sessions collect Room flows, so adding a transaction re-emits `monthlyData` and every screen refreshes without a manual reload.
 
 ---
 
@@ -64,10 +66,10 @@ Adding (single or batch), editing and duplicating share one screen, `Transaction
 - **Focus**: tapping the amount calls `openKeypad()` which clears focus and hides the system keyboard; text fields hide the keypad when focused.
 - **Keyboards**: amount uses the custom `NumericKeypad` (digits, `+ - x`, `=`, optional *Save & new*, haptic ticks) with `MathEvaluator`; Concept/Note use the system keyboard (`imePadding()` on the screen) and focusing them hides the keypad.
 - **Drafts**: `TransactionDraft` holds form state and is persisted across rotation/process death with `TransactionDraftListSaver` (`rememberSaveable`). `TransactionDraft.from(tx)` / `toTransaction(existing, fallbackConcept)` are the only draft <-> `Transaction` conversions. `firstProblem` explains why Save is disabled.
-- **Defaults**: `util/EntryDefaults` remembers the last wallet and type for *new* transactions. The form also offers a "Recent" category row (`FinanceViewModel#recentCategoryIds`).
-- **Undo**: `FinanceViewModel` emits an `UndoEvent` after add/edit/delete; `MainActivity` shows one app-wide snackbar and runs the undo. Anything that mutates a transaction from the UI should go through the ViewModel methods that emit it.
+- **Defaults**: `util/EntryDefaults` remembers the last wallet and type for *new* transactions. The form also offers a "Recent" category row (`TransactionsViewModel#recentCategoryIds`).
+- **Undo**: `domain/RecordTransactions` posts an `UndoEvent` on `AppEvents` after add/edit/delete; `MainApp` shows one app-wide snackbar and runs the undo (on `AppScope`, so it works after the screen is closed). Anything that mutates a transaction from the UI goes through `TransactionsViewModel`, which calls that use case.
 - **Discard prompt**: only for a batch of 2+ drafts with input.
-- **Saving goals**: a transaction can link to a goal (`savingGoalId`); goal progress shown = manual `currentAmount` + net linked transactions (`savedPerGoal()`, `FinanceViewModel#savingGoalContributions`).
+- **Saving goals**: a transaction can link to a goal (`savingGoalId`); goal progress shown = manual `currentAmount` + net linked transactions (`savedPerGoal()`, the legacy goal totals).
 - **ADJUSTMENT** transactions open read-only (delete only).
 
 ### Balance rule
@@ -76,7 +78,7 @@ The wallet balance effect of a transaction is defined once: `signedEffect` in `d
 On upgrade to schema v14 the old derived month rows were reduced to checkpoints without changing any displayed balance (`MIGRATION_13_14`, log tag `BalanceMigration`); backup format v4 stores checkpoints, and older files are reduced on restore (`BackupBundle.normalized`).
 
 ### Dashboard and statistics
-- **Home** (`HomeScreen`) shows a `MonthStepper` (`ui/components/SharedComponents.kt`, also used by the transaction list) above the balance card; the month is the shared `FinanceViewModel#currentMonthYear`, so it changes every screen. "Recent transactions" are the first 10 of `monthlyData.transactions`, which `getTransactionsByMonth` returns newest-first (`ORDER BY dateTimestamp DESC`).
+- **Home** (`HomeScreen`) shows a `MonthStepper` (`ui/components/SharedComponents.kt`, also used by the transaction list) above the balance card; the month is the shared `MonthSession.currentMonthYear`, so it changes every screen. "Recent transactions" are the first 10 of `monthlyData.transactions`, which `getTransactionsByMonth` returns newest-first (`ORDER BY dateTimestamp DESC`).
 - **Statistics** (`StatisticsScreen`) is read-only for budgets: tapping a category/subcategory row opens Categories, where budgets are edited. Rows use `MonthlyData.getCategoryTotalBudget`, the same function behind the Global budget card. In range mode only actuals are shown (budgets and the balance summary are single-month figures).
 - Typed amounts go through `util/AmountParser.kt` and stored colours through `util/ColorUtils.kt` (see `docs/Developer_Map.md`).
 
@@ -100,7 +102,7 @@ See `docs/Transaction_UX_Review.md` for the review and what was implemented or s
 ## 7. Savings (pots)
 - **Model** (`data/model/SavingPot.kt`, `SavingEntry.kt`, `Wallet.isSavings`, Room v12): a savings wallet's balance is split into **reserved** (sum of its pots) and **unreserved** (spendable). A pot's balance is the sum of its `SavingEntry` rows (positive = reserved, negative = released/taken); entries linked to a transaction carry `transactionId`.
 - **Rules** (`data/savings/SavingsMath.kt`, pure + unit-tested): `potBalances`, `walletReserved`, `outflowGuard`, `proportionalSplit`, `suggestions`, `plannedSavings`, `availableToSave`, `potLinkMode`, `planPotEntries`. Change savings behaviour there first.
-- **Transactions**: `Transaction.savingPotId` (column still named `savingGoalId`) holds the chosen pot, or `SPLIT_ACROSS_POTS`. The entry form builds a `PotLinkContext` (`ui/screen/PotLinking.kt`) and the screen turns it into `PotEntryPlan`s; `FinanceViewModel.addTransactions/updateTransaction` pass them to `insertTransactionsWithEntries`, which stores/replaces the linked entries atomically. Deleting a transaction (or wallet) removes its entries; Undo restores both.
+- **Transactions**: `Transaction.savingPotId` (column still named `savingGoalId`) holds the chosen pot, or `SPLIT_ACROSS_POTS`. The entry form builds a `PotLinkContext` (`ui/screen/PotLinking.kt`) and the screen turns it into `PotEntryPlan`s; `TransactionsViewModel.addTransactions/updateTransaction` (-> `RecordTransactions`) pass them to `insertTransactionsWithEntries`, which stores/replaces the linked entries atomically. Deleting a transaction (or wallet) removes its entries; Undo restores both.
 - **Wallet guards**: a wallet with active pots cannot be deleted or un-flagged.
 - **Legacy**: the old goals/subcategories/allocations tables (`saving_goals`, `saving_categories`, `saving_category_budgets`, `monthly_saving_targets`) still exist but are unused; `SavingsRedesignIntro` offers a backup then `startFreshSavings()` clears them. A future migration can drop them.
 - **Backups** are format v4 (v2 added `pots`, `entries`; v3 transfers use `toWalletId`; v4 `walletConfigs` are balance checkpoints). v1/v2 files still restore: `BackupCodec.fromJson` and `restoreBackup` run every transaction through `normalizeLegacyTransfer()` (`data/backup/LegacyTransfers.kt`); newer-than-v3 files are refused.

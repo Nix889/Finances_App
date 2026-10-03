@@ -16,7 +16,7 @@ If you want an AI agent to help you modify the app, copy-paste the relevant inst
 > 1. **Model:** Add a new data class in `data/model/`.
 > 2. **Database:** Update `FinanceDao` and `AppDatabase`. Bump `version` (currently 11), add a `Migration` in `Migrations.kt`, append it to `ALL_MIGRATIONS`, and keep the exported schema JSON in `app/schemas/`. Never use destructive fallback.
 > 3. **Repository:** Update `FinanceRepository` (interface) and `RoomFinanceRepository` (implementation).
-> 4. **ViewModel:** Expose a function in `FinanceViewModel` for the new feature. Use targeted single-entity writes, not rewrite-the-whole-month.
+> 4. **ViewModel:** Put rules in a use case in `domain/` (or a pure function) and expose a thin function on the feature ViewModel; run the write on `AppScope`, never `viewModelScope`. Use targeted single-entity writes, not rewrite-the-whole-month.
 > 5. **UI:** Create a new Screen in `ui/screen/` and add it to `ui/navigation/Screen.kt` and `MainActivity.kt`."
 
 ## Playbook 3: Changing Calculation Logic
@@ -41,7 +41,7 @@ If you want an AI agent to help you modify the app, copy-paste the relevant inst
 > **Context:**
 > 1. The form lives in `ui/screen/TransactionFormContent.kt`; it is hosted by `TransactionEntryScreen`, which handles create, batch and edit (`transactionId` route argument).
 > 2. Amount input uses `NumericKeypad` + `MathEvaluator`.
-> 3. Batch saves go through `FinanceViewModel#addTransactions` -> `insertTransactions` (atomic). Mutate transactions only via ViewModel methods so the undo snackbar fires.
+> 3. Batch saves go through `TransactionsViewModel#addTransactions` (-> `RecordTransactions`) -> `insertTransactions` (atomic). Mutate transactions only via ViewModel methods so the undo snackbar fires.
 > 3b. Any change to how a transaction affects balances must keep `signedEffect`, `WALLET_MONTH_DELTAS_SQL` and `MonthlyData.walletBalances` in sync (and their tests).
 > 4. Keep the amount display pinned and the keypad a sibling of the pager (never an overlay); keep the rail layout (landscape/tablet) working and do not re-stack inset modifiers (single `safeDrawing`). Use `TransactionDraft.from/toTransaction` for conversions and add new draft fields to the saver (`draftToList/draftFromList`).
 > 5. See `docs/Transaction_UX_Review.md` for the improvement backlog."
@@ -60,6 +60,6 @@ If you want an AI agent to help you modify the app, copy-paste the relevant inst
 > **Rules:**
 > 1. Money rules live in `data/savings/SavingsMath.kt` (pure functions with `SavingsMathTest`/`PotLinkTest`); change them there first and keep the tests green.
 > 2. A pot's balance is **always** the sum of its `SavingEntry` rows - never store a balance. A wallet's reserved amount is the sum of its active pots.
-> 3. Any transaction that changes a pot must go through `FinanceViewModel.addTransactions/updateTransaction` with `PotEntryPlan`s so entries stay atomic with the transaction and undoable.
+> 3. Any transaction that changes a pot must go through `TransactionsViewModel.addTransactions/updateTransaction` with `PotEntryPlan`s so entries stay atomic with the transaction and undoable.
 > 4. Schema changes need a Room migration, an exported schema JSON, `MigrationTest`, and a `BACKUP_FORMAT_VERSION` bump (old files must still restore).
 > 5. Reserving is *allocation only*; do not move money between wallets implicitly."

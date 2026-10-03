@@ -1,0 +1,132 @@
+package com.example.myapplication.data.repository
+
+import com.example.myapplication.data.backup.BackupBundle
+import com.example.myapplication.data.model.Category
+import com.example.myapplication.data.model.CategoryBudget
+import com.example.myapplication.data.model.MonthlyData
+import com.example.myapplication.data.model.Person
+import com.example.myapplication.data.model.SavingEntry
+import com.example.myapplication.data.model.SavingPot
+import com.example.myapplication.data.model.Subcategory
+import com.example.myapplication.data.model.Transaction
+import com.example.myapplication.data.model.TransactionType
+import com.example.myapplication.data.model.Wallet
+import com.example.myapplication.data.stats.ConceptTotal
+import com.example.myapplication.data.stats.Period
+import com.example.myapplication.data.stats.StatRow
+import kotlinx.coroutines.flow.Flow
+
+/*
+ * Narrow, feature-sized views of the data layer. Each ViewModel / use case depends only on the ones
+ * it needs, which keeps constructors honest and test fakes small. [FinanceRepository] extends all of
+ * them, so one implementation (RoomFinanceRepository) serves every interface.
+ */
+
+/** The month shown on screen. */
+interface MonthRepository {
+    fun getMonthlyData(monthYear: String): Flow<MonthlyData>
+
+    /** Makes sure every category has its default "General" subcategory. */
+    suspend fun reconcileGeneralSubcategories()
+}
+
+interface WalletRepository {
+    suspend fun seedInitialData(
+        wallets: List<Wallet>,
+        categories: List<Category>,
+        persons: List<Person>,
+        initialBalances: Map<String, Double>
+    )
+
+    /** Creates the wallet with its entered balance as its first balance checkpoint (in its creation month). */
+    suspend fun addWallet(wallet: Wallet, initialBalance: Double)
+    suspend fun updateWallet(wallet: Wallet)
+
+    /** Asserts that [walletId] held [balance] at the start of [monthYear]; replaces a checkpoint of that month. */
+    suspend fun setBalanceCheckpoint(walletId: String, monthYear: String, balance: Double)
+
+    /** Removes a checkpoint; refuses (returns false) to remove a wallet's last one. */
+    suspend fun removeBalanceCheckpoint(walletId: String, monthYear: String): Boolean
+    suspend fun getWalletTransactionCount(walletId: String): Int
+    suspend fun deleteWallet(walletId: String, alsoDeleteTransactions: Boolean)
+    suspend fun setWalletSavings(walletId: String, isSavings: Boolean)
+    suspend fun getSavingPotsForWallet(walletId: String): List<SavingPot>
+}
+
+interface TransactionRepository {
+    suspend fun insertTransaction(transaction: Transaction)
+    suspend fun insertTransactions(transactions: List<Transaction>)
+
+    /**
+     * Inserts/updates [transactions] and replaces the pot entries linked to each of them with
+     * `entries[transaction.id]` (none when absent), all in one transaction.
+     */
+    suspend fun insertTransactionsWithEntries(transactions: List<Transaction>, entries: Map<String, List<SavingEntry>>)
+    suspend fun deleteTransaction(transactionId: String)
+    suspend fun deleteTransactions(transactionIds: List<String>)
+    suspend fun getTransactionById(transactionId: String): Transaction?
+    suspend fun getSavingEntriesForTransaction(transactionId: String): List<SavingEntry>
+
+    /** Most-used category ids for [type] since [cutoff] (epoch millis), most frequent first. */
+    fun getRecentCategoryIds(type: TransactionType, cutoff: Long, limit: Int): Flow<List<String>>
+    fun getAllLoanTransactions(): Flow<List<Transaction>>
+}
+
+/** Categories, subcategories, persons and the monthly budgets. */
+interface CatalogRepository {
+    suspend fun addCategory(category: Category)
+    suspend fun updateCategory(category: Category)
+    suspend fun deleteCategory(categoryId: String)
+
+    suspend fun addSubcategory(subcategory: Subcategory)
+    suspend fun updateSubcategory(subcategory: Subcategory)
+    suspend fun deleteSubcategory(subCategoryId: String)
+
+    suspend fun addPerson(person: Person)
+    suspend fun deletePerson(personId: String)
+
+    suspend fun updateCategoryBudget(categoryId: String, monthYear: String, amount: Double)
+    suspend fun updateSubcategoryBudget(subCategoryId: String, monthYear: String, amount: Double, percentage: Double? = null)
+    suspend fun copyBudgetsFromPreviousMonth(fromMonthYear: String, toMonthYear: String)
+}
+
+interface SavingsRepository {
+    fun getSavingPots(): Flow<List<SavingPot>>
+    fun getSavingEntries(): Flow<List<SavingEntry>>
+    fun getSavingEntriesForPot(potId: String): Flow<List<SavingEntry>>
+    suspend fun saveSavingPot(pot: SavingPot)
+    suspend fun deleteSavingPot(potId: String)
+    suspend fun addSavingEntry(entry: SavingEntry)
+    suspend fun addSavingEntries(entries: List<SavingEntry>)
+    suspend fun deleteSavingEntry(entryId: String)
+    suspend fun deleteSavingEntriesForTransaction(transactionId: String)
+    suspend fun getSavingPotBalance(potId: String): Double
+
+    /** Emits the number of rows left in the pre-pots savings tables (0 once "start fresh" ran). */
+    fun legacySavingRowCount(): Flow<Int>
+
+    /** Discards the old goals/subcategories/allocations/targets and goal links (one transaction). */
+    suspend fun startFreshSavings()
+}
+
+interface BackupRepository {
+    /** Complete snapshot of every table, for backup/export. */
+    suspend fun readBackup(currencyCode: String): BackupBundle
+
+    /** Replaces ALL data with [bundle] in a single transaction (all-or-nothing). */
+    suspend fun restoreBackup(bundle: BackupBundle)
+
+    /** Full-month replace, used only by the raw-JSON import/restore feature. */
+    suspend fun saveMonthlyData(monthlyData: MonthlyData)
+}
+
+interface StatsRepository {
+    fun getTransactionsForRange(startMonthYear: String, endMonthYear: String): Flow<List<Transaction>>
+    fun getBudgetsForRange(startMonthYear: String, endMonthYear: String): Flow<List<CategoryBudget>>
+
+    /** Transactions of [period] summed per month/type/category/subcategory/wallet (see `data/stats`). */
+    fun getStatRows(period: Period): Flow<List<StatRow>>
+
+    /** The [limit] biggest expense concepts of [period], grouped case-insensitively. */
+    fun getTopConcepts(period: Period, limit: Int = 10): Flow<List<ConceptTotal>>
+}

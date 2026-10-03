@@ -1,0 +1,163 @@
+package com.example.myapplication.domain
+
+import com.example.myapplication.data.backup.BACKUP_FORMAT_VERSION
+import com.example.myapplication.data.backup.BackupCodec
+import com.example.myapplication.data.model.MonthlyData
+import com.example.myapplication.data.model.PotRuleType
+import com.example.myapplication.data.model.SavingEntry
+import com.example.myapplication.data.model.SavingPot
+import com.example.myapplication.data.model.Transaction
+import com.example.myapplication.data.model.TransactionType
+import com.example.myapplication.fakes.FakeBackupRepository
+import com.example.myapplication.fakes.FakeMonthRepository
+import com.example.myapplication.fakes.FakeSavingsRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BackupServiceTest {
+
+    private fun service(repo: FakeBackupRepository, scheduler: kotlinx.coroutines.test.TestCoroutineScheduler, errors: MutableList<String> = mutableListOf()) =
+        BackupService(repo, StandardTestDispatcher(scheduler)) { message, _ -> errors += message }
+
+    private fun expense(id: String, month: String) = Transaction(
+        id = id, amount = 5.0, note = "", dateTimestamp = 1_767_225_600_000L, categoryId = "c", walletId = "w1",
+        type = TransactionType.EXPENSE, monthYear = month
+    )
+
+    @Test
+    fun `backup json round trips through restore`() = runTest {
+        val repo = FakeBackupRepository().apply { bundle = bundle.copy(transactions = listOf(expense("a", "2026-01"))) }
+        val svc = service(repo, testScheduler)
+        val json = svc.createBackupJson("EUR")
+        val message = svc.restoreFromText(json)
+        assertEquals("Backup restored (1 transactions).", message)
+        assertEquals("EUR", BackupCodec.fromJson(json)!!.currencyCode)
+        assertEquals(1, repo.restored!!.transactions.size)
+    }
+
+    @Test
+    fun `a backup from a newer app version is refused`() = runTest {
+        val repo = FakeBackupRepository()
+        val json = BackupCodec.toJson(repo.bundle.copy(backupVersion = BACKUP_FORMAT_VERSION + 1))
+        assertEquals("This backup was made by a newer version of the app.", service(repo, testScheduler).restoreFromText(json))
+        assertNull(repo.restored)
+    }
+
+    @Test
+    fun `a failing restore reports it and logs`() = runTest {
+        val repo = FakeBackupRepository().apply { restoreFails = true }
+        val errors = mutableListOf<String>()
+        val message = service(repo, testScheduler, errors).restoreFromText(BackupCodec.toJson(repo.bundle))
+        assertEquals("Restore failed; your existing data was not changed.", message)
+        assertEquals(listOf("Backup restore failed"), errors)
+        assertNull(repo.restored)
+    }
+
+    @Test
+    fun `a legacy single month file is imported as that month`() = runTest {
+        val repo = FakeBackupRepository()
+        val legacy = "{\"monthYear\":\"2026-02\",\"wallets\":[],\"transactions\":[]}"
+        assertEquals("Imported 2026-02.", service(repo, testScheduler).restoreFromText(legacy))
+        assertEquals("2026-02", repo.savedMonth!!.monthYear)
+    }
+
+    @Test
+    fun `garbage is not a valid export`() = runTest {
+        val errors = mutableListOf<String>()
+        val message = service(FakeBackupRepository(), testScheduler, errors).restoreFromText("not json")
+        assertEquals("That file is not a valid export.", message)
+        assertEquals(1, errors.size)
+    }
+
+    @Test
+    fun `csv can be limited to a month or cover everything`() = runTest {
+        val repo = FakeBackupRepository().apply {
+            bundle = bundle.copy(transactions = listOf(expense("a", "2026-01"), expense("b", "2026-02")))
+        }
+        val svc = service(repo, testScheduler)
+        assertEquals(2, svc.createCsv("2026-01", "USD").trim().lines().size)
+        assertEquals(3, svc.createCsv(null, "USD").trim().lines().size)
+    }
+}
+
+class SessionsTest {
+
+    @Test
+    fun `month session starts on the given month and loads it`() = runTest {
+        val repo = FakeMonthRepository()
+        repo.dataFor("2026-03").value = MonthlyData("2026-03", categoryBudgets = mapOf("food" to 10.0))
+        val session = MonthSession(repo, backgroundScope, initialMonth = "2026-03")
+        assertEquals("2026-03", session.currentMonthYear.value)
+        assertEquals("2026-03", session.monthlyData.value.monthYear)
+
+        val loaded = session.monthlyData.first { it.categoryBudgets.isNotEmpty() }
+        assertEquals(mapOf("food" to 10.0), loaded.categoryBudgets)
+        assertEquals(listOf("2026-03"), repo.requestedMonths)
+    }
+
+    @Test
+    fun `changing the month re-queries and shows that month`() = runTest {
+        val repo = FakeMonthRepository()
+        repo.dataFor("2026-03").value = MonthlyData("2026-03", categoryBudgets = mapOf("a" to 1.0))
+        repo.dataFor("2026-04").value = MonthlyData("2026-04", categoryBudgets = mapOf("c" to 5.0))
+        val session = MonthSession(repo, backgroundScope, initialMonth = "2026-03")
+        session.monthlyData.first { it.monthYear == "2026-03" && it.categoryBudgets.isNotEmpty() }
+
+        session.changeMonth("2026-04")
+        val april = session.monthlyData.first { it.monthYear == "2026-04" && it.categoryBudgets.isNotEmpty() }
+        assertEquals(mapOf("c" to 5.0), april.categoryBudgets)
+        assertEquals("2026-04", session.currentMonthYear.value)
+        assertEquals(listOf("2026-03", "2026-04"), repo.requestedMonths)
+    }
+
+    @Test
+    fun `general subcategories are reconciled once at start`() = runTest {
+        val repo = FakeMonthRepository()
+        val sessionScope = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        MonthSession(repo, sessionScope, initialMonth = "2026-03")
+        advanceUntilIdle()
+        assertEquals(1, repo.reconcileCalls)
+        sessionScope.cancel()
+    }
+
+    @Test
+    fun `savings session derives balances, reserved money and planned savings`() = runTest {
+        val repo = FakeSavingsRepository()
+        repo.pots.value = listOf(
+            SavingPot(id = "a", name = "A", walletId = "w1", ruleType = PotRuleType.MONTHLY_FIXED, ruleValue = 50.0),
+            SavingPot(id = "b", name = "B", walletId = "w1", ruleType = PotRuleType.MONTHLY_FIXED, ruleValue = 25.0),
+            SavingPot(id = "c", name = "C", walletId = "w2", archived = true, ruleType = PotRuleType.MONTHLY_FIXED, ruleValue = 99.0)
+        )
+        repo.entries.value = listOf(
+            SavingEntry(potId = "a", amount = 100.0, monthYear = "2026-03"),
+            SavingEntry(potId = "a", amount = -30.0, monthYear = "2026-03"),
+            SavingEntry(potId = "b", amount = 20.0, monthYear = "2026-03"),
+            SavingEntry(potId = "c", amount = 500.0, monthYear = "2026-03")
+        )
+        val session = SavingsSession(repo, backgroundScope)
+
+        assertEquals(mapOf("a" to 70.0, "b" to 20.0, "c" to 500.0), session.potBalances.first { it.isNotEmpty() })
+        assertEquals(90.0, session.walletReserved.first { it.isNotEmpty() }.getValue("w1"), 0.0)
+        // Archived pots hold no reserve and plan nothing.
+        assertEquals(0.0, session.walletReserved.first { it.isNotEmpty() }.getValue("w2"), 0.0)
+        assertEquals(75.0, session.plannedSavings.first { it > 0.0 }, 0.0)
+    }
+
+    @Test
+    fun `legacy savings flag follows the row count`() = runTest {
+        val repo = FakeSavingsRepository()
+        val session = SavingsSession(repo, backgroundScope)
+        repo.legacyRows.value = 3
+        assertTrue(session.hasLegacySavings.first { it })
+    }
+}

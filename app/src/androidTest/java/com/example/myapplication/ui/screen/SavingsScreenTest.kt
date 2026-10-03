@@ -15,7 +15,7 @@ import com.example.myapplication.data.model.SavingEntry
 import com.example.myapplication.data.model.SavingPot
 import com.example.myapplication.data.model.Wallet
 import com.example.myapplication.data.repository.RoomFinanceRepository
-import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import com.example.myapplication.ui.viewmodel.SavingsViewModel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -47,7 +47,7 @@ class SavingsScreenTest {
 
     private fun show() {
         composeRule.setContent {
-            SavingGoalsScreen(viewModel = FinanceViewModel(repo), onOpenDrawer = {}, onNavigateToWallets = {})
+            SavingGoalsScreen(viewModel = testContainer(ApplicationProvider.getApplicationContext<Context>(), repo).createViewModel<SavingsViewModel>(), onOpenDrawer = {}, onNavigateToWallets = {})
         }
         composeRule.waitForIdle()
     }

@@ -26,7 +26,7 @@ import com.example.myapplication.data.settings.KeypadSize
 import com.example.myapplication.data.settings.RailSide
 import com.example.myapplication.data.settings.ThemeMode
 import com.example.myapplication.ui.components.NumericKeypad
-import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import com.example.myapplication.ui.viewmodel.BackupViewModel
 import com.example.myapplication.ui.viewmodel.SettingsViewModel
 import com.example.myapplication.util.isBiometricUnlockAvailable
 import kotlinx.coroutines.Dispatchers
@@ -42,14 +42,14 @@ import java.util.Locale
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
-    financeViewModel: FinanceViewModel,
+    backupViewModel: BackupViewModel,
     onChangePattern: () -> Unit,
     onOpenDrawer: () -> Unit
 ) {
     val settings by viewModel.settings.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val currentMonth by financeViewModel.currentMonthYear.collectAsState()
+    val currentMonth by backupViewModel.currentMonthYear.collectAsState()
 
     var showCurrencyPicker by remember { mutableStateOf(false) }
     var showCsvScope by remember { mutableStateOf(false) }
@@ -58,16 +58,16 @@ fun SettingsScreen(
     var showPasteDialog by remember { mutableStateOf(false) }
 
     // ---- file pickers (system document UI; no storage permission needed) -------------------
-    val exportBackup = com.example.myapplication.ui.components.rememberBackupExporter(financeViewModel, settings.currencyCode)
+    val exportBackup = com.example.myapplication.ui.components.rememberBackupExporter(backupViewModel, settings.currencyCode)
     val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) scope.launch {
             val ok = runCatching {
-                val csv = financeViewModel.createCsv(if (csvScopeAllMonths) null else currentMonth, settings.currencyCode)
+                val csv = backupViewModel.createCsv(if (csvScopeAllMonths) null else currentMonth, settings.currencyCode)
                 withContext(Dispatchers.IO) {
                     context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(csv.toByteArray()) }
                 }
             }.isSuccess
-            financeViewModel.postMessage(if (ok) "CSV exported." else "Could not export the CSV.")
+            backupViewModel.postMessage(if (ok) "CSV exported." else "Could not export the CSV.")
         }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -75,7 +75,7 @@ fun SettingsScreen(
             val text = runCatching {
                 withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) } }
             }.getOrNull()
-            if (text == null) financeViewModel.postMessage("Could not read that file.") else pendingRestoreText = text
+            if (text == null) backupViewModel.postMessage("Could not read that file.") else pendingRestoreText = text
         }
     }
 
@@ -292,7 +292,7 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(onClick = {
                     pendingRestoreText = null
-                    scope.launch { financeViewModel.postMessage(financeViewModel.restoreFromText(text)) }
+                    scope.launch { backupViewModel.postMessage(backupViewModel.restoreFromText(text)) }
                 }) { Text("Restore", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { pendingRestoreText = null }) { Text("Cancel") } }

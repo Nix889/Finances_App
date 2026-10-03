@@ -25,7 +25,7 @@ import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.model.Wallet
 import com.example.myapplication.data.repository.RoomFinanceRepository
-import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import com.example.myapplication.ui.viewmodel.TransactionsViewModel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertTrue
@@ -43,7 +43,7 @@ class TransactionEntryScreenTest {
     val composeRule = createComposeRule()
 
     private lateinit var db: AppDatabase
-    private lateinit var viewModel: FinanceViewModel
+    private lateinit var viewModel: TransactionsViewModel
 
     @Before
     fun setUp() {
@@ -56,7 +56,7 @@ class TransactionEntryScreenTest {
             val food = Category(id = "c1", name = "Food", iconName = "Restaurant", colorHex = "#FF9800", type = TransactionType.EXPENSE)
             repo.seedInitialData(listOf(wallet), listOf(food), emptyList(), mapOf("w1" to 100.0))
         }
-        viewModel = FinanceViewModel(repo)
+        viewModel = testContainer(context, repo).createViewModel()
     }
 
     @After

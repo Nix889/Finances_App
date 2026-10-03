@@ -28,7 +28,7 @@ import com.example.myapplication.data.model.Subcategory
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.model.Wallet
-import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import com.example.myapplication.ui.viewmodel.WalletsViewModel
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -47,7 +47,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WalletManagementScreen(
-    viewModel: FinanceViewModel,
+    viewModel: WalletsViewModel,
     onOpenDrawer: () -> Unit
 ) {
     val monthlyData by viewModel.monthlyData.collectAsState()

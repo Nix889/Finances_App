@@ -40,7 +40,7 @@ import com.example.myapplication.data.savings.isReached
 import com.example.myapplication.data.savings.unreserved
 import com.example.myapplication.ui.components.ConfirmDeleteDialog
 import com.example.myapplication.ui.components.EmptyState
-import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import com.example.myapplication.ui.viewmodel.SavingsViewModel
 import com.example.myapplication.util.CategoryIcons
 import com.example.myapplication.util.CurrencyConfig
 import com.example.myapplication.util.formatCurrencyOrMask
@@ -63,7 +63,7 @@ private val POT_COLORS = listOf(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SavingGoalsScreen(
-    viewModel: FinanceViewModel,
+    viewModel: SavingsViewModel,
     onOpenDrawer: () -> Unit,
     onNavigateToWallets: () -> Unit
 ) {

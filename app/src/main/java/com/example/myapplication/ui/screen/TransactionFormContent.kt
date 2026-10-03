@@ -42,7 +42,7 @@ import com.example.myapplication.data.savings.PotLinkMode
 import com.example.myapplication.data.savings.SPLIT_ACROSS_POTS
 import com.example.myapplication.data.savings.outflowGuard
 import com.example.myapplication.ui.components.*
-import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import com.example.myapplication.ui.viewmodel.TransactionsViewModel
 import com.example.myapplication.util.CategoryIcons
 import com.example.myapplication.util.MathEvaluator
 import com.example.myapplication.util.formatCurrency
@@ -192,7 +192,7 @@ private fun typeColor(type: TransactionType): Color = when (type) {
 @Composable
 fun TransactionFormContent(
     draft: TransactionDraft,
-    viewModel: FinanceViewModel,
+    viewModel: TransactionsViewModel,
     keypadVisible: Boolean,
     onAmountClick: () -> Unit,
     onTextInputFocused: () -> Unit,
@@ -540,7 +540,7 @@ fun TransactionFormContent(
 /** Large, always-visible amount readout. Tapping it opens the keypad. */
 /** Average amount of past transactions in the draft's category/subcategory, if any. */
 @Composable
-fun rememberTendencyAmount(draft: TransactionDraft, viewModel: FinanceViewModel): Double? {
+fun rememberTendencyAmount(draft: TransactionDraft, viewModel: TransactionsViewModel): Double? {
     val monthlyData by viewModel.monthlyData.collectAsState()
     return remember(draft.categoryId, draft.subCategoryId, monthlyData.transactions) {
         if (draft.categoryId.isEmpty()) null

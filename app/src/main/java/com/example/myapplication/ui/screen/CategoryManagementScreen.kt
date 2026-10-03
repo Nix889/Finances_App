@@ -28,7 +28,7 @@ import com.example.myapplication.ui.components.IconCornerRadius
 import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.Subcategory
 import com.example.myapplication.data.model.TransactionType
-import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import com.example.myapplication.ui.viewmodel.CategoriesViewModel
 import com.example.myapplication.LocalPrivacyMode
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.util.CategoryIcons
@@ -40,7 +40,7 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CategoryManagementScreen(
-    viewModel: FinanceViewModel,
+    viewModel: CategoriesViewModel,
     onOpenDrawer: () -> Unit
 ) {
     val monthlyData by viewModel.monthlyData.collectAsState()

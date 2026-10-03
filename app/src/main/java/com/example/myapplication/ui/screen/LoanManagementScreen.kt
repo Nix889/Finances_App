@@ -26,7 +26,7 @@ import com.example.myapplication.ui.components.IncomeColor
 import com.example.myapplication.ui.components.SectionHeader
 import com.example.myapplication.data.model.Person
 import com.example.myapplication.data.model.TransactionType
-import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import com.example.myapplication.ui.viewmodel.LoansViewModel
 import com.example.myapplication.LocalPrivacyMode
 import com.example.myapplication.util.formatCurrency
 import com.example.myapplication.util.formatCurrencyOrMask
@@ -39,7 +39,7 @@ import java.time.format.DateTimeFormatter
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoanManagementScreen(
-    viewModel: FinanceViewModel,
+    viewModel: LoansViewModel,
     onOpenDrawer: () -> Unit
 ) {
     val monthlyData by viewModel.monthlyData.collectAsState()

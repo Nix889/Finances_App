@@ -6,21 +6,29 @@ Use this map to find the specific files that control the features you want to mo
 
 | Feature | UI Screen (Compose) | Logic (ViewModel / Repository) |
 | :--- | :--- | :--- |
-| **Home Dashboard** | `ui/screen/HomeScreen.kt` | `FinanceViewModel#monthlyData` |
-| **Transactions List** | `ui/screen/TransactionListScreen.kt`, `ui/screen/TransactionFilterSheet.kt` | `FinanceViewModel#getTransactionsForRange` |
-| **Adding Transactions** | `ui/screen/TransactionEntryScreen.kt` (create, batch and edit; routes in `ui/navigation/Screen.kt`), form in `ui/screen/TransactionFormContent.kt`, keypad in `ui/components/NumericKeypad.kt` | `FinanceViewModel#addTransactions` (batch), `updateTransaction`, `deleteTransaction` (all emit undo events), `recentCategoryIds` |
-| **Transfers** | Transaction entry (TRANSFER type) | `FinanceViewModel#addTransfer` |
-| **Loans & Debts** | `ui/screen/LoanManagementScreen.kt` | `FinanceViewModel#addPerson`, `deletePerson` |
-| **Statistics & Charts** | `ui/screen/StatisticsScreen.kt` | `FinanceViewModel#monthlyData` |
-| **Wallets Management** | `ui/screen/WalletManagementScreen.kt` | `FinanceViewModel#addWallet`, `deleteWallet` |
-| **Categories, Subcategories & Budgets** | `ui/screen/CategoryManagementScreen.kt` | `FinanceViewModel#updateCategoryBudget`, `addSubcategory`, `updateSubcategoryBudget` |
-| **Savings (categories, goals, targets)** | `ui/screen/SavingGoalsScreen.kt` (route `saving_goals`) | `FinanceViewModel#addSavingCategory`, `addSavingGoal`, `updateSavingCategoryBudget`, `updateMonthlySavingTarget` |
-| **Monthly budget carry-over prompt** | `ui/components/MonthlyBudgetConfirmationDialog.kt` | `FinanceViewModel#checkMonthlyBudgetConfirmation`, `confirmMonthlyBudget` |
-| **Setup Wizard** (2 steps: wallets, categories) | `ui/screen/SetupWizardScreen.kt` | `FinanceViewModel#seedInitialData` |
-| **Savings (pots)** | `ui/screen/SavingGoalsScreen.kt`, `ui/screen/SavingsRedesignIntro.kt`, pot controls in `ui/screen/TransactionFormContent.kt` (`PotLinkSection`) | `FinanceViewModel#savePot`, `allocateToPot`, `withdrawFromPot`, `archivePot`, `applySuggestions`, `plannedSavings`; rules in `data/savings/SavingsMath.kt` |
+| **Home Dashboard** | `ui/screen/HomeScreen.kt` | `HomeViewModel` (`monthlyData`, `plannedSavings`, budget prompt via `domain/BudgetRollover.kt`) |
+| **Transactions List** | `ui/screen/TransactionListScreen.kt`, `ui/screen/TransactionFilterSheet.kt` | `TransactionsViewModel` (`monthlyData`, `deleteTransaction`) |
+| **Adding Transactions** | `ui/screen/TransactionEntryScreen.kt` (create, batch and edit; routes in `ui/navigation/Screen.kt`), form in `ui/screen/TransactionFormContent.kt`, keypad in `ui/components/NumericKeypad.kt` | `TransactionsViewModel#addTransactions` (batch), `updateTransaction`, `deleteTransaction` (all emit undo events), `recentCategoryIds` |
+| **Transfers** | Transaction entry (TRANSFER type, `toWalletId`) | `TransactionsViewModel#addTransactions` -> `domain/RecordTransactions.kt` |
+| **Loans & Debts** | `ui/screen/LoanManagementScreen.kt` | `LoansViewModel` (`addPerson`, `deletePerson`, `allLoanTransactions`) |
+| **Statistics & Charts** | `ui/screen/StatisticsScreen.kt` | `StatisticsViewModel` (`monthlyData`, `getTransactionsForRange`); rules in `data/stats/` |
+| **Wallets Management** | `ui/screen/WalletManagementScreen.kt` | `WalletsViewModel` (`addWallet`, `updateWallet`, `deleteWallet`) + `domain/UpdateWallet.kt` |
+| **Categories, Subcategories & Budgets** | `ui/screen/CategoryManagementScreen.kt` | `CategoriesViewModel` (`updateCategoryBudget`, `addSubcategory`, `updateSubcategoryBudget`) |
+| **Monthly budget carry-over prompt** | `ui/components/MonthlyBudgetConfirmationDialog.kt` | `HomeViewModel` (`checkMonthlyBudgetConfirmation`, `confirmMonthlyBudget`, `dismissBudgetConfirmation`) -> `domain/BudgetRollover.kt` |
+| **Setup Wizard** (2 steps: wallets, categories) | `ui/screen/SetupWizardScreen.kt` | `WalletsViewModel#seedInitialData` |
+| **Savings (pots)** | `ui/screen/SavingGoalsScreen.kt`, `ui/screen/SavingsRedesignIntro.kt`, pot controls in `ui/screen/TransactionFormContent.kt` (`PotLinkSection`) | `SavingsViewModel` (`savePot`, `allocateToPot`, `withdrawFromPot`, `archivePot`, `applySuggestions`, `plannedSavings`) via `domain/PotActions.kt`; rules in `data/savings/SavingsMath.kt` |
 | **Settings** | `ui/screen/SettingsScreen.kt` | `SettingsViewModel`, `data/settings/*` |
-| **Backup / export / import** | `ui/screen/SettingsScreen.kt` (Data section) | `data/backup/BackupBundle.kt`, `FinanceViewModel#createBackupJson`, `createCsv`, `restoreFromText` |
+| **Backup / export / import** | `ui/screen/SettingsScreen.kt` (Data section) | `data/backup/BackupBundle.kt`, `BackupViewModel` -> `domain/BackupService.kt` (`createBackupJson`, `createCsv`, `restoreFromText`) |
 | **App lock** | `ui/screen/PatternLockScreen.kt`, `MainActivity.kt` | `util/PatternSecurity.kt`, `util/BiometricAuth.kt` |
+
+---
+
+## 1b. Wiring (who owns what)
+- `app/FinanceApp.kt` (declared in the manifest) builds Room and an `app/AppContainer.kt` once per process; `MainActivity` reads it from the Application.
+- `domain/`: `AppEvents` (snackbar/undo bus), `AppScope` (work that must outlive a screen), `MonthSession` (selected month + `monthlyData`), `SavingsSession` (pots, balances, reserved, planned), and the use cases `RecordTransactions`, `UpdateWallet`, `BudgetRollover`, `PotActions`, `BackupService`.
+- `ui/viewmodel/`: one thin ViewModel per feature, created per navigation destination by `app/AppViewModelFactory.kt`. **Writes and Undo run on `AppScope`, never `viewModelScope`.**
+- `data/repository/Repositories.kt`: narrow interfaces (`MonthRepository`, `WalletRepository`, `TransactionRepository`, `CatalogRepository`, `SavingsRepository`, `BackupRepository`, `StatsRepository`); `FinanceRepository` extends them all.
+- Tests for this layer: `app/src/test/.../domain/*` with fakes in `app/src/test/.../fakes/Fakes.kt`.
 
 ---
 

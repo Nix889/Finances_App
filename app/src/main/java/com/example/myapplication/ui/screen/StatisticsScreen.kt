@@ -30,7 +30,7 @@ import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.Subcategory
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.TransactionType
-import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import com.example.myapplication.ui.viewmodel.StatisticsViewModel
 import com.example.myapplication.ui.components.EmptyState
 import com.example.myapplication.ui.components.ExpenseColor
 import com.example.myapplication.ui.components.IncomeColor
@@ -50,7 +50,7 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StatisticsScreen(
-    viewModel: FinanceViewModel,
+    viewModel: StatisticsViewModel,
     onNavigateBack: () -> Unit,
     onOpenDrawer: () -> Unit = {},
     onNavigateToCategories: () -> Unit = {}

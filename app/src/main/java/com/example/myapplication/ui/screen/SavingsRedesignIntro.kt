@@ -13,7 +13,8 @@ import androidx.compose.ui.unit.dp
 import com.example.myapplication.data.settings.LocalAppSettings
 import com.example.myapplication.ui.components.ConfirmDeleteDialog
 import com.example.myapplication.ui.components.rememberBackupExporter
-import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import com.example.myapplication.ui.viewmodel.BackupViewModel
+import com.example.myapplication.ui.viewmodel.SavingsViewModel
 
 /**
  * Shown while rows of the old savings model still exist. Savings were redesigned around "pots"
@@ -23,13 +24,14 @@ import com.example.myapplication.ui.viewmodel.FinanceViewModel
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SavingsRedesignIntro(
-    financeViewModel: FinanceViewModel,
+    savingsViewModel: SavingsViewModel,
+    backupViewModel: BackupViewModel,
     onOpenDrawer: () -> Unit
 ) {
     val settings = LocalAppSettings.current
     var backedUp by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
-    val exportBackup = rememberBackupExporter(financeViewModel, settings.currencyCode) { ok -> if (ok) backedUp = true }
+    val exportBackup = rememberBackupExporter(backupViewModel, settings.currencyCode) { ok -> if (ok) backedUp = true }
 
     Scaffold(
         topBar = {
@@ -75,7 +77,7 @@ fun SavingsRedesignIntro(
             confirmLabel = "Start fresh",
             onConfirm = {
                 confirmReset = false
-                financeViewModel.startFreshSavings()
+                savingsViewModel.startFreshSavings()
             },
             onDismiss = { confirmReset = false }
         )

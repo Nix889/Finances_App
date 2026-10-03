@@ -26,14 +26,14 @@ import com.example.myapplication.util.parseAmountOrNull
 import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.model.Wallet
-import com.example.myapplication.ui.viewmodel.FinanceViewModel
+import com.example.myapplication.ui.viewmodel.WalletsViewModel
 import com.example.myapplication.util.CategoryIcons
 
 private const val TOTAL_STEPS = 2
 
 @Composable
 fun SetupWizardScreen(
-    viewModel: FinanceViewModel,
+    viewModel: WalletsViewModel,
     onSetupComplete: () -> Unit
 ) {
     // Note: currentStep survives process death; initialWallets/selectedCategories don't
