@@ -95,6 +95,8 @@ fun TransactionEntryScreen(
     presetWalletId: String? = null,
     /** ... and in this month ("yyyy-MM"), so old transactions can be entered in a row. */
     presetMonth: String? = null,
+    /** New drafts start with this transaction type (`EXPENSE`, `INCOME`, `TRANSFER`), e.g. from Home quick add. */
+    presetType: String? = null,
     onNavigateBack: () -> Unit
 ) {
     val isEditing = transactionId != null
@@ -129,7 +131,7 @@ fun TransactionEntryScreen(
         }
     }
     fun newDraft(dateFrom: Long? = null) = TransactionDraft(
-        initialType = defaults.lastType,
+        initialType = presetType?.let { name -> runCatching { TransactionType.valueOf(name) }.getOrNull() } ?: defaults.lastType,
         initialWalletId = presetWalletId ?: defaults.lastWalletId,
         initialTimestamp = dateFrom ?: presetTimestamp ?: System.currentTimeMillis()
     )

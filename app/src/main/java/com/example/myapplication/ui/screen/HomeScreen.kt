@@ -2,54 +2,88 @@ package com.example.myapplication.ui.screen
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.TrendingDown
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material3.*
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.example.myapplication.data.model.MonthlyData
+import com.example.myapplication.LocalPrivacyMode
+import com.example.myapplication.data.home.Alert
+import com.example.myapplication.data.home.AlertAction
+import com.example.myapplication.data.home.AlertKind
+import com.example.myapplication.data.home.Hero
+import com.example.myapplication.data.home.HomeReport
+import com.example.myapplication.data.home.PotProgress
+import com.example.myapplication.data.home.WalletCard
+import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.TransactionType
-import com.example.myapplication.data.model.Wallet
-import com.example.myapplication.data.model.Category
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.automirrored.filled.TrendingDown
-import androidx.compose.material.icons.filled.SwapHoriz
-import com.example.myapplication.ui.viewmodel.HomeViewModel
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import com.example.myapplication.ui.components.EmptyState
 import com.example.myapplication.ui.components.HeroCardCornerRadius
 import com.example.myapplication.ui.components.IconCornerRadius
 import com.example.myapplication.ui.components.MonthStepper
+import com.example.myapplication.ui.components.MonthlyBudgetConfirmationDialog
 import com.example.myapplication.ui.components.SectionHeader
 import com.example.myapplication.ui.components.StandardTransactionAmount
 import com.example.myapplication.ui.components.transactionDisplayLabel
-import com.example.myapplication.util.formatCurrencyOrMask
-
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.runtime.LaunchedEffect
-import com.example.myapplication.LocalPrivacyMode
-import com.example.myapplication.ui.components.MonthlyBudgetConfirmationDialog
+import com.example.myapplication.ui.viewmodel.HomeUiState
+import com.example.myapplication.ui.viewmodel.HomeViewModel
 import com.example.myapplication.util.CategoryIcons
 import com.example.myapplication.util.colorFromHex
-import java.time.LocalDate
+import com.example.myapplication.util.formatCurrencyOrMask
+import kotlin.math.abs
 
+/**
+ * The dashboard. Everything shown comes from one [HomeReport]: a hero (safe to spend today, or the
+ * best available fallback), the spendable / reserved / net-worth strip, up to three alerts, quick add,
+ * the savings pots, every wallet and the latest transactions.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
@@ -58,33 +92,30 @@ fun HomeScreen(
     onNavigateToTransaction: () -> Unit,
     onNavigateToStatistics: () -> Unit,
     onOpenDrawer: () -> Unit,
-    onOpenWalletHistory: (walletId: String) -> Unit = {}
+    onOpenWalletHistory: (walletId: String) -> Unit = {},
+    onQuickAdd: (type: String) -> Unit = {},
+    onOpenSavings: () -> Unit = {},
+    onOpenCategories: () -> Unit = {},
+    onOpenTransactions: () -> Unit = {}
 ) {
-    val monthlyData by viewModel.monthlyData.collectAsState()
+    val state by viewModel.state.collectAsState()
     val showBudgetConfirmation by viewModel.showBudgetConfirmation.collectAsState()
-    val plannedSavings by viewModel.plannedSavings.collectAsState()
-    val balanceGaps by viewModel.balanceGaps.collectAsState()
+    val monthYear by viewModel.currentMonthYear.collectAsState()
 
-    LaunchedEffect(monthlyData.monthYear) {
+    LaunchedEffect(monthYear) {
         viewModel.checkMonthlyBudgetConfirmation()
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Finance Dashboard", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                ),
+                title = { Text("Dashboard", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 navigationIcon = {
-                    IconButton(onClick = onOpenDrawer) {
-                        Icon(Icons.Default.Menu, contentDescription = "Open Menu")
-                    }
+                    IconButton(onClick = onOpenDrawer) { Icon(Icons.Default.Menu, contentDescription = "Open Menu") }
                 },
                 actions = {
-                    IconButton(onClick = onNavigateToStatistics) {
-                        Icon(Icons.Default.BarChart, contentDescription = "Statistics")
-                    }
+                    IconButton(onClick = onNavigateToStatistics) { Icon(Icons.Default.BarChart, contentDescription = "Statistics") }
                 }
             )
         },
@@ -93,242 +124,367 @@ fun HomeScreen(
                 onClick = onNavigateToTransaction,
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Add Transaction")
-            }
+            ) { Icon(Icons.Default.Add, contentDescription = "Add Transaction") }
         }
     ) { innerPadding ->
-        if (showBudgetConfirmation) {
-            MonthlyBudgetConfirmationDialog(
-                currentMonthYear = monthlyData.monthYear,
-                totalPreviousExpenseBudget = monthlyData.getTotalExpenseBudget(),
-                totalPreviousSavingsTarget = plannedSavings,
-                onConfirmAndCopy = { viewModel.confirmMonthlyBudget(copyFromPreviousMonth = true) },
-                onCustomize = { viewModel.confirmMonthlyBudget(copyFromPreviousMonth = false); onNavigateToStatistics() },
-                onDismiss = { viewModel.dismissBudgetConfirmation() }
+        when (val s = state) {
+            HomeUiState.Loading -> Box(Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            is HomeUiState.Ready -> {
+                val report = s.report
+                if (showBudgetConfirmation) {
+                    MonthlyBudgetConfirmationDialog(
+                        currentMonthYear = report.month.toString(),
+                        totalPreviousExpenseBudget = report.expenseBudget,
+                        totalPreviousSavingsTarget = report.plannedSavings,
+                        onConfirmAndCopy = { viewModel.confirmMonthlyBudget(copyFromPreviousMonth = true) },
+                        onCustomize = { viewModel.confirmMonthlyBudget(copyFromPreviousMonth = false); onOpenCategories() },
+                        onDismiss = { viewModel.dismissBudgetConfirmation() }
+                    )
+                }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(innerPadding),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    item {
+                        MonthStepper(
+                            monthYear = report.month.toString(),
+                            onMonthChange = viewModel::changeMonth,
+                            onReturnToCurrent = viewModel::backToThisMonth
+                        )
+                    }
+                    item { HeroCard(report.hero, onNavigateToWallets, onOpenCategories) }
+                    if (report.wallets.isNotEmpty()) item { StripRow(report) }
+                    items(report.alerts) { alert ->
+                        AlertCard(alert) {
+                            when (val action = alert.action) {
+                                AlertAction.OpenBudgets -> onNavigateToStatistics()
+                                AlertAction.OpenSavings -> onOpenSavings()
+                                AlertAction.ReserveSuggestions -> viewModel.reserveSuggested()
+                                is AlertAction.OpenWalletHistory -> onOpenWalletHistory(action.walletId)
+                            }
+                        }
+                    }
+                    if (report.wallets.isNotEmpty()) item { QuickAddRow(onQuickAdd) }
+                    if (report.pots.isNotEmpty()) {
+                        item { SavingsStrip(report, onOpenSavings, viewModel::reserveSuggested) }
+                    }
+                    if (report.wallets.isNotEmpty()) {
+                        item {
+                            SectionHeader(
+                                title = "My Wallets",
+                                action = { TextButton(onClick = onNavigateToWallets) { Text("Manage") } }
+                            )
+                        }
+                        item {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                items(report.wallets, key = { it.wallet.id }) { card ->
+                                    WalletCarouselCard(card, onClick = onNavigateToWallets, onOpenHistory = { onOpenWalletHistory(card.wallet.id) })
+                                }
+                            }
+                        }
+                    }
+                    item { SectionHeader(title = "Recent Transactions") }
+                    if (report.recent.isEmpty()) {
+                        item { EmptyState("No transactions yet") }
+                    } else {
+                        // The month query is ordered newest-first.
+                        items(report.recent, key = { it.id }) { transaction ->
+                            TransactionRow(transaction, report)
+                        }
+                        item {
+                            TextButton(onClick = onOpenTransactions, modifier = Modifier.fillMaxWidth()) { Text("See all transactions") }
+                        }
+                    }
+                    item { Spacer(modifier = Modifier.height(80.dp)) }
+                }
+            }
+        }
+    }
+}
+
+// ---- hero ------------------------------------------------------------------------------------
+
+@Composable
+private fun HeroCard(hero: Hero, onNavigateToWallets: () -> Unit, onOpenCategories: () -> Unit) {
+    val privacy = LocalPrivacyMode.current
+    fun money(v: Double) = formatCurrencyOrMask(v, privacy)
+    val onPrimary = MaterialTheme.colorScheme.onPrimary
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(HeroCardCornerRadius),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (hero) {
+                Hero.Empty -> {
+                    Text("Welcome", style = MaterialTheme.typography.labelLarge, color = onPrimary.copy(alpha = 0.7f))
+                    Text("Add a wallet to start tracking", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = onPrimary)
+                    FilledTonalButton(onClick = onNavigateToWallets) { Text("Open Wallets") }
+                }
+                is Hero.Daily -> {
+                    Text("Safe to spend today", style = MaterialTheme.typography.labelLarge, color = onPrimary.copy(alpha = 0.7f))
+                    Text(
+                        money(hero.value.perDay),
+                        style = MaterialTheme.typography.displayMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = onPrimary
+                    )
+                    Text(
+                        when {
+                            hero.value.overspent -> "This month's budget is used up."
+                            else -> "${money(hero.value.remaining)} left of ${money(hero.budget)} · ${hero.value.daysLeft} days to go"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = onPrimary
+                    )
+                    if (hero.value.limitedByBalance && !hero.value.overspent) {
+                        Text("Limited by the money you have in your wallets.", style = MaterialTheme.typography.labelMedium, color = onPrimary.copy(alpha = 0.8f))
+                    }
+                    PaceBar(hero)
+                }
+                is Hero.NeedsBudget -> {
+                    Text("Spendable now", style = MaterialTheme.typography.labelLarge, color = onPrimary.copy(alpha = 0.7f))
+                    Text(money(hero.spendable), style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.ExtraBold, color = onPrimary)
+                    Text("Set a budget to see what is safe to spend each day.", style = MaterialTheme.typography.bodyMedium, color = onPrimary)
+                    FilledTonalButton(onClick = onOpenCategories) { Text("Set a budget") }
+                }
+                is Hero.MonthSummary -> {
+                    Text("Month summary", style = MaterialTheme.typography.labelLarge, color = onPrimary.copy(alpha = 0.7f))
+                    Text("Spent ${money(hero.spent)}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = onPrimary)
+                    Text(
+                        listOfNotNull(
+                            hero.budget?.let { "Budget ${money(it)}" },
+                            "Income ${money(hero.income)}",
+                            "Net ${money(hero.net)}"
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = onPrimary
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Spent so far against the budget, with a tick where an even pace would be today. */
+@Composable
+private fun PaceBar(hero: Hero.Daily) {
+    val onPrimary = MaterialTheme.colorScheme.onPrimary
+    val spentFraction = (hero.spent / hero.budget).toFloat().coerceIn(0f, 1f)
+    val paceFraction = hero.pace?.let { (it.expectedSpentByNow / hero.budget).toFloat().coerceIn(0f, 1f) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.fillMaxWidth().height(10.dp)) {
+            LinearProgressIndicator(
+                progress = { spentFraction },
+                modifier = Modifier.fillMaxWidth().height(10.dp),
+                color = if (hero.pace?.onTrack == false || hero.value.overspent) MaterialTheme.colorScheme.errorContainer else onPrimary,
+                trackColor = onPrimary.copy(alpha = 0.25f),
+                strokeCap = StrokeCap.Round
+            )
+            if (paceFraction != null) {
+                Box(Modifier.fillMaxWidth(paceFraction).height(10.dp), contentAlignment = Alignment.CenterEnd) {
+                    Box(Modifier.width(2.dp).height(10.dp).background(onPrimary))
+                }
+            }
+        }
+        hero.pace?.let { pace ->
+            Text(
+                if (pace.onTrack) "On pace for the month" else "Ahead of an even pace",
+                style = MaterialTheme.typography.labelMedium,
+                color = onPrimary.copy(alpha = 0.85f)
             )
         }
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            item {
-                MonthStepper(
-                    monthYear = monthlyData.monthYear,
-                    onMonthChange = { viewModel.changeMonth(it) },
-                    onReturnToCurrent = {
-                        viewModel.changeMonth(LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM")))
-                    }
-                )
-            }
+    }
+}
 
-            item {
-                TotalBalanceCard(monthlyData, plannedSavings)
-            }
+// ---- strip, alerts, quick add ----------------------------------------------------------------
 
-            if (balanceGaps.isNotEmpty()) {
-                item {
-                    UntrackedDifferenceCard(
-                        gaps = balanceGaps,
-                        walletNames = monthlyData.wallets.associate { it.id to it.name },
-                        onClick = {
-                            val ids = balanceGaps.map { it.walletId }.distinct()
-                            if (ids.size == 1) onOpenWalletHistory(ids.single()) else onNavigateToWallets()
-                        }
-                    )
-                }
-            }
-
-            item {
-                SectionHeader(
-                    title = "My Wallets",
-                    action = {
-                        TextButton(onClick = onNavigateToWallets) {
-                            Text("Manage")
-                        }
-                    }
-                )
-            }
-
-            item {
-                WalletRow(monthlyData, monthlyData.monthYear)
-            }
-
-            item {
-                SectionHeader(title = "Recent Transactions")
-            }
-
-            if (monthlyData.transactions.isEmpty()) {
-                item {
-                    EmptyState("No transactions yet")
-                }
-            } else {
-                // The month query is ordered newest-first.
-                items(monthlyData.transactions.take(10), key = { it.id }) { transaction ->
-                    val wallet = monthlyData.wallets.find { it.id == transaction.walletId }
-                    TransactionItem(
-                        transaction = transaction,
-                        categoryName = transactionDisplayLabel(transaction, monthlyData.categories, monthlyData.wallets, monthlyData.subcategories),
-                        walletName = wallet?.name ?: "Unknown",
-                        categories = monthlyData.categories
-                    )
-                }
-            }
-            
-            item {
-                Spacer(modifier = Modifier.height(80.dp))
-            }
-        }
+@Composable
+private fun StripRow(report: HomeReport) {
+    val privacy = LocalPrivacyMode.current
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        StripTile("Spendable", formatCurrencyOrMask(report.strip.spendable, privacy), Modifier.weight(1f))
+        StripTile("Reserved", formatCurrencyOrMask(report.strip.reserved, privacy), Modifier.weight(1f))
+        StripTile("Net worth", formatCurrencyOrMask(report.strip.netWorth.total, privacy), Modifier.weight(1f))
     }
 }
 
 @Composable
-fun TotalBalanceCard(monthlyData: MonthlyData, plannedSavings: Double) {
-    val totalBalance = monthlyData.wallets.sumOf { monthlyData.getWalletBalance(it.id) }
-    val isPrivacyMode = LocalPrivacyMode.current
-    val globalBudget = monthlyData.getGlobalMonthlyBudget(plannedSavings)
-    val expenseBudget = monthlyData.getTotalExpenseBudget()
-    val savingsBudget = plannedSavings
-
+private fun StripTile(label: String, value: String, modifier: Modifier = Modifier) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .wrapContentHeight(),
-        shape = RoundedCornerShape(HeroCardCornerRadius),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primary
-        )
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Column {
-                Text(
-                    "Total Balance",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f)
-                )
-                Text(
-                    formatCurrencyOrMask(totalBalance, isPrivacyMode),
-                    style = MaterialTheme.typography.displayMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onPrimary
-                )
-            }
-
-            if (globalBudget > 0) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.2f))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column {
-                        Text("Global Budget", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f))
-                        Text(formatCurrencyOrMask(globalBudget, isPrivacyMode), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("Expenses / Savings", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f))
-                        Text(
-                            "${formatCurrencyOrMask(expenseBudget, isPrivacyMode)} / ${formatCurrencyOrMask(savingsBudget, isPrivacyMode)}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                    }
-                }
-            }
+        Column(Modifier.padding(12.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
 }
 
 @Composable
-fun WalletRow(monthlyData: MonthlyData, currentMonthYear: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        if (monthlyData.wallets.isEmpty()) {
-            EmptyState("No wallets created", Modifier.weight(1f))
-        } else {
-            monthlyData.wallets.take(3).forEach { wallet ->
-                WalletSmallCard(wallet, monthlyData.getWalletBalance(wallet.id), currentMonthYear, Modifier.weight(1f))
-            }
-        }
+private fun AlertCard(alert: Alert, onClick: () -> Unit) {
+    val privacy = LocalPrivacyMode.current
+    fun money(v: Double) = formatCurrencyOrMask(v, privacy)
+    val (title, detail) = when (alert.kind) {
+        AlertKind.OVER_BUDGET -> "${alert.subject} is over budget" to "Spent ${money(alert.amount)} of ${money(alert.limit ?: 0.0)}"
+        AlertKind.NEAR_BUDGET -> "${alert.subject} is at ${alert.percent}% of its budget" to "Spent ${money(alert.amount)} of ${money(alert.limit ?: 0.0)}"
+        AlertKind.PACE -> "Spending is ahead of pace" to "At this rate you will spend ${money(alert.amount)} against a budget of ${money(alert.limit ?: 0.0)}"
+        AlertKind.SUGGESTIONS -> "Savings waiting" to "Reserve ${money(alert.amount)} across ${alert.subject} pot(s)"
+        AlertKind.GOAL_REACHED -> "${alert.subject} reached its goal" to "${money(alert.amount)} saved"
+        AlertKind.GAP -> "Untracked difference in ${alert.subject}" to "${money(alert.amount)} is not explained by your transactions"
     }
-}
-
-@Composable
-fun WalletSmallCard(wallet: Wallet, balance: Double, currentMonthYear: String, modifier: Modifier = Modifier) {
-    val isPrivacyMode = LocalPrivacyMode.current
-
-    val anchorMonthStr = Instant.ofEpochMilli(wallet.creationTimestamp)
-        .atZone(ZoneId.systemDefault())
-        .toLocalDate()
-        .format(DateTimeFormatter.ofPattern("yyyy-MM"))
-
-    val isLegacy = currentMonthYear < anchorMonthStr
-    val walletColor = colorFromHex(wallet.colorHex)
-
+    val container = when (alert.kind) {
+        AlertKind.OVER_BUDGET, AlertKind.PACE, AlertKind.GAP -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+        AlertKind.GOAL_REACHED -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.tertiaryContainer
+    }
     Card(
-        modifier = modifier.height(100.dp),
+        modifier = Modifier.fillMaxWidth().clickable { onClick() },
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = walletColor.copy(alpha = 0.1f)
-        )
+        colors = CardDefaults.cardColors(containerColor = container)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    Icons.Default.AccountBalanceWallet,
-                    contentDescription = null,
-                    tint = walletColor
-                )
-                if (isLegacy) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                        shape = RoundedCornerShape(4.dp)
-                    ) {
-                        Text(
-                            "HIST",
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, fontWeight = FontWeight.Bold)
+                Text(detail, style = MaterialTheme.typography.bodySmall)
             }
-            Column {
-                Text(
-                    wallet.name,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1
-                )
-                Text(
-                    formatCurrencyOrMask(balance, isPrivacyMode),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+            if (alert.kind == AlertKind.SUGGESTIONS) {
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = onClick) { Text("Reserve") }
             }
         }
     }
+}
+
+@Composable
+private fun QuickAddRow(onQuickAdd: (String) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(onClick = { onQuickAdd("EXPENSE") }, modifier = Modifier.weight(1f)) {
+            Icon(Icons.AutoMirrored.Filled.TrendingDown, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Expense")
+        }
+        FilledTonalButton(onClick = { onQuickAdd("INCOME") }, modifier = Modifier.weight(1f)) {
+            Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Income")
+        }
+        FilledTonalButton(onClick = { onQuickAdd("TRANSFER") }, modifier = Modifier.weight(1f)) {
+            Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Transfer")
+        }
+    }
+}
+
+// ---- savings and wallets ---------------------------------------------------------------------
+
+@Composable
+private fun SavingsStrip(report: HomeReport, onOpenSavings: () -> Unit, onReserve: () -> Unit) {
+    val privacy = LocalPrivacyMode.current
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable { onOpenSavings() },
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Savings", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            report.pots.take(3).forEach { PotRow(it, privacy) }
+            if (report.pots.size > 3) {
+                Text("+${report.pots.size - 3} more", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (report.pendingSuggestions.isNotEmpty()) {
+                Button(onClick = onReserve) { Text("Reserve ${formatCurrencyOrMask(report.pendingTotal, privacy)}") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PotRow(progress: PotProgress, privacy: Boolean) {
+    val color = colorFromHex(progress.pot.colorHex, MaterialTheme.colorScheme.primary)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(progress.pot.name, fontWeight = FontWeight.Medium)
+            Text(
+                if (progress.target != null) "${formatCurrencyOrMask(progress.balance, privacy)} / ${formatCurrencyOrMask(progress.target, privacy)}"
+                else formatCurrencyOrMask(progress.balance, privacy),
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        progress.fraction?.let { fraction ->
+            LinearProgressIndicator(
+                progress = { fraction },
+                modifier = Modifier.fillMaxWidth().height(6.dp),
+                color = color,
+                trackColor = color.copy(alpha = 0.15f),
+                strokeCap = StrokeCap.Round
+            )
+        }
+    }
+}
+
+@Composable
+private fun WalletCarouselCard(card: WalletCard, onClick: () -> Unit, onOpenHistory: () -> Unit) {
+    val privacy = LocalPrivacyMode.current
+    val color = colorFromHex(card.wallet.colorHex, MaterialTheme.colorScheme.primary)
+    Card(
+        modifier = Modifier.width(168.dp).clickable { onClick() },
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.12f))
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(card.wallet.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier.weight(1f))
+                if (card.historical) Badge("HIST")
+            }
+            Text(formatCurrencyOrMask(card.balance, privacy), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            card.reserved?.let {
+                Text("${formatCurrencyOrMask(it, privacy)} reserved", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            card.gapAmount?.let {
+                Row(
+                    Modifier.clickable { onOpenHistory() },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(Icons.Default.History, contentDescription = "Balance history", modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.error)
+                    Text("Untracked ${if (it > 0) "+" else "-"}${formatCurrencyOrMask(abs(it), privacy)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Badge(text: String) {
+    Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = RoundedCornerShape(4.dp)) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            color = MaterialTheme.colorScheme.onTertiaryContainer,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+// ---- recent transactions ---------------------------------------------------------------------
+
+@Composable
+private fun TransactionRow(transaction: Transaction, report: HomeReport) {
+    val wallet = report.wallets.firstOrNull { it.wallet.id == transaction.walletId }
+    TransactionItem(
+        transaction = transaction,
+        categoryName = transactionDisplayLabel(transaction, report.categories, report.wallets.map { it.wallet }, report.subcategories),
+        walletName = wallet?.wallet?.name ?: "Unknown",
+        categories = report.categories
+    )
 }
 
 @Composable
@@ -339,14 +495,14 @@ fun TransactionItem(transaction: Transaction, categoryName: String, walletName: 
     val icon = if (category != null) {
         CategoryIcons.getIconByName(category.iconName)
     } else {
-        when(transaction.type) {
+        when (transaction.type) {
             TransactionType.INCOME -> Icons.AutoMirrored.Filled.TrendingUp
             TransactionType.EXPENSE -> Icons.AutoMirrored.Filled.TrendingDown
             TransactionType.TRANSFER -> Icons.Default.SwapHoriz
             else -> Icons.Default.History
         }
     }
-    
+
     ListItem(
         headlineContent = {
             Text(transaction.concept.ifEmpty { categoryName }, fontWeight = FontWeight.SemiBold)
@@ -382,35 +538,4 @@ fun TransactionItem(transaction: Transaction, categoryName: String, walletName: 
             }
         }
     )
-}
-
-/** Reminder that some wallet's recorded transactions do not add up to its balance checkpoints. */
-@Composable
-fun UntrackedDifferenceCard(
-    gaps: List<com.example.myapplication.data.balance.BalanceGap>,
-    walletNames: Map<String, String>,
-    onClick: () -> Unit
-) {
-    val isPrivacyMode = LocalPrivacyMode.current
-    val wallets = gaps.map { it.walletId }.distinct()
-    val total = gaps.sumOf { it.amount }
-    Card(
-        modifier = Modifier.fillMaxWidth().clickable { onClick() },
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f))
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Untracked difference", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onErrorContainer)
-            Text(
-                if (wallets.size == 1) {
-                    "${walletNames[wallets.single()] ?: "A wallet"}: ${formatCurrencyOrMask(total, isPrivacyMode)} not explained by your transactions."
-                } else {
-                    "${wallets.size} wallets have money your transactions do not explain."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onErrorContainer
-            )
-            Text("Review in Balance history", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onErrorContainer)
-        }
-    }
 }

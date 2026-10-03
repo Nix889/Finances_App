@@ -450,6 +450,10 @@ fun MainApp(
                         onNavigateToTransaction = { navController.navigate(Screen.TransactionEntry.route) },
                         onNavigateToStatistics = { navController.navigate(Screen.Statistics.route) },
                         onOpenWalletHistory = { id -> navController.navigate(Screen.WalletHistory.forWallet(id)) },
+                        onQuickAdd = { type -> navController.navigate(Screen.TransactionEntry.quickAdd(type)) },
+                        onOpenSavings = { navController.navigate("saving_goals") },
+                        onOpenCategories = { navController.navigate(Screen.CategoryManagement.route) },
+                        onOpenTransactions = { navController.navigate(Screen.TransactionList.route) },
                         onOpenDrawer = { scope.launch { drawerState.open() } }
                     )
                 }
@@ -471,6 +475,11 @@ fun MainApp(
                             nullable = true
                             defaultValue = null
                         },
+                        navArgument(Screen.TransactionEntry.ARG_TYPE) {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        },
                         navArgument(Screen.TransactionEntry.ARG_MONTH) {
                             type = NavType.StringType
                             nullable = true
@@ -484,6 +493,7 @@ fun MainApp(
                         duplicateId = backStackEntry.arguments?.getString(Screen.TransactionEntry.ARG_DUPLICATE_ID),
                         presetWalletId = backStackEntry.arguments?.getString(Screen.TransactionEntry.ARG_WALLET_ID),
                         presetMonth = backStackEntry.arguments?.getString(Screen.TransactionEntry.ARG_MONTH),
+                        presetType = backStackEntry.arguments?.getString(Screen.TransactionEntry.ARG_TYPE),
                         onNavigateBack = { navController.popBackStack() }
                     )
                 }

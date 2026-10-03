@@ -156,7 +156,7 @@ class FakeWalletRepository : WalletRepository {
     override suspend fun getSavingPotsForWallet(walletId: String): List<SavingPot> = potsByWallet[walletId].orEmpty()
 }
 
-class FakeCatalogRepository : CatalogRepository {
+open class FakeCatalogRepository : CatalogRepository {
     val copied = mutableListOf<Pair<String, String>>()
 
     override suspend fun addCategory(category: Category) = Unit

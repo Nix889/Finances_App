@@ -19,7 +19,7 @@ class AppViewModelFactory(private val c: AppContainer) : ViewModelProvider.Facto
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T = when {
         modelClass.isAssignableFrom(HomeViewModel::class.java) ->
-            HomeViewModel(c.monthSession, c.savingsSession, c.balanceSession, c.budgetRollover, c.appScope)
+            HomeViewModel(c.monthSession, c.savingsSession, c.balanceSession, c.repository, c.potActions, c.budgetRollover, c.appScope)
         modelClass.isAssignableFrom(TransactionsViewModel::class.java) ->
             TransactionsViewModel(c.monthSession, c.savingsSession, c.balanceSession, c.recordTransactions, c.potActions, c.repository, c.repository, c.appScope)
         modelClass.isAssignableFrom(WalletsViewModel::class.java) ->

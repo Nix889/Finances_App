@@ -1,0 +1,174 @@
+package com.example.myapplication.ui.viewmodel
+
+import com.example.myapplication.data.home.Hero
+import com.example.myapplication.data.model.Category
+import com.example.myapplication.data.model.EntrySource
+import com.example.myapplication.data.model.MonthlyData
+import com.example.myapplication.data.model.PotKind
+import com.example.myapplication.data.model.PotRuleType
+import com.example.myapplication.data.model.SavingPot
+import com.example.myapplication.data.model.TransactionType
+import com.example.myapplication.data.model.Wallet
+import com.example.myapplication.data.model.WalletMonthlyConfig
+import com.example.myapplication.domain.AppEvents
+import com.example.myapplication.domain.AppScope
+import com.example.myapplication.domain.BalanceSession
+import com.example.myapplication.domain.BudgetRollover
+import com.example.myapplication.domain.MonthSession
+import com.example.myapplication.domain.PotActions
+import com.example.myapplication.domain.SavingsSession
+import com.example.myapplication.fakes.EventLog
+import com.example.myapplication.fakes.FakeMonthRepository
+import com.example.myapplication.fakes.FakeRolloverStore
+import com.example.myapplication.fakes.FakeSavingsRepository
+import com.example.myapplication.fakes.FakeTransactionRepository
+import com.example.myapplication.fakes.FakeWalletRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneOffset
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class HomeViewModelTest {
+
+    private val today = LocalDate.of(2026, 3, 15)
+
+    @Before
+    fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+
+    @After
+    fun tearDown() = Dispatchers.resetMain()
+
+    private class Setup(scope: TestScope, today: LocalDate) {
+        val months = FakeMonthRepository()
+        val savings = FakeSavingsRepository()
+        val store = FakeRolloverStore()
+        val events = AppEvents()
+        val log = EventLog(events, scope.backgroundScope)
+        val month = MonthSession(months, scope.backgroundScope, initialMonth = "2026-03")
+        val vm = HomeViewModel(
+            month = month,
+            savings = SavingsSession(savings, scope.backgroundScope),
+            balance = BalanceSession(FakeWalletRepository(), scope.backgroundScope),
+            transactions = FakeTransactionRepository(),
+            potActions = PotActions(savings, events, AppScope(scope), now = { 1_773_576_000_000L }, zone = ZoneOffset.UTC),
+            rollover = BudgetRollover(FakeCatalogForHome(), store, realMonth = { "2026-03" }),
+            appScope = AppScope(scope),
+            today = { today },
+            workDispatcher = UnconfinedTestDispatcher(scope.testScheduler)
+        )
+
+        init {
+            scope.backgroundScope.launch { vm.state.collect { } }
+        }
+    }
+
+    private class FakeCatalogForHome : com.example.myapplication.fakes.FakeCatalogRepository()
+
+    private fun wallet() = Wallet("w1", "Cash", "#000000", "Wallet", 0L, 0.0, false)
+
+    private fun marchData(budget: Double? = 300.0) = MonthlyData(
+        monthYear = "2026-03",
+        wallets = listOf(wallet()),
+        walletConfigs = listOf(WalletMonthlyConfig("w1", "2026-03", 1000.0)),
+        categories = listOf(Category("food", "Food", "x", "#FF0000", TransactionType.EXPENSE)),
+        categoryBudgets = if (budget != null) mapOf("food" to budget) else emptyMap()
+    )
+
+    private suspend fun Setup.ready() = (vm.state.first { it is HomeUiState.Ready } as HomeUiState.Ready).report
+
+    @Test
+    fun `the running month with a budget shows safe to spend`() = runTest {
+        val s = Setup(this, today)
+        s.months.dataFor("2026-03").value = marchData()
+        val report = s.vm.state.first { it is HomeUiState.Ready && it.report.hero is Hero.Daily }.let { (it as HomeUiState.Ready).report }
+        assertEquals(YearMonth.of(2026, 3), report.month)
+        assertEquals(1, report.wallets.size)
+    }
+
+    @Test
+    fun `stepping to another month shows its summary`() = runTest {
+        val s = Setup(this, today)
+        s.months.dataFor("2026-03").value = marchData()
+        s.months.dataFor("2026-02").value = marchData().copy(monthYear = "2026-02")
+        s.vm.changeMonth("2026-02")
+        val report = s.vm.state.first { it is HomeUiState.Ready && it.report.month == YearMonth.of(2026, 2) }.let { (it as HomeUiState.Ready).report }
+        assertTrue(report.hero is Hero.MonthSummary)
+        s.vm.backToThisMonth()
+        assertEquals("2026-03", s.month.currentMonthYear.value)
+    }
+
+    private fun pot(rule: Double = 50.0) = SavingPot(
+        id = "p", name = "Trip", kind = PotKind.OPEN, walletId = "vault", ruleType = PotRuleType.MONTHLY_FIXED, ruleValue = rule
+    )
+
+    @Test
+    fun `reserving the suggested amounts applies them as one batch with one undo`() = runTest {
+        val s = Setup(this, today)
+        s.months.dataFor("2026-03").value = marchData()
+        s.savings.pots.value = listOf(pot(), pot().copy(id = "q", name = "Buffer", ruleValue = 20.0))
+        s.vm.state.first { it is HomeUiState.Ready && it.report.pendingSuggestions.size == 2 }
+
+        s.vm.reserveSuggested()
+        advanceUntilIdle()
+
+        assertEquals(setOf("p", "q"), s.savings.entries.value.map { it.potId }.toSet())
+        assertTrue(s.savings.entries.value.all { it.source == EntrySource.SUGGESTION && it.note == "Suggested savings" })
+        assertEquals(70.0, s.savings.entries.value.sumOf { it.amount }, 0.0)
+        assertEquals(1, s.log.items.size)
+
+        s.log.items.single().undo!!.invoke()
+        advanceUntilIdle()
+        assertTrue(s.savings.entries.value.isEmpty())
+    }
+
+    @Test
+    fun `reserving with nothing pending does nothing`() = runTest {
+        val s = Setup(this, today)
+        s.months.dataFor("2026-03").value = marchData()
+        s.ready()
+        s.vm.reserveSuggested()
+        advanceUntilIdle()
+        assertTrue(s.savings.entries.value.isEmpty())
+        assertTrue(s.log.items.isEmpty())
+    }
+
+    @Test
+    fun `the budget prompt appears once for the real month and can be dismissed`() = runTest {
+        val s = Setup(this, today)
+        assertFalse(s.vm.showBudgetConfirmation.value)
+        s.vm.checkMonthlyBudgetConfirmation()
+        assertTrue(s.vm.showBudgetConfirmation.value)
+
+        s.vm.dismissBudgetConfirmation()
+        assertFalse(s.vm.showBudgetConfirmation.value)
+        assertEquals("2026-03", s.store.last)
+        s.vm.checkMonthlyBudgetConfirmation()
+        assertFalse(s.vm.showBudgetConfirmation.value)
+    }
+
+    @Test
+    fun `confirming the prompt hides it and remembers the month`() = runTest {
+        val s = Setup(this, today)
+        s.vm.checkMonthlyBudgetConfirmation()
+        s.vm.confirmMonthlyBudget(copyFromPreviousMonth = false)
+        advanceUntilIdle()
+        assertFalse(s.vm.showBudgetConfirmation.value)
+        assertEquals("2026-03", s.store.last)
+    }
+}

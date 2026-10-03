@@ -1,6 +1,6 @@
 # Dashboard & Statistics Improvement Plan
 
-Status: **Phases 1-4 implemented** (4 not yet committed); 5-7 pending, each with its own planning session. Based on a static review of the architecture docs, the data layer, `HomeScreen`, `StatisticsScreen` and `SavingsMath`. Nothing was run on a device, so runtime/performance points are inferred from the code.
+Status: **Phases 1-5 implemented** (5 not yet committed); 6-7 pending, each with its own planning session. Based on a static review of the architecture docs, the data layer, `HomeScreen`, `StatisticsScreen` and `SavingsMath`. Nothing was run on a device, so runtime/performance points are inferred from the code.
 
 ## 1. Decisions taken
 
