@@ -57,6 +57,10 @@ import com.example.myapplication.LocalPrivacyMode
 import com.example.myapplication.data.home.Alert
 import com.example.myapplication.data.home.AlertAction
 import com.example.myapplication.data.home.AlertKind
+import com.example.myapplication.data.recurring.DueOccurrence
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.example.myapplication.data.home.Hero
 import com.example.myapplication.data.home.HomeReport
 import com.example.myapplication.data.home.PotProgress
@@ -96,8 +100,17 @@ fun HomeScreen(
     onQuickAdd: (type: String) -> Unit = {},
     onOpenSavings: () -> Unit = {},
     onOpenCategories: () -> Unit = {},
-    onOpenTransactions: () -> Unit = {}
+    onOpenTransactions: () -> Unit = {},
+    onOpenRecurring: () -> Unit = {}
 ) {
+    var adjusting by remember { mutableStateOf<DueOccurrence?>(null) }
+    adjusting?.let { occurrence ->
+        AdjustDueDialog(
+            occurrence = occurrence,
+            onConfirm = { amount, date -> viewModel.addDue(occurrence, amount, date); adjusting = null },
+            onDismiss = { adjusting = null }
+        )
+    }
     val state by viewModel.state.collectAsState()
     val showBudgetConfirmation by viewModel.showBudgetConfirmation.collectAsState()
     val monthYear by viewModel.currentMonthYear.collectAsState()
@@ -157,6 +170,28 @@ fun HomeScreen(
                     }
                     item { HeroCard(report.hero, onNavigateToWallets, onOpenCategories) }
                     if (report.wallets.isNotEmpty()) item { StripRow(report) }
+                    if (report.due.isNotEmpty()) {
+                        item {
+                            SectionHeader(
+                                title = "Due",
+                                action = {
+                                    if (report.dueCount > report.due.size) {
+                                        TextButton(onClick = onOpenRecurring) { Text("Review all ${report.dueCount}") }
+                                    }
+                                }
+                            )
+                        }
+                        items(report.due, key = { it.key }) { occurrence ->
+                            DueItemCard(
+                                occurrence = occurrence,
+                                walletName = report.wallets.firstOrNull { it.wallet.id == occurrence.rule.walletId }?.wallet?.name.orEmpty(),
+                                showMonth = occurrence.month != report.month,
+                                onAdd = { viewModel.addDue(occurrence) },
+                                onAdjust = { adjusting = occurrence },
+                                onSkip = { viewModel.skipDue(occurrence) }
+                            )
+                        }
+                    }
                     items(report.alerts) { alert ->
                         AlertCard(alert) {
                             when (val action = alert.action) {

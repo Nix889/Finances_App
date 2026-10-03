@@ -1,6 +1,6 @@
 # Dashboard & Statistics Improvement Plan
 
-Status: **Phases 1-5 implemented** (5 not yet committed); 6-7 pending, each with its own planning session. Based on a static review of the architecture docs, the data layer, `HomeScreen`, `StatisticsScreen` and `SavingsMath`. Nothing was run on a device, so runtime/performance points are inferred from the code.
+Status: **Phases 1-6 implemented** (6 not yet committed); 7 pending, each with its own planning session. Based on a static review of the architecture docs, the data layer, `HomeScreen`, `StatisticsScreen` and `SavingsMath`. Nothing was run on a device, so runtime/performance points are inferred from the code.
 
 ## 1. Decisions taken
 
@@ -95,7 +95,7 @@ Status: **Phases 1-5 implemented** (5 not yet committed); 6-7 pending, each with
 
 ### Phase 6: recurring transactions
 - Schedule entity, migration, management screen, backup support.
-- Due items auto-posted on app open, with undo and a "posted for you" notice.
+- **Done, changed from the original idea:** recurring items are only suggestions (Add / Adjust / Skip with Undo), never auto-posted; monthly on day N only; missed months are all listed and asked about.
 - Scheduled amounts feed the pace / safe-to-spend forecast.
 
 ### Phase 7: cleanup
@@ -106,6 +106,6 @@ Status: **Phases 1-5 implemented** (5 not yet committed); 6-7 pending, each with
 ## 5. Open questions
 1. ~~Backups (Phase 2)~~ **Closed**: v3 format; v1/v2 and legacy single-month JSON are normalised on read.
 2. ~~Risk of SQL balances~~ **Closed**: balances are computed from user-asserted checkpoints on read; the migration preserves every displayed balance (kept mismatches become gaps) and is audited/logged; a differential test compares the formula with the old chain. Legacy history entry (checkpoint wizard + reconcile) is Phase 3c.
-3. **Recurrence rules (Phase 6):** which are needed (daily, weekly, monthly on day N, yearly)? After a long absence, post every missed occurrence or only the latest?
+3. ~~Recurrence rules (Phase 6)~~ **Closed**: monthly on day N only (clamped to month end); missed occurrences are listed one by one (12-month look-back) and nothing is added without a tap.
 4. ~~Safe-to-spend formula~~ **Closed**: `min(max(0, budget - spent - upcomingRecurring), max(0, spendable)) / daysLeft`; planned pot savings are not subtracted; null when there is no budget.
 5. **Vico:** confirm the version and check Compose BOM compatibility before Phase 4.

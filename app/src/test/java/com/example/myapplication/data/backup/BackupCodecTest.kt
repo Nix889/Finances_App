@@ -74,8 +74,8 @@ class BackupCodecTest {
     }
 
     @Test
-    fun `current format is v4 and transfers keep their destination in toWalletId`() {
-        assertEquals(4, BACKUP_FORMAT_VERSION)
+    fun `current format is v5 and transfers keep their destination in toWalletId`() {
+        assertEquals(5, BACKUP_FORMAT_VERSION)
         val restored = BackupCodec.fromJson(BackupCodec.toJson(sample()))!!
         val transfer = restored.transactions.single { it.type == TransactionType.TRANSFER }
         assertEquals("w2", transfer.toWalletId)
@@ -200,5 +200,26 @@ class BackupCodecTest {
         val restored = BackupCodec.fromJson(json)!!
         assertEquals(1, restored.backupVersion)
         assertTrue(restored.savingPots.isEmpty() && restored.savingEntries.isEmpty())
+    }
+
+    @Test
+    fun `v5 round trip carries recurring rules and their occurrences`() {
+        val rule = com.example.myapplication.data.model.RecurringRule(
+            id = "r1", type = TransactionType.EXPENSE, amount = 800.0, walletId = "w1", categoryId = "c1",
+            concept = "Rent", dayOfMonth = 1, startMonth = "2026-01", endDate = "2026-12-31"
+        )
+        val occurrence = com.example.myapplication.data.model.RecurringOccurrence(
+            "r1", "2026-02", com.example.myapplication.data.model.OccurrenceStatus.ADDED, "rec-r1-2026-02"
+        )
+        val restored = BackupCodec.fromJson(BackupCodec.toJson(sample().copy(recurringRules = listOf(rule), recurringOccurrences = listOf(occurrence))))!!
+        assertEquals(listOf(rule), restored.recurringRules)
+        assertEquals(listOf(occurrence), restored.recurringOccurrences)
+    }
+
+    @Test
+    fun `v4 backup restores with no recurring rules`() {
+        val json = "{\"backupVersion\":4,\"exportedAt\":1,\"currencyCode\":\"USD\",\"wallets\":[],\"transactions\":[]}"
+        val restored = BackupCodec.fromJson(json)!!
+        assertTrue(restored.recurringRules.isEmpty() && restored.recurringOccurrences.isEmpty())
     }
 }

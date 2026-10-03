@@ -20,9 +20,11 @@ import com.example.myapplication.data.model.*
         SavingCategory::class,
         SavingCategoryBudget::class,
         SavingPot::class,
-        SavingEntry::class
+        SavingEntry::class,
+        RecurringRule::class,
+        RecurringOccurrence::class
     ],
-    version = 14,
+    version = 15,
     exportSchema = true
 )
 @TypeConverters(Converters::class)

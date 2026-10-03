@@ -345,6 +345,22 @@ fun MainApp(
                     modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                 )
                 NavigationDrawerItem(
+                    icon = { Icon(Icons.Default.Repeat, contentDescription = null) },
+                    label = { Text("Recurring") },
+                    selected = currentRoute?.startsWith(Screen.Recurring.route) == true,
+                    onClick = {
+                        navController.navigate(Screen.Recurring.route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                        scope.launch { drawerState.close() }
+                    },
+                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                )
+                NavigationDrawerItem(
                     icon = { Icon(Icons.Default.People, contentDescription = null) },
                     label = { Text("Loans & Debts") },
                     selected = currentRoute == Screen.LoanManagement.route,
@@ -454,6 +470,7 @@ fun MainApp(
                         onOpenSavings = { navController.navigate("saving_goals") },
                         onOpenCategories = { navController.navigate(Screen.CategoryManagement.route) },
                         onOpenTransactions = { navController.navigate(Screen.TransactionList.route) },
+                        onOpenRecurring = { navController.navigate(Screen.Recurring.route) },
                         onOpenDrawer = { scope.launch { drawerState.open() } }
                     )
                 }
@@ -588,7 +605,24 @@ fun MainApp(
                         onOpenDrawer = { scope.launch { drawerState.open() } },
                         onNavigateToTransactionEntry = { navController.navigate(Screen.TransactionEntry.route) },
                         onNavigateToEditTransaction = { id -> navController.navigate(Screen.TransactionEntry.edit(id)) },
-                        onNavigateToDuplicateTransaction = { id -> navController.navigate(Screen.TransactionEntry.duplicate(id)) }
+                        onNavigateToDuplicateTransaction = { id -> navController.navigate(Screen.TransactionEntry.duplicate(id)) },
+                        onMakeRecurring = { id -> navController.navigate(Screen.Recurring.fromTransaction(id)) }
+                    )
+                }
+                composable(
+                    route = Screen.Recurring.PATTERN,
+                    arguments = listOf(
+                        navArgument(Screen.Recurring.ARG_FROM_TRANSACTION) {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        }
+                    )
+                ) { backStackEntry ->
+                    RecurringScreen(
+                        viewModel = viewModel(factory = viewModelFactory),
+                        fromTransactionId = backStackEntry.arguments?.getString(Screen.Recurring.ARG_FROM_TRANSACTION),
+                        onOpenDrawer = { scope.launch { drawerState.open() } }
                     )
                 }
                 composable(Screen.Settings.route) {

@@ -6,6 +6,8 @@ import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.CategoryBudget
 import com.example.myapplication.data.model.MonthlyData
 import com.example.myapplication.data.model.Person
+import com.example.myapplication.data.model.RecurringOccurrence
+import com.example.myapplication.data.model.RecurringRule
 import com.example.myapplication.data.model.SavingEntry
 import com.example.myapplication.data.model.SavingPot
 import com.example.myapplication.data.model.Subcategory
@@ -113,6 +115,19 @@ interface SavingsRepository {
 
     /** Discards the old goals/subcategories/allocations/targets and goal links (one transaction). */
     suspend fun startFreshSavings()
+}
+
+/** Recurring rules (monthly suggestions) and the record of what was done with each month's occurrence. */
+interface RecurringRepository {
+    fun getRecurringRules(): Flow<List<RecurringRule>>
+    fun getRecurringOccurrences(): Flow<List<RecurringOccurrence>>
+    suspend fun getRecurringRule(ruleId: String): RecurringRule?
+    suspend fun saveRecurringRule(rule: RecurringRule)
+
+    /** Deletes the rule and its occurrence records (recorded transactions stay). */
+    suspend fun deleteRecurringRule(ruleId: String)
+    suspend fun saveOccurrence(occurrence: RecurringOccurrence)
+    suspend fun clearOccurrence(ruleId: String, monthYear: String)
 }
 
 interface BackupRepository {

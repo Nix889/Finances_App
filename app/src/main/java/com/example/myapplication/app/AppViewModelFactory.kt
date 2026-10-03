@@ -7,6 +7,7 @@ import com.example.myapplication.ui.viewmodel.CategoriesViewModel
 import com.example.myapplication.ui.viewmodel.HomeViewModel
 import com.example.myapplication.ui.viewmodel.LoansViewModel
 import com.example.myapplication.ui.viewmodel.PeriodTransactionsViewModel
+import com.example.myapplication.ui.viewmodel.RecurringViewModel
 import com.example.myapplication.ui.viewmodel.SavingsViewModel
 import com.example.myapplication.ui.viewmodel.SettingsViewModel
 import com.example.myapplication.ui.viewmodel.StatisticsViewModel
@@ -19,7 +20,9 @@ class AppViewModelFactory(private val c: AppContainer) : ViewModelProvider.Facto
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T = when {
         modelClass.isAssignableFrom(HomeViewModel::class.java) ->
-            HomeViewModel(c.monthSession, c.savingsSession, c.balanceSession, c.repository, c.potActions, c.budgetRollover, c.appScope)
+            HomeViewModel(c.monthSession, c.savingsSession, c.balanceSession, c.repository, c.potActions, c.budgetRollover, c.recurringSession, c.confirmRecurring, c.appScope)
+        modelClass.isAssignableFrom(RecurringViewModel::class.java) ->
+            RecurringViewModel(c.monthSession, c.recurringSession, c.confirmRecurring, c.manageRecurring, c.repository, c.appScope)
         modelClass.isAssignableFrom(TransactionsViewModel::class.java) ->
             TransactionsViewModel(c.monthSession, c.savingsSession, c.balanceSession, c.recordTransactions, c.potActions, c.repository, c.repository, c.appScope)
         modelClass.isAssignableFrom(WalletsViewModel::class.java) ->

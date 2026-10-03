@@ -110,4 +110,20 @@ class MigrationTest {
         // Anchor kept, consistent February dropped, unexplained March kept, April (explained by March) dropped.
         assertEquals(mapOf("2026-01" to 500.0, "2026-03" to 900.0), kept)
     }
+
+    @Test
+    fun migrate14To15_addsEmptyRecurringTablesAndKeepsExistingData() {
+        helper.createDatabase(dbName, 14).apply {
+            execSQL("INSERT INTO wallets (id, name, colorHex, iconName, creationTimestamp, initialBalance, isSavings) VALUES ('A', 'A', '#fff', 'Wallet', 0, 0.0, 0)")
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(dbName, 15, true, MIGRATION_14_15)
+
+        db.query("SELECT COUNT(*) FROM wallets").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+        db.query("SELECT COUNT(*) FROM recurring_rules").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+        db.query("SELECT COUNT(*) FROM recurring_occurrences").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+        db.execSQL("INSERT INTO recurring_rules (id, type, amount, walletId, toWalletId, categoryId, subCategoryId, concept, note, dayOfMonth, startMonth, endDate, paused) VALUES ('r', 'EXPENSE', 10.0, 'A', NULL, 'c', NULL, 'Rent', '', 1, '2026-01', NULL, 0)")
+        db.execSQL("INSERT INTO recurring_occurrences (ruleId, monthYear, status, transactionId) VALUES ('r', '2026-01', 'SKIPPED', NULL)")
+    }
 }

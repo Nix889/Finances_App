@@ -48,6 +48,12 @@ sealed class Screen(val route: String) {
         fun forWallet(walletId: String) = "wallet_history/$walletId"
     }
     object LoanManagement : Screen("loan_management")
+    /** Monthly suggestions; [fromTransaction] opens the form prefilled from a transaction ("Make recurring"). */
+    object Recurring : Screen("recurring") {
+        const val ARG_FROM_TRANSACTION = "fromTransaction"
+        const val PATTERN = "recurring?fromTransaction={fromTransaction}"
+        fun fromTransaction(transactionId: String) = "recurring?fromTransaction=$transactionId"
+    }
     object TransactionList : Screen("transaction_list")
     object Settings : Screen("settings")
 }

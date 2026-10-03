@@ -62,7 +62,8 @@ fun TransactionListScreen(
     onOpenDrawer: () -> Unit,
     onNavigateToTransactionEntry: () -> Unit,
     onNavigateToEditTransaction: (String) -> Unit,
-    onNavigateToDuplicateTransaction: (String) -> Unit
+    onNavigateToDuplicateTransaction: (String) -> Unit,
+    onMakeRecurring: (String) -> Unit = {}
 ) {
     val monthlyData by viewModel.monthlyData.collectAsState()
     val monthYear by viewModel.currentMonthYear.collectAsState()
@@ -206,6 +207,16 @@ fun TransactionListScreen(
                                         onClick = {
                                             menuForId = null
                                             onNavigateToDuplicateTransaction(transaction.id)
+                                        }
+                                    )
+                                }
+                                if (transaction.type in listOf(TransactionType.EXPENSE, TransactionType.INCOME, TransactionType.TRANSFER)) {
+                                    DropdownMenuItem(
+                                        text = { Text("Make recurring") },
+                                        leadingIcon = { Icon(Icons.Default.Repeat, contentDescription = null) },
+                                        onClick = {
+                                            menuForId = null
+                                            onMakeRecurring(transaction.id)
                                         }
                                     )
                                 }

@@ -11,7 +11,10 @@ import com.example.myapplication.domain.ManageBalanceHistory
 import com.example.myapplication.domain.BudgetRollover
 import com.example.myapplication.domain.BudgetRolloverStore
 import com.example.myapplication.domain.MonthSession
+import com.example.myapplication.domain.ConfirmRecurring
+import com.example.myapplication.domain.ManageRecurring
 import com.example.myapplication.domain.PotActions
+import com.example.myapplication.domain.RecurringSession
 import com.example.myapplication.domain.RecordTransactions
 import com.example.myapplication.domain.SavingsSession
 import com.example.myapplication.domain.UpdateWallet
@@ -47,6 +50,10 @@ class AppContainer(
 
     val balanceSession = BalanceSession(repository, scope)
     val manageBalanceHistory = ManageBalanceHistory(repository, repository, events, appScope)
+
+    val recurringSession = RecurringSession(repository, scope)
+    val confirmRecurring = ConfirmRecurring(repository, repository, events, appScope)
+    val manageRecurring = ManageRecurring(repository, events, appScope)
 }
 
 /** Remembers the last confirmed budget month in the `finance_prefs` SharedPreferences (cleared by a full app reset). */

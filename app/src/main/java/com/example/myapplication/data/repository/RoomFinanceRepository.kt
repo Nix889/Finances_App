@@ -52,6 +52,20 @@ class RoomFinanceRepository(
     override suspend fun setWalletSavings(walletId: String, isSavings: Boolean) = dao.setWalletSavings(walletId, isSavings)
     override fun legacySavingRowCount(): Flow<Int> = dao.countLegacySavingRows()
 
+    override fun getRecurringRules(): Flow<List<RecurringRule>> = dao.getRecurringRules()
+    override fun getRecurringOccurrences(): Flow<List<RecurringOccurrence>> = dao.getRecurringOccurrences()
+    override suspend fun getRecurringRule(ruleId: String): RecurringRule? = dao.getRecurringRule(ruleId)
+    override suspend fun saveRecurringRule(rule: RecurringRule) = dao.insertRecurringRule(rule)
+    override suspend fun saveOccurrence(occurrence: RecurringOccurrence) = dao.insertRecurringOccurrence(occurrence)
+    override suspend fun clearOccurrence(ruleId: String, monthYear: String) = dao.deleteRecurringOccurrence(ruleId, monthYear)
+
+    override suspend fun deleteRecurringRule(ruleId: String) {
+        db.withTransaction {
+            dao.deleteOccurrencesForRule(ruleId)
+            dao.deleteRecurringRule(ruleId)
+        }
+    }
+
     override suspend fun startFreshSavings() {
         db.withTransaction {
             dao.clearTransactionGoalLinks()
@@ -78,7 +92,9 @@ class RoomFinanceRepository(
             savingCategories = dao.snapshotSavingCategories(),
             savingCategoryBudgets = dao.snapshotSavingCategoryBudgets(),
             savingPots = dao.snapshotSavingPots(),
-            savingEntries = dao.snapshotSavingEntries()
+            savingEntries = dao.snapshotSavingEntries(),
+            recurringRules = dao.snapshotRecurringRules(),
+            recurringOccurrences = dao.snapshotRecurringOccurrences()
         )
     }
 
@@ -86,6 +102,8 @@ class RoomFinanceRepository(
         val bundle = rawBundle.normalized()
         db.withTransaction {
             // Children first, parents last, so foreign keys are never violated.
+            dao.clearRecurringOccurrences()
+            dao.clearRecurringRules()
             dao.clearSavingEntries()
             dao.clearSavingPots()
             dao.clearTransactions()
@@ -109,6 +127,8 @@ class RoomFinanceRepository(
             bundle.savingGoals.forEach { dao.insertSavingGoal(it) }
             bundle.savingPots.forEach { dao.insertSavingPot(it) }
             bundle.savingEntries.forEach { dao.insertSavingEntry(it) }
+            bundle.recurringRules.forEach { dao.insertRecurringRule(it) }
+            bundle.recurringOccurrences.forEach { dao.insertRecurringOccurrence(it) }
             bundle.walletConfigs.forEach { dao.insertWalletConfig(it) }
             bundle.transactions.forEach { dao.insertTransaction(it.normalizeLegacyTransfer()) }
             bundle.categoryBudgets.forEach { dao.insertBudget(it) }
@@ -295,6 +315,10 @@ class RoomFinanceRepository(
             if (alsoDeleteTransactions) {
                 dao.deleteSavingEntriesForWalletTransactions(walletId)
                 dao.deleteTransactionsForWallet(walletId)
+            }
+            dao.getRecurringRuleIdsForWallet(walletId).forEach { ruleId ->
+                dao.deleteOccurrencesForRule(ruleId)
+                dao.deleteRecurringRule(ruleId)
             }
             dao.deleteSavingPotsForWallet(walletId)
             dao.deleteWalletConfigsForWallet(walletId)

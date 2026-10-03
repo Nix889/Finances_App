@@ -3,11 +3,15 @@ package com.example.myapplication.data.home
 import com.example.myapplication.data.balance.BalanceGap
 import com.example.myapplication.data.model.MonthlyData
 import com.example.myapplication.data.model.PotKind
+import com.example.myapplication.data.model.RecurringRule
 import com.example.myapplication.data.model.SavingEntry
 import com.example.myapplication.data.model.SavingPot
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.model.Wallet
+import com.example.myapplication.data.recurring.DueOccurrence
+import com.example.myapplication.data.recurring.expectedRecurringExpenses
+import com.example.myapplication.data.recurring.pendingOccurrences
 import com.example.myapplication.data.savings.PotSuggestion
 import com.example.myapplication.data.savings.availableToSave
 import com.example.myapplication.data.savings.expensesThisMonth
@@ -42,7 +46,10 @@ data class HomeInput(
     val gaps: List<BalanceGap>,
     val zone: ZoneId = ZoneId.systemDefault(),
     /** Fixed monthly amounts of active pots, for the budget-copy prompt. */
-    val plannedSavings: Double = 0.0
+    val plannedSavings: Double = 0.0,
+    val recurringRules: List<RecurringRule> = emptyList(),
+    /** Keys of recurring occurrences already added or skipped. */
+    val handledRecurring: Set<String> = emptySet()
 )
 
 sealed interface Hero {
@@ -116,6 +123,10 @@ data class HomeReport(
     /** The month's total expense budget and the planned savings (shown in the budget-copy prompt). */
     val expenseBudget: Double = 0.0,
     val plannedSavings: Double = 0.0,
+    /** Up to three recurring occurrences waiting for the user's decision, oldest first. */
+    val due: List<DueOccurrence> = emptyList(),
+    /** How many are waiting in total (more than [due] shows). */
+    val dueCount: Int = 0,
     /** Names for the recent transactions. */
     val categories: List<com.example.myapplication.data.model.Category> = emptyList(),
     val subcategories: List<com.example.myapplication.data.model.Subcategory> = emptyList()
@@ -127,6 +138,7 @@ private const val MAX_ALERTS = 3
 private const val NEAR_BUDGET = 0.8
 private const val GOAL_RECENT_DAYS = 7L
 private const val RECENT_COUNT = 5
+private const val MAX_DUE = 3
 
 fun buildHomeReport(input: HomeInput): HomeReport {
     val data = input.data
@@ -139,10 +151,15 @@ fun buildHomeReport(input: HomeInput): HomeReport {
     val spent = expensesThisMonth(data)
     val pace = if (running) monthPace(budget, spent, input.today, input.month) else null
 
+    val expectedRecurring = if (running) {
+        expectedRecurringExpenses(input.recurringRules, input.handledRecurring, input.today, input.month)
+    } else 0.0
+    val pendingRecurring = if (running) pendingOccurrences(input.recurringRules, input.handledRecurring, input.today) else emptyList()
+
     val hero: Hero = when {
         data.wallets.isEmpty() -> Hero.Empty
         running && budget > 0.0 -> {
-            val safe = safeToSpend(budget, spent, worth.spendable, input.today, input.month)
+            val safe = safeToSpend(budget, spent, worth.spendable, input.today, input.month, expectedRecurring)
             if (safe != null) Hero.Daily(safe, pace, budget, spent, worth.spendable) else Hero.NeedsBudget(worth.spendable, spent)
         }
         running -> Hero.NeedsBudget(worth.spendable, spent)
@@ -238,6 +255,8 @@ fun buildHomeReport(input: HomeInput): HomeReport {
         recent = data.transactions.take(RECENT_COUNT),
         expenseBudget = budget,
         plannedSavings = input.plannedSavings,
+        due = pendingRecurring.take(MAX_DUE),
+        dueCount = pendingRecurring.size,
         categories = data.categories,
         subcategories = data.subcategories
     )

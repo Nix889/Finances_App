@@ -14,6 +14,9 @@ import com.example.myapplication.domain.AppEvents
 import com.example.myapplication.domain.AppScope
 import com.example.myapplication.domain.BalanceSession
 import com.example.myapplication.domain.BudgetRollover
+import com.example.myapplication.domain.ConfirmRecurring
+import com.example.myapplication.domain.RecurringSession
+import com.example.myapplication.fakes.FakeRecurringRepository
 import com.example.myapplication.domain.MonthSession
 import com.example.myapplication.domain.PotActions
 import com.example.myapplication.domain.SavingsSession
@@ -58,6 +61,8 @@ class HomeViewModelTest {
         val months = FakeMonthRepository()
         val savings = FakeSavingsRepository()
         val store = FakeRolloverStore()
+        val transactionRepo = FakeTransactionRepository()
+        val recurringRepo = FakeRecurringRepository()
         val events = AppEvents()
         val log = EventLog(events, scope.backgroundScope)
         val month = MonthSession(months, scope.backgroundScope, initialMonth = "2026-03")
@@ -65,9 +70,11 @@ class HomeViewModelTest {
             month = month,
             savings = SavingsSession(savings, scope.backgroundScope),
             balance = BalanceSession(FakeWalletRepository(), scope.backgroundScope),
-            transactions = FakeTransactionRepository(),
+            transactions = transactionRepo,
             potActions = PotActions(savings, events, AppScope(scope), now = { 1_773_576_000_000L }, zone = ZoneOffset.UTC),
             rollover = BudgetRollover(FakeCatalogForHome(), store, realMonth = { "2026-03" }),
+            recurring = RecurringSession(recurringRepo, scope.backgroundScope),
+            confirmRecurring = ConfirmRecurring(transactionRepo, recurringRepo, events, AppScope(scope), zone = ZoneOffset.UTC),
             appScope = AppScope(scope),
             today = { today },
             workDispatcher = UnconfinedTestDispatcher(scope.testScheduler)
@@ -170,5 +177,43 @@ class HomeViewModelTest {
         advanceUntilIdle()
         assertFalse(s.vm.showBudgetConfirmation.value)
         assertEquals("2026-03", s.store.last)
+    }
+
+    private fun rent() = com.example.myapplication.data.model.RecurringRule(
+        id = "r1", amount = 800.0, walletId = "w1", categoryId = "food", concept = "Rent", dayOfMonth = 1, startMonth = "2026-01"
+    )
+
+    @Test
+    fun `a due recurring item is shown, nothing is recorded until it is added, and Undo restores it`() = runTest {
+        val s = Setup(this, today)
+        s.months.dataFor("2026-03").value = marchData()
+        s.recurringRepo.rules.value = listOf(rent())
+        val report = s.vm.state.first { it is HomeUiState.Ready && it.report.dueCount > 0 }.let { (it as HomeUiState.Ready).report }
+        // January, February and March are all waiting, oldest first; nothing was posted by itself.
+        assertEquals(3, report.dueCount)
+        assertEquals(3, report.due.size)
+        assertTrue(s.transactionRepo.transactions.isEmpty())
+
+        s.vm.addDue(report.due.first())
+        advanceUntilIdle()
+        assertEquals(1, s.transactionRepo.transactions.size)
+        s.vm.state.first { it is HomeUiState.Ready && it.report.dueCount == 2 }
+
+        s.log.items.last().undo!!.invoke()
+        advanceUntilIdle()
+        assertTrue(s.transactionRepo.transactions.isEmpty())
+        s.vm.state.first { it is HomeUiState.Ready && it.report.dueCount == 3 }
+    }
+
+    @Test
+    fun `skipping a due item records nothing and removes it`() = runTest {
+        val s = Setup(this, today)
+        s.months.dataFor("2026-03").value = marchData()
+        s.recurringRepo.rules.value = listOf(rent().copy(startMonth = "2026-03"))
+        val report = s.vm.state.first { it is HomeUiState.Ready && it.report.dueCount == 1 }.let { (it as HomeUiState.Ready).report }
+        s.vm.skipDue(report.due.single())
+        advanceUntilIdle()
+        assertTrue(s.transactionRepo.transactions.isEmpty())
+        s.vm.state.first { it is HomeUiState.Ready && it.report.dueCount == 0 }
     }
 }

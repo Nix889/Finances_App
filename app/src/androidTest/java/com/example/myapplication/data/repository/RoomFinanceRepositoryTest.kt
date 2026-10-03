@@ -290,4 +290,57 @@ class RoomFinanceRepositoryTest {
         assertEquals(listOf("2026-01", "2026-02"), budgets.categoryBudgets.map { it.monthYear }.sorted())
         assertEquals(listOf("groceries"), budgets.subcategoryBudgets.map { it.subCategoryId })
     }
+
+    // ---- recurring rules -------------------------------------------------------------------------
+
+    private fun rule(id: String, walletId: String, toWalletId: String? = null) = com.example.myapplication.data.model.RecurringRule(
+        id = id, type = if (toWalletId != null) TransactionType.TRANSFER else TransactionType.EXPENSE, amount = 50.0,
+        walletId = walletId, toWalletId = toWalletId, concept = id, dayOfMonth = 5, startMonth = "2026-01"
+    )
+
+    private fun occurrence(ruleId: String, month: String) = com.example.myapplication.data.model.RecurringOccurrence(
+        ruleId, month, com.example.myapplication.data.model.OccurrenceStatus.SKIPPED
+    )
+
+    @Test
+    fun editingARule_keepsItsOccurrenceHistory() = runBlocking {
+        repo.saveRecurringRule(rule("r1", "A"))
+        repo.saveOccurrence(occurrence("r1", "2026-01"))
+        repo.saveRecurringRule(rule("r1", "A").copy(amount = 75.0))
+        assertEquals(75.0, repo.getRecurringRules().first().single().amount, 0.0)
+        assertEquals(1, repo.getRecurringOccurrences().first().size)
+    }
+
+    @Test
+    fun deletingARule_removesItsOccurrences_butNotOthers() = runBlocking {
+        repo.saveRecurringRule(rule("r1", "A"))
+        repo.saveRecurringRule(rule("r2", "A"))
+        repo.saveOccurrence(occurrence("r1", "2026-01"))
+        repo.saveOccurrence(occurrence("r2", "2026-01"))
+        repo.deleteRecurringRule("r1")
+        assertEquals(listOf("r2"), repo.getRecurringRules().first().map { it.id })
+        assertEquals(listOf("r2"), repo.getRecurringOccurrences().first().map { it.ruleId })
+    }
+
+    @Test
+    fun deletingAWallet_deletesRulesThatUseItAsSourceOrDestination() = runBlocking {
+        repo.saveRecurringRule(rule("fromC", "C"))
+        repo.saveRecurringRule(rule("toC", "A", "C"))
+        repo.saveRecurringRule(rule("other", "A"))
+        repo.saveOccurrence(occurrence("fromC", "2026-01"))
+        repo.deleteWallet("C", alsoDeleteTransactions = true)
+        assertEquals(listOf("other"), repo.getRecurringRules().first().map { it.id })
+        assertEquals(emptyList<String>(), repo.getRecurringOccurrences().first().map { it.ruleId })
+    }
+
+    @Test
+    fun backupRoundTrip_carriesRecurringRulesAndOccurrences() = runBlocking {
+        repo.saveRecurringRule(rule("r1", "A"))
+        repo.saveOccurrence(occurrence("r1", "2026-01"))
+        val bundle = repo.readBackup("USD")
+        repo.deleteRecurringRule("r1")
+        repo.restoreBackup(bundle)
+        assertEquals(listOf("r1"), repo.getRecurringRules().first().map { it.id })
+        assertEquals(1, repo.getRecurringOccurrences().first().size)
+    }
 }

@@ -133,6 +133,39 @@ interface FinanceDao {
     @Query("UPDATE transactions SET savingGoalId = NULL WHERE savingGoalId IS NOT NULL")
     suspend fun clearTransactionGoalLinks()
 
+    // ---- Recurring rules & occurrences --------------------------------------------------------
+    @Query("SELECT * FROM recurring_rules ORDER BY dayOfMonth, concept")
+    fun getRecurringRules(): Flow<List<RecurringRule>>
+
+    @Query("SELECT * FROM recurring_rules WHERE id = :id")
+    suspend fun getRecurringRule(id: String): RecurringRule?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRecurringRule(rule: RecurringRule)
+
+    @Query("DELETE FROM recurring_rules WHERE id = :id")
+    suspend fun deleteRecurringRule(id: String)
+
+    @Query("DELETE FROM recurring_occurrences WHERE ruleId = :ruleId")
+    suspend fun deleteOccurrencesForRule(ruleId: String)
+
+    @Query("SELECT id FROM recurring_rules WHERE walletId = :walletId OR toWalletId = :walletId")
+    suspend fun getRecurringRuleIdsForWallet(walletId: String): List<String>
+
+    @Query("SELECT * FROM recurring_occurrences")
+    fun getRecurringOccurrences(): Flow<List<RecurringOccurrence>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRecurringOccurrence(occurrence: RecurringOccurrence)
+
+    @Query("DELETE FROM recurring_occurrences WHERE ruleId = :ruleId AND monthYear = :monthYear")
+    suspend fun deleteRecurringOccurrence(ruleId: String, monthYear: String)
+
+    @Query("SELECT * FROM recurring_rules") suspend fun snapshotRecurringRules(): List<RecurringRule>
+    @Query("SELECT * FROM recurring_occurrences") suspend fun snapshotRecurringOccurrences(): List<RecurringOccurrence>
+    @Query("DELETE FROM recurring_rules") suspend fun clearRecurringRules()
+    @Query("DELETE FROM recurring_occurrences") suspend fun clearRecurringOccurrences()
+
     // ---- Backup / restore: whole-table snapshots and clears ---------------------------------
     @Query("SELECT * FROM saving_pots") suspend fun snapshotSavingPots(): List<SavingPot>
     @Query("SELECT * FROM saving_entries") suspend fun snapshotSavingEntries(): List<SavingEntry>

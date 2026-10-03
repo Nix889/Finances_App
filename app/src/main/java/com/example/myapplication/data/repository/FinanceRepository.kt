@@ -7,5 +7,6 @@ interface FinanceRepository :
     TransactionRepository,
     CatalogRepository,
     SavingsRepository,
+    RecurringRepository,
     BackupRepository,
     StatsRepository

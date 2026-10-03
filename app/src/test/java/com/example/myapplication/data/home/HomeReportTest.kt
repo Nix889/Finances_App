@@ -293,4 +293,55 @@ class HomeReportTest {
         val report = buildHomeReport(input(data(transactions = txs)))
         assertEquals(listOf("t1", "t2", "t3", "t4", "t5"), report.recent.map { it.id })
     }
+
+    // ---- recurring suggestions -----------------------------------------------------------------
+
+    private fun recurring(id: String, day: Int, amount: Double, type: TransactionType = TransactionType.EXPENSE) =
+        com.example.myapplication.data.model.RecurringRule(
+            id = id, type = type, amount = amount, walletId = "w1", toWalletId = if (type == TransactionType.TRANSFER) "w2" else null,
+            categoryId = "rent", concept = id, dayOfMonth = day, startMonth = "2026-03"
+        )
+
+    private fun withRecurring(rules: List<com.example.myapplication.data.model.RecurringRule>, handled: Set<String> = emptySet()) =
+        input().copy(recurringRules = rules, handledRecurring = handled)
+
+    @Test
+    fun `pending and upcoming recurring expenses reduce what is safe to spend`() {
+        val rules = listOf(recurring("rent", 1, 100.0), recurring("gym", 20, 50.0))
+        val hero = buildHomeReport(withRecurring(rules)).hero as Hero.Daily
+        // Budget 300, nothing spent, 150 still committed -> 150 over 17 days.
+        assertEquals(150.0, hero.value.remaining, 0.0)
+        assertEquals(8.82, hero.value.perDay, 0.0)
+    }
+
+    @Test
+    fun `income and transfers never raise or lower the forecast`() {
+        val rules = listOf(recurring("salary", 20, 2000.0, TransactionType.INCOME), recurring("save", 25, 100.0, TransactionType.TRANSFER))
+        val hero = buildHomeReport(withRecurring(rules)).hero as Hero.Daily
+        assertEquals(300.0, hero.value.remaining, 0.0)
+    }
+
+    @Test
+    fun `a handled occurrence is neither due nor forecast`() {
+        val rules = listOf(recurring("rent", 1, 100.0))
+        val report = buildHomeReport(withRecurring(rules, setOf("rent|2026-03")))
+        assertTrue(report.due.isEmpty())
+        assertEquals(0, report.dueCount)
+        assertEquals(300.0, (report.hero as Hero.Daily).value.remaining, 0.0)
+    }
+
+    @Test
+    fun `due items are listed oldest first, capped at three, with the total count`() {
+        val rules = (1..5).map { recurring("r$it", it, 10.0).copy(startMonth = "2026-03") }
+        val report = buildHomeReport(withRecurring(rules))
+        assertEquals(5, report.dueCount)
+        assertEquals(listOf("r1", "r2", "r3"), report.due.map { it.rule.id })
+    }
+
+    @Test
+    fun `another month shows no due items and no forecast`() {
+        val rules = listOf(recurring("rent", 1, 100.0))
+        val report = buildHomeReport(withRecurring(rules).copy(month = YearMonth.of(2026, 2), data = data(monthYear = "2026-02")))
+        assertTrue(report.due.isEmpty())
+    }
 }

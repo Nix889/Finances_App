@@ -243,3 +243,29 @@ class FakeStatsRepository : com.example.myapplication.data.repository.StatsRepos
         return transactions
     }
 }
+
+class FakeRecurringRepository : com.example.myapplication.data.repository.RecurringRepository {
+    val rules = MutableStateFlow<List<com.example.myapplication.data.model.RecurringRule>>(emptyList())
+    val occurrences = MutableStateFlow<List<com.example.myapplication.data.model.RecurringOccurrence>>(emptyList())
+
+    override fun getRecurringRules(): Flow<List<com.example.myapplication.data.model.RecurringRule>> = rules
+    override fun getRecurringOccurrences(): Flow<List<com.example.myapplication.data.model.RecurringOccurrence>> = occurrences
+    override suspend fun getRecurringRule(ruleId: String) = rules.value.firstOrNull { it.id == ruleId }
+
+    override suspend fun saveRecurringRule(rule: com.example.myapplication.data.model.RecurringRule) {
+        rules.value = rules.value.filterNot { it.id == rule.id } + rule
+    }
+
+    override suspend fun deleteRecurringRule(ruleId: String) {
+        rules.value = rules.value.filterNot { it.id == ruleId }
+        occurrences.value = occurrences.value.filterNot { it.ruleId == ruleId }
+    }
+
+    override suspend fun saveOccurrence(occurrence: com.example.myapplication.data.model.RecurringOccurrence) {
+        occurrences.value = occurrences.value.filterNot { it.ruleId == occurrence.ruleId && it.monthYear == occurrence.monthYear } + occurrence
+    }
+
+    override suspend fun clearOccurrence(ruleId: String, monthYear: String) {
+        occurrences.value = occurrences.value.filterNot { it.ruleId == ruleId && it.monthYear == monthYear }
+    }
+}

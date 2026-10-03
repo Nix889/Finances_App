@@ -5,6 +5,8 @@ import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.CategoryBudget
 import com.example.myapplication.data.model.MonthlySavingTarget
 import com.example.myapplication.data.model.Person
+import com.example.myapplication.data.model.RecurringOccurrence
+import com.example.myapplication.data.model.RecurringRule
 import com.example.myapplication.data.model.SavingCategory
 import com.example.myapplication.data.model.SavingCategoryBudget
 import com.example.myapplication.data.model.SavingEntry
@@ -22,7 +24,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /** Current backup file format. Bump when the bundle changes shape; restore refuses newer files. */
-const val BACKUP_FORMAT_VERSION = 4
+const val BACKUP_FORMAT_VERSION = 5
 
 /**
  * Every table of the database, one list per table - a complete, restorable snapshot. (The older
@@ -50,7 +52,10 @@ data class BackupBundle(
     // v2: saving pots model. The four legacy savings lists above are kept so backups made before
     // "start fresh" stay complete and v1 files still restore.
     val savingPots: List<SavingPot> = emptyList(),
-    val savingEntries: List<SavingEntry> = emptyList()
+    val savingEntries: List<SavingEntry> = emptyList(),
+    // v5: recurring rules and what was done with each occurrence (older files restore with none).
+    val recurringRules: List<RecurringRule> = emptyList(),
+    val recurringOccurrences: List<RecurringOccurrence> = emptyList()
 )
 
 /** Serialisation of [BackupBundle] (JSON) and a spreadsheet-friendly CSV of its transactions. */

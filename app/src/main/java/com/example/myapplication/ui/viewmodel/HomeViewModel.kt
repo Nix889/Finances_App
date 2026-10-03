@@ -12,6 +12,9 @@ import com.example.myapplication.data.repository.TransactionRepository
 import com.example.myapplication.domain.AppScope
 import com.example.myapplication.domain.BalanceSession
 import com.example.myapplication.domain.BudgetRollover
+import com.example.myapplication.domain.ConfirmRecurring
+import com.example.myapplication.domain.RecurringSession
+import com.example.myapplication.data.recurring.DueOccurrence
 import com.example.myapplication.domain.MonthSession
 import com.example.myapplication.domain.PotActions
 import com.example.myapplication.domain.SavingsSession
@@ -51,6 +54,8 @@ class HomeViewModel(
     transactions: TransactionRepository,
     private val potActions: PotActions,
     private val rollover: BudgetRollover,
+    recurring: RecurringSession,
+    private val confirmRecurring: ConfirmRecurring,
     private val appScope: AppScope,
     private val today: () -> LocalDate = { LocalDate.now() },
     /** Where the report is computed; tests pass a test dispatcher. */
@@ -63,9 +68,11 @@ class HomeViewModel(
         SavingsSnapshot(p, e, b, r, planned)
     }
 
+    private val recurringSnapshot = combine(recurring.rules, recurring.handled) { rules, handled -> rules to handled }
+
     val state: StateFlow<HomeUiState> = combine(
-        month.monthlyData, savingsSnapshot, balance.gaps, transactions.getAllLoanTransactions()
-    ) { data, snapshot, gaps: List<BalanceGap>, loans ->
+        month.monthlyData, savingsSnapshot, balance.gaps, transactions.getAllLoanTransactions(), recurringSnapshot
+    ) { data, snapshot, gaps: List<BalanceGap>, loans, (rules, handled) ->
         HomeUiState.Ready(
             buildHomeReport(
                 HomeInput(
@@ -78,7 +85,9 @@ class HomeViewModel(
                     potBalances = snapshot.balances,
                     entries = snapshot.entries,
                     gaps = gaps,
-                    plannedSavings = snapshot.planned
+                    plannedSavings = snapshot.planned,
+                    recurringRules = rules,
+                    handledRecurring = handled
                 )
             )
         ) as HomeUiState
@@ -96,6 +105,15 @@ class HomeViewModel(
         val allocations = pending.associate { it.pot.id to it.remaining }.filterValues { it > 0.0 }
         if (allocations.isEmpty()) return
         appScope.launch { potActions.applySuggestions(allocations, "Suggested savings") }
+    }
+
+    /** Records a due recurring item as suggested (or with an adjusted [amount]/[date]); Undo comes from the snackbar. */
+    fun addDue(occurrence: DueOccurrence, amount: Double? = null, date: LocalDate? = null) {
+        appScope.launch { confirmRecurring.add(occurrence, amount, date) }
+    }
+
+    fun skipDue(occurrence: DueOccurrence) {
+        appScope.launch { confirmRecurring.skip(occurrence) }
     }
 
     private val _showBudgetConfirmation = MutableStateFlow(false)
