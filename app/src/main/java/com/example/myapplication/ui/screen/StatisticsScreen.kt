@@ -1,612 +1,131 @@
 package com.example.myapplication.ui.screen
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.TrendingDown
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.myapplication.data.model.Category
-import com.example.myapplication.data.model.Subcategory
-import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.TransactionType
+import com.example.myapplication.data.stats.Period
+import com.example.myapplication.data.stats.PeriodFilter
+import com.example.myapplication.data.stats.PeriodPreset
+import com.example.myapplication.data.stats.label
+import com.example.myapplication.ui.viewmodel.StatisticsTab
+import com.example.myapplication.ui.viewmodel.StatisticsUiState
 import com.example.myapplication.ui.viewmodel.StatisticsViewModel
-import com.example.myapplication.ui.components.EmptyState
-import com.example.myapplication.ui.components.ExpenseColor
-import com.example.myapplication.ui.components.IncomeColor
-import com.example.myapplication.ui.components.SectionHeader
-import com.example.myapplication.LocalPrivacyMode
-import com.example.myapplication.data.model.MonthlyData
-import com.example.myapplication.util.colorFromHex
-import com.example.myapplication.util.formatCurrency
-import com.example.myapplication.util.formatCurrencyOrMask
-import java.time.Instant
-import java.time.format.DateTimeFormatter
-import java.time.LocalDate
 import java.time.YearMonth
-import java.time.ZoneId
-import java.util.Locale
 
+/**
+ * Analysis-only statistics: period chips and a stepper on top, four tabs below. Everything shown comes
+ * from one [com.example.myapplication.data.stats.StatisticsReport]; budgets are edited in Categories.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StatisticsScreen(
     viewModel: StatisticsViewModel,
-    onNavigateBack: () -> Unit,
     onOpenDrawer: () -> Unit = {},
-    onNavigateToCategories: () -> Unit = {}
+    onNavigateToCategories: () -> Unit = {},
+    onOpenPeriodTransactions: (Period, PeriodFilter) -> Unit = { _, _ -> }
 ) {
+    val preset by viewModel.preset.collectAsState()
+    val tab by viewModel.tab.collectAsState()
+    val period by viewModel.period.collectAsState()
+    val state by viewModel.state.collectAsState()
     val monthlyData by viewModel.monthlyData.collectAsState()
-    val currentMonthYear by viewModel.currentMonthYear.collectAsState()
-    val plannedSavings by viewModel.plannedSavings.collectAsState()
-    val balanceGaps by viewModel.balanceGaps.collectAsState()
-
-    // View Mode State
-    var isSubcategoryView by remember { mutableStateOf(false) }
-
-    // Range State
-    var startMonth by remember { mutableStateOf(currentMonthYear) }
-    var endMonth by remember { mutableStateOf(currentMonthYear) }
-    var isRangeMode by remember { mutableStateOf(false) }
-
-    val transactionsForRange by if (isRangeMode) {
-        viewModel.getTransactionsForRange(startMonth, endMonth).collectAsState(initial = emptyList())
-    } else {
-        remember(monthlyData.transactions) { mutableStateOf(monthlyData.transactions) }
-    }
-
-    val expenseTransactions = transactionsForRange.filter { it.type == TransactionType.EXPENSE }
-    val totalExpense = expenseTransactions.sumOf { it.amount }
-    
-    val currentTotalBalance = monthlyData.wallets.sumOf { monthlyData.getWalletBalance(it.id) }
-    
-    // Derived total initial balance for the current view
-    val initialTotalBalance = monthlyData.wallets.sumOf { wallet ->
-        monthlyData.walletConfigs.find { it.walletId == wallet.id }?.initialBalance ?: 0.0
-    }
-
-    val categoryTotals = expenseTransactions.groupBy { it.categoryId }
-        .mapValues { it.value.sumOf { t -> t.amount } }
-        .toList()
-        .sortedByDescending { it.second }
-
-    // Grouping by Subcategory: Pair(categoryId, subCategoryId)
-    val subcategoryTotals = expenseTransactions.groupBy { Pair(it.categoryId, it.subCategoryId) }
-        .mapValues { it.value.sumOf { t -> t.amount } }
-        .toList()
-        .sortedByDescending { it.second }
+    val anchorMonth by viewModel.currentMonthYear.collectAsState()
+    val trendCategory by viewModel.trendCategory.collectAsState()
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Financial Insights", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) },
+                title = { Text("Statistics", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
-                    IconButton(onClick = onOpenDrawer) {
-                        Icon(Icons.Default.Menu, contentDescription = "Menu")
-                    }
+                    IconButton(onClick = onOpenDrawer) { Icon(Icons.Default.Menu, contentDescription = "Menu") }
                 }
             )
         }
     ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp)
-        ) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (isRangeMode) "Comparison Range" else "Single Month",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Switch(
-                            checked = isRangeMode,
-                            onCheckedChange = { isRangeMode = it }
-                        )
-                    }
-
-                    if (isRangeMode) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(modifier = Modifier.weight(1f)) {
-                                MonthSelector(
-                                    currentMonthYear = startMonth,
-                                    onMonthChange = {
-                                        startMonth = it
-                                        if (it > endMonth) endMonth = it
-                                    },
-                                    label = "From"
-                                )
-                            }
-                            Box(modifier = Modifier.weight(1f)) {
-                                MonthSelector(
-                                    currentMonthYear = endMonth,
-                                    onMonthChange = {
-                                        endMonth = it
-                                        if (it < startMonth) startMonth = it
-                                    },
-                                    label = "To"
-                                )
-                            }
-                        }
-                    } else {
-                        MonthSelector(
-                            currentMonthYear = currentMonthYear,
-                            onMonthChange = { viewModel.changeMonth(it) }
-                        )
-                    }
-                }
-            }
-
-            if (isRangeMode && transactionsForRange.isNotEmpty()) {
-                item {
-                    SectionHeader(title = "Monthly Trends")
-                }
-                item {
-                    MonthlyTrendChart(transactions = transactionsForRange)
-                }
-            }
-
-            // Budgets and balances belong to the single selected month, so a multi-month range
-            // shows actual spending only (until the statistics rebuild covers whole periods).
-            if (!isRangeMode) {
-                item {
-                    GlobalBudgetOverviewCard(monthlyData = monthlyData, plannedSavings = plannedSavings)
-                }
-
-                item {
-                    BalanceComparisonCard(
-                        initial = initialTotalBalance,
-                        current = currentTotalBalance
-                    )
-                }
-            }
-
-            // Untracked differences between balance checkpoints that fall in the shown period.
-            val periodGaps = balanceGaps.filter { gap ->
-                if (isRangeMode) gap.to >= YearMonth.parse(startMonth) && gap.to <= YearMonth.parse(endMonth)
-                else gap.to == YearMonth.parse(currentMonthYear)
-            }
-            if (periodGaps.isNotEmpty()) {
-                item {
-                    val names = periodGaps.map { gap -> monthlyData.wallets.find { it.id == gap.walletId }?.name ?: "a wallet" }.distinct()
-                    Text(
-                        "Includes an untracked difference of ${formatCurrencyOrMask(periodGaps.sumOf { it.amount }, LocalPrivacyMode.current)} in ${names.joinToString()}; it is not counted as income or expense.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            if (expenseTransactions.isEmpty() && monthlyData.categories.none { it.type == TransactionType.EXPENSE }) {
-                item {
-                    EmptyState("No expense data or categories for this month")
-                }
-            } else {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        SectionHeader(
-                            title = if (isRangeMode) "Spending by category" else "Budget vs Actual",
-                            modifier = Modifier.weight(1f)
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            FilterChip(
-                                selected = !isSubcategoryView,
-                                onClick = { isSubcategoryView = false },
-                                label = { Text("Categories") }
-                            )
-                            FilterChip(
-                                selected = isSubcategoryView,
-                                onClick = { isSubcategoryView = true },
-                                label = { Text("Subcategories") }
-                            )
-                        }
-                    }
-                }
-
-                if (!isSubcategoryView) {
-                    // Show all expense categories and their budgets
-                    val expenseCategories = monthlyData.categories.filter { it.type == TransactionType.EXPENSE }
-                    items(expenseCategories) { category ->
-                        val actual = categoryTotals.find { it.first == category.id }?.second ?: 0.0
-                        // Same budget the Global card sums up (subcategory budgets win over the category's own).
-                        val budget = if (isRangeMode) null else monthlyData.getCategoryTotalBudget(category.id)
-
-                        BudgetComparisonItem(
-                            category = category,
-                            actual = actual,
-                            budget = budget,
-                            onClick = onNavigateToCategories
-                        )
-                    }
-                } else {
-                    // Subcategory View Breakdown
-                    val expenseCategories = monthlyData.categories.filter { it.type == TransactionType.EXPENSE }
-                    items(expenseCategories) { category ->
-                        val catSubcategories = monthlyData.subcategories.filter { it.categoryId == category.id }
-                        val generalSpent = subcategoryTotals.find { it.first.first == category.id && it.first.second == null }?.second ?: 0.0
-
-                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                category.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = colorFromHex(category.colorHex, MaterialTheme.colorScheme.primary)
-                            )
-
-                            // General Item (unassigned transactions)
-                            if (generalSpent > 0 || catSubcategories.isEmpty()) {
-                                SubcategoryBudgetComparisonItem(
-                                    displayName = "General",
-                                    parentCategory = category,
-                                    actual = generalSpent,
-                                    budget = if (isRangeMode) null else 0.0,
-                                    onClick = onNavigateToCategories
-                                )
-                            }
-
-                            catSubcategories.forEach { sub ->
-                                val subSpent = subcategoryTotals.find { it.first.first == category.id && it.first.second == sub.id }?.second ?: 0.0
-                                val subBudget = if (isRangeMode) null else monthlyData.subcategoryBudgets[sub.id] ?: 0.0
-
-                                SubcategoryBudgetComparisonItem(
-                                    displayName = sub.name,
-                                    parentCategory = category,
-                                    actual = subSpent,
-                                    budget = subBudget,
-                                    onClick = onNavigateToCategories
-                                )
-                            }
-                            HorizontalDivider(modifier = Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                        }
-                    }
-                }
-
-                item {
-                    Spacer(Modifier.height(8.dp))
-                    SectionHeader(title = "Expense Distribution")
-                }
-
-                item {
-                    if (!isSubcategoryView) {
-                        DonutChart(
-                            categoryTotals = categoryTotals,
-                            categories = monthlyData.categories,
-                            total = totalExpense
-                        )
-                    } else {
-                        SubcategoryDonutChart(
-                            subcategoryTotals = subcategoryTotals,
-                            categories = monthlyData.categories,
-                            subcategories = monthlyData.subcategories,
-                            total = totalExpense
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * One category row. [budget] null means "no budget comparison" (multi-month ranges): only the
- * amount is shown. A budget of 0 means the category has no budget set.
- */
-@Composable
-fun BudgetComparisonItem(category: Category, actual: Double, budget: Double?, onClick: () -> Unit) {
-    val isPrivacyMode = LocalPrivacyMode.current
-    val hasBudget = budget != null && budget > 0
-    val progress = if (hasBudget) (actual / budget!!).toFloat() else 0f
-    val isOverBudget = hasBudget && actual > budget!!
-    val color = if (isOverBudget) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-    val catColor = colorFromHex(category.colorHex)
-
-    Column(Modifier.fillMaxWidth().clickable { onClick() }.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(Modifier.size(12.dp), shape = RoundedCornerShape(6.dp), color = catColor) {}
-                Spacer(Modifier.width(8.dp))
-                Text(category.name, fontWeight = FontWeight.Medium)
-            }
-            Text(
-                when {
-                    isPrivacyMode -> if (budget == null) "••••" else "•••• / ••••"
-                    budget == null -> formatCurrency(actual)
-                    hasBudget -> "${formatCurrency(actual)} / ${formatCurrency(budget)}"
-                    else -> "${formatCurrency(actual)} / No budget"
-                },
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
-
-        if (hasBudget) {
-            LinearProgressIndicator(
-                progress = { progress.coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().height(8.dp),
-                color = color,
-                trackColor = color.copy(alpha = 0.1f),
-                strokeCap = StrokeCap.Round
-            )
-        }
-
-        if (isOverBudget) {
-            val overAmount = if (isPrivacyMode) "••••" else formatCurrency(actual - budget!!)
-            Text("Over budget by $overAmount", color = color, style = MaterialTheme.typography.labelSmall)
-        }
-    }
-}
-
-/** Subcategory row; [budget] follows the same convention as [BudgetComparisonItem]. */
-@Composable
-fun SubcategoryBudgetComparisonItem(
-    displayName: String,
-    parentCategory: Category,
-    actual: Double,
-    budget: Double?,
-    onClick: () -> Unit
-) {
-    val isPrivacyMode = LocalPrivacyMode.current
-    val hasBudget = budget != null && budget > 0
-    val progress = if (hasBudget) (actual / budget!!).toFloat() else 0f
-    val isOverBudget = hasBudget && actual > budget!!
-    val color = if (isOverBudget) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-    val catColor = colorFromHex(parentCategory.colorHex)
-
-    Column(Modifier.fillMaxWidth().clickable { onClick() }.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(Modifier.size(10.dp), shape = RoundedCornerShape(5.dp), color = catColor.copy(alpha = 0.7f)) {}
-                Spacer(Modifier.width(8.dp))
-                Text(displayName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Normal)
-            }
-            Text(
-                when {
-                    isPrivacyMode -> if (budget == null) "••••" else "•••• / ••••"
-                    budget == null -> formatCurrency(actual)
-                    hasBudget -> "${formatCurrency(actual)} / ${formatCurrency(budget)}"
-                    else -> "${formatCurrency(actual)} / No budget"
-                },
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-
-        if (hasBudget) {
-            LinearProgressIndicator(
-                progress = { progress.coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().height(6.dp),
-                color = color,
-                trackColor = color.copy(alpha = 0.1f),
-                strokeCap = StrokeCap.Round
-            )
-            if (isOverBudget) {
-                val overAmount = if (isPrivacyMode) "••••" else formatCurrency(actual - budget!!)
-                Text("Over sub-budget by $overAmount", color = color, style = MaterialTheme.typography.labelSmall)
-            }
-        }
-    }
-}
-
-@Composable
-fun MonthSelector(currentMonthYear: String, onMonthChange: (String) -> Unit, label: String? = null) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (label != null) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-        }
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp).fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        Column(Modifier.fillMaxSize().padding(innerPadding)) {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp)
             ) {
-                IconButton(onClick = { 
-                    val date = LocalDate.parse("$currentMonthYear-01")
-                    onMonthChange(date.minusMonths(1).format(DateTimeFormatter.ofPattern("yyyy-MM")))
-                }) {
-                    Icon(Icons.Default.ChevronLeft, contentDescription = "Previous Month")
-                }
-                Text(
-                    text = currentMonthYear,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                IconButton(onClick = { 
-                    val date = LocalDate.parse("$currentMonthYear-01")
-                    onMonthChange(date.plusMonths(1).format(DateTimeFormatter.ofPattern("yyyy-MM")))
-                }) {
-                    Icon(Icons.Default.ChevronRight, contentDescription = "Next Month")
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun MonthlyTrendChart(transactions: List<Transaction>) {
-    val monthlyTotals = transactions.groupBy { 
-        val date = Instant.ofEpochMilli(it.dateTimestamp)
-            .atZone(ZoneId.systemDefault())
-            .toLocalDate()
-        date.format(DateTimeFormatter.ofPattern("MMM yyyy"))
-    }.mapValues { (_, trans) ->
-        val income = trans.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
-        val expense = trans.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
-        income to expense
-    }.toList().sortedBy { 
-        YearMonth.parse(it.first, DateTimeFormatter.ofPattern("MMM yyyy")).atDay(1)
-    }
-
-    if (monthlyTotals.isEmpty()) return
-
-    val maxVal = monthlyTotals.maxOf { maxOf(it.second.first, it.second.second) }.coerceAtLeast(1.0)
-    
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            monthlyTotals.forEach { (month, totals) ->
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(month, style = MaterialTheme.typography.labelMedium)
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(24.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Income bar
-                        val incomeWeight = (totals.first / maxVal).toFloat().coerceIn(0.01f, 1f)
-                        Box(
-                            modifier = Modifier
-                                .weight(incomeWeight)
-                                .fillMaxHeight()
-                                .background(IncomeColor, RoundedCornerShape(4.dp))
-                        )
-                        // Expense bar
-                        val expenseWeight = (totals.second / maxVal).toFloat().coerceIn(0.01f, 1f)
-                        Box(
-                            modifier = Modifier
-                                .weight(expenseWeight)
-                                .fillMaxHeight()
-                                .background(ExpenseColor, RoundedCornerShape(4.dp))
-                        )
-                        // Spacer to fill the rest of the row
-                        val remaining = 2f - incomeWeight - expenseWeight
-                        if (remaining > 0) {
-                            Spacer(Modifier.weight(remaining))
-                        }
-                    }
-                }
-            }
-            
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(10.dp).background(IncomeColor, RoundedCornerShape(2.dp)))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Income", style = MaterialTheme.typography.labelSmall)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(10.dp).background(ExpenseColor, RoundedCornerShape(2.dp)))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Expense", style = MaterialTheme.typography.labelSmall)
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun DonutChart(categoryTotals: List<Pair<String, Double>>, categories: List<Category>, total: Double) {
-    val isPrivacyMode = LocalPrivacyMode.current
-    Box(modifier = Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) {
-        
-        Canvas(modifier = Modifier.size(200.dp)) {
-            var startAngle = -90f
-            categoryTotals.forEach { (catId, amount) ->
-                val category = categories.find { it.id == catId }
-                val sweepAngle = if (total > 0) (amount / total).toFloat() * 360f else 0f
-                val color = colorFromHex(category?.colorHex ?: "#CCCCCC")
-                
-                drawArc(
-                    color = color,
-                    startAngle = startAngle,
-                    sweepAngle = sweepAngle,
-                    useCenter = false,
-                    style = Stroke(width = 40f, cap = StrokeCap.Round),
-                    size = Size(size.width, size.height)
-                )
-                startAngle += sweepAngle
-            }
-        }
-        
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Total Exp", style = MaterialTheme.typography.labelMedium)
-            Text(formatCurrencyOrMask(total, isPrivacyMode), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        }
-    }
-
-    // Progress Bar style distribution chart
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(24.dp)
-                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            var currentWeight = 0f
-            categoryTotals.forEach { (catId, amount) ->
-                val category = categories.find { it.id == catId }
-                val weight = if (total > 0) (amount / total).toFloat() else 0f
-                val color = colorFromHex(category?.colorHex ?: "#CCCCCC")
-                
-                if (weight > 0) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(if (1f - currentWeight > 0) weight / (1f - currentWeight) else 0f)
-                            .background(color)
+                items(PeriodPreset.entries.toList()) { option ->
+                    FilterChip(
+                        selected = option == preset,
+                        onClick = { viewModel.selectPreset(option) },
+                        label = { Text(option.label) }
                     )
-                    currentWeight += weight
                 }
             }
-        }
-        
-        // Legend
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            categoryTotals.forEach { (catId, amount) ->
-                val category = categories.find { it.id == catId }
-                val percentage = if (total > 0) (amount / total * 100).toInt() else 0
-                val color = colorFromHex(category?.colorHex ?: "#CCCCCC")
-                
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = Modifier.size(12.dp).background(color, RoundedCornerShape(2.dp)))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        "${category?.name ?: "Unknown"}: $percentage%",
-                        style = MaterialTheme.typography.labelSmall
+
+            PeriodStepper(
+                label = period.label(),
+                onPrevious = { viewModel.step(-1) },
+                onNext = { viewModel.step(1) },
+                showToday = anchorMonth != YearMonth.now().toString(),
+                onToday = viewModel::backToThisMonth
+            )
+
+            PrimaryScrollableTabRow(selectedTabIndex = tab.ordinal, edgePadding = 8.dp) {
+                StatisticsTab.entries.forEach { t ->
+                    Tab(selected = t == tab, onClick = { viewModel.selectTab(t) }, text = { Text(t.label) })
+                }
+            }
+
+            when (val s = state) {
+                StatisticsUiState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+                is StatisticsUiState.Ready -> when (tab) {
+                    StatisticsTab.OVERVIEW -> OverviewTab(
+                        report = s.report,
+                        walletNames = monthlyData.wallets.associate { it.id to it.name },
+                        onOpenPeriodTransactions = onOpenPeriodTransactions
+                    )
+                    StatisticsTab.SPENDING -> SpendingTab(
+                        report = s.report,
+                        onOpenPeriodTransactions = onOpenPeriodTransactions
+                    )
+                    StatisticsTab.BUDGETS -> BudgetsTab(
+                        report = s.report,
+                        onOpenPeriodTransactions = onOpenPeriodTransactions,
+                        onNavigateToCategories = onNavigateToCategories
+                    )
+                    StatisticsTab.TRENDS -> TrendsTab(
+                        report = s.report,
+                        expenseCategories = monthlyData.categories.filter { it.type == TransactionType.EXPENSE },
+                        selectedCategory = trendCategory,
+                        onSelectCategory = viewModel::selectTrendCategory
                     )
                 }
             }
@@ -614,160 +133,24 @@ fun DonutChart(categoryTotals: List<Pair<String, Double>>, categories: List<Cate
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SubcategoryDonutChart(
-    subcategoryTotals: List<Pair<Pair<String, String?>, Double>>,
-    categories: List<Category>,
-    subcategories: List<Subcategory>,
-    total: Double
+private fun PeriodStepper(
+    label: String,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    showToday: Boolean,
+    onToday: () -> Unit
 ) {
-    val isPrivacyMode = LocalPrivacyMode.current
-    Box(modifier = Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) {
-        
-        Canvas(modifier = Modifier.size(200.dp)) {
-            var startAngle = -90f
-            subcategoryTotals.forEach { (pair, amount) ->
-                val (catId, _) = pair
-                val category = categories.find { it.id == catId }
-                val sweepAngle = if (total > 0) (amount / total).toFloat() * 360f else 0f
-                val color = colorFromHex(category?.colorHex ?: "#CCCCCC")
-                
-                drawArc(
-                    color = color,
-                    startAngle = startAngle,
-                    sweepAngle = sweepAngle,
-                    useCenter = false,
-                    style = Stroke(width = 40f, cap = StrokeCap.Round),
-                    size = Size(size.width, size.height)
-                )
-                startAngle += sweepAngle
-            }
-        }
-        
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        IconButton(onClick = onPrevious) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous") }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Total Exp", style = MaterialTheme.typography.labelMedium)
-            Text(formatCurrencyOrMask(total, isPrivacyMode), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (showToday) TextButton(onClick = onToday) { Text("Back to this month") }
         }
-    }
-
-    // Legend
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        subcategoryTotals.forEach { (pair, amount) ->
-            val (catId, subCatId) = pair
-            val category = categories.find { it.id == catId }
-            val subcategory = subcategories.find { it.id == subCatId }
-            val displayName = if (subcategory != null) "${category?.name} • ${subcategory.name}" else "${category?.name ?: "Unknown"} • General"
-            val percentage = if (total > 0) (amount / total * 100).toInt() else 0
-            val color = colorFromHex(category?.colorHex ?: "#CCCCCC")
-            
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(modifier = Modifier.size(12.dp).background(color, RoundedCornerShape(2.dp)))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    "$displayName: $percentage%",
-                    style = MaterialTheme.typography.labelSmall
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun GlobalBudgetOverviewCard(monthlyData: MonthlyData, plannedSavings: Double) {
-    val isPrivacyMode = LocalPrivacyMode.current
-    val totalExpenseBudget = monthlyData.getTotalExpenseBudget()
-    val totalSavingsTarget = plannedSavings
-    val globalBudget = monthlyData.getGlobalMonthlyBudget(plannedSavings)
-    
-    val actualExpenses = monthlyData.transactions
-        .filter { it.type == TransactionType.EXPENSE }
-        .sumOf { it.amount }
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Global Monthly Budget Overview", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-            
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column {
-                    Text("Total Global Budget", style = MaterialTheme.typography.labelSmall)
-                    Text(formatCurrencyOrMask(globalBudget, isPrivacyMode), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("Actual Expenses", style = MaterialTheme.typography.labelSmall)
-                    Text(formatCurrencyOrMask(actualExpenses, isPrivacyMode), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = if (actualExpenses > totalExpenseBudget && totalExpenseBudget > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column {
-                    Text("Expense Budget Total", style = MaterialTheme.typography.labelSmall)
-                    Text(formatCurrencyOrMask(totalExpenseBudget, isPrivacyMode), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("Planned savings this month", style = MaterialTheme.typography.labelSmall)
-                    Text(formatCurrencyOrMask(totalSavingsTarget, isPrivacyMode), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun BalanceComparisonCard(initial: Double, current: Double) {
-    val isPrivacyMode = LocalPrivacyMode.current
-    val diff = current - initial
-    val color = if (diff >= 0) IncomeColor else ExpenseColor
-    val percentage = if (initial != 0.0) (diff / initial) * 100 else 0.0
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text("Balance Summary", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column {
-                    Text("Starting", style = MaterialTheme.typography.labelMedium)
-                    Text(formatCurrencyOrMask(initial, isPrivacyMode), style = MaterialTheme.typography.titleMedium)
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("Current", style = MaterialTheme.typography.labelMedium)
-                    Text(formatCurrencyOrMask(current, isPrivacyMode), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    if (diff >= 0) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
-                    contentDescription = null,
-                    tint = color,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                val profitText = if (isPrivacyMode) "•••• (•••%)" else "${formatCurrency(diff)} (${String.format(
-                    Locale.US, "%.1f", percentage)}%)"
-                Text(
-                    text = "Change in balance: $profitText",
-                    color = color,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
+        IconButton(onClick = onNext) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next") }
     }
 }

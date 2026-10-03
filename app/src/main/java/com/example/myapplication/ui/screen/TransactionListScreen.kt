@@ -237,7 +237,7 @@ fun TransactionListScreen(
 
 /** Sticky "Today / Yesterday / Mon, Sep 12" header with that day's net total (transfers excluded). */
 @Composable
-private fun DayHeader(day: LocalDate, transactions: List<Transaction>, isPrivacyMode: Boolean) {
+internal fun DayHeader(day: LocalDate, transactions: List<Transaction>, isPrivacyMode: Boolean) {
     val today = LocalDate.now()
     val label = when (day) {
         today -> "Today"

@@ -215,3 +215,31 @@ class FakeRolloverStore(var last: String? = null) : BudgetRolloverStore {
         last = month
     }
 }
+
+class FakeStatsRepository : com.example.myapplication.data.repository.StatsRepository {
+    val requestedPeriods = mutableListOf<com.example.myapplication.data.stats.Period>()
+    val requestedDrillDowns = mutableListOf<Pair<com.example.myapplication.data.stats.Period, com.example.myapplication.data.stats.PeriodFilter>>()
+    var concepts: List<com.example.myapplication.data.stats.ConceptTotal> = emptyList()
+    var budgets = com.example.myapplication.data.stats.PeriodBudgets()
+    private val rows = mutableMapOf<com.example.myapplication.data.stats.Period, MutableStateFlow<List<com.example.myapplication.data.stats.StatRow>>>()
+    private val transactions = MutableStateFlow<List<Transaction>>(emptyList())
+
+    fun rowsFor(period: com.example.myapplication.data.stats.Period) = rows.getOrPut(period) { MutableStateFlow(emptyList()) }
+
+    override fun getStatRows(period: com.example.myapplication.data.stats.Period): Flow<List<com.example.myapplication.data.stats.StatRow>> {
+        requestedPeriods += period
+        return rowsFor(period)
+    }
+
+    override fun getTopConcepts(period: com.example.myapplication.data.stats.Period, limit: Int) = flowOf(concepts)
+
+    override fun getBudgets(period: com.example.myapplication.data.stats.Period) = flowOf(budgets)
+
+    override fun getTransactionsForPeriod(
+        period: com.example.myapplication.data.stats.Period,
+        filter: com.example.myapplication.data.stats.PeriodFilter
+    ): Flow<List<Transaction>> {
+        requestedDrillDowns += period to filter
+        return transactions
+    }
+}

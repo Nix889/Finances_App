@@ -6,6 +6,7 @@ import com.example.myapplication.ui.viewmodel.BackupViewModel
 import com.example.myapplication.ui.viewmodel.CategoriesViewModel
 import com.example.myapplication.ui.viewmodel.HomeViewModel
 import com.example.myapplication.ui.viewmodel.LoansViewModel
+import com.example.myapplication.ui.viewmodel.PeriodTransactionsViewModel
 import com.example.myapplication.ui.viewmodel.SavingsViewModel
 import com.example.myapplication.ui.viewmodel.SettingsViewModel
 import com.example.myapplication.ui.viewmodel.StatisticsViewModel
@@ -30,7 +31,9 @@ class AppViewModelFactory(private val c: AppContainer) : ViewModelProvider.Facto
         modelClass.isAssignableFrom(SavingsViewModel::class.java) ->
             SavingsViewModel(c.monthSession, c.savingsSession, c.potActions, c.appScope)
         modelClass.isAssignableFrom(StatisticsViewModel::class.java) ->
-            StatisticsViewModel(c.monthSession, c.savingsSession, c.balanceSession, c.repository)
+            StatisticsViewModel(c.monthSession, c.balanceSession, c.repository)
+        modelClass.isAssignableFrom(PeriodTransactionsViewModel::class.java) ->
+            PeriodTransactionsViewModel(c.monthSession, c.repository)
         modelClass.isAssignableFrom(WalletHistoryViewModel::class.java) ->
             WalletHistoryViewModel(c.monthSession, c.balanceSession, c.manageBalanceHistory, c.appScope)
         modelClass.isAssignableFrom(BackupViewModel::class.java) ->

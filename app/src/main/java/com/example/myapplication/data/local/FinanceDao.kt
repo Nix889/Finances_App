@@ -164,8 +164,29 @@ interface FinanceDao {
     @Query("DELETE FROM persons") suspend fun clearPersons()
     @Query("DELETE FROM wallets") suspend fun clearWallets()
 
-    @Query("SELECT * FROM transactions WHERE monthYear BETWEEN :startMonthYear AND :endMonthYear")
-    fun getTransactionsForRange(startMonthYear: String, endMonthYear: String): Flow<List<Transaction>>
+    /** Transactions of a period (epoch millis, end exclusive), newest first, narrowed by the optional filters. */
+    @Query(
+        "SELECT * FROM transactions WHERE dateTimestamp >= :startMillis AND dateTimestamp < :endMillis " +
+            "AND (:categoryId IS NULL OR categoryId = :categoryId) " +
+            "AND (:subCategoryId IS NULL OR subCategoryId = :subCategoryId) " +
+            "AND (:withoutSubcategory = 0 OR subCategoryId IS NULL) " +
+            "AND (:type IS NULL OR type = :type) " +
+            "AND (:walletId IS NULL OR walletId = :walletId) " +
+            "ORDER BY dateTimestamp DESC"
+    )
+    fun getTransactionsForPeriod(
+        startMillis: Long,
+        endMillis: Long,
+        categoryId: String?,
+        subCategoryId: String?,
+        withoutSubcategory: Int,
+        type: String?,
+        walletId: String?
+    ): Flow<List<Transaction>>
+
+    @Query("SELECT * FROM subcategory_budgets WHERE monthYear BETWEEN :startMonthYear AND :endMonthYear")
+    fun getSubcategoryBudgetsForRange(startMonthYear: String, endMonthYear: String): Flow<List<SubcategoryBudget>>
+
 
     // ---- Statistics aggregates (bounds are epoch millis: start inclusive, end exclusive) ----------
     @Query(

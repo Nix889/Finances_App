@@ -17,6 +17,27 @@ sealed class Screen(val route: String) {
         fun history(walletId: String, month: String) = "transaction_entry?walletId=$walletId&month=$month"
     }
     object Statistics : Screen("statistics")
+    /** The transactions behind a Statistics number: a period (token) plus optional filters. */
+    object PeriodTransactions : Screen("period_transactions") {
+        const val ARG_PERIOD = "period"
+        const val ARG_CATEGORY = "categoryId"
+        const val ARG_SUBCATEGORY = "subCategoryId"
+        const val ARG_WITHOUT_SUB = "withoutSub"
+        const val ARG_TYPE = "type"
+        const val ARG_WALLET = "walletId"
+        const val PATTERN = "period_transactions?period={period}&categoryId={categoryId}&subCategoryId={subCategoryId}" +
+            "&withoutSub={withoutSub}&type={type}&walletId={walletId}"
+
+        fun route(token: String, categoryId: String? = null, subCategoryId: String? = null, withoutSub: Boolean = false, type: String? = null, walletId: String? = null) =
+            buildString {
+                append("period_transactions?period=").append(token)
+                categoryId?.let { append("&categoryId=").append(it) }
+                subCategoryId?.let { append("&subCategoryId=").append(it) }
+                if (withoutSub) append("&withoutSub=true")
+                type?.let { append("&type=").append(it) }
+                walletId?.let { append("&walletId=").append(it) }
+            }
+    }
     object CategoryManagement : Screen("category_management")
     object WalletManagement : Screen("wallet_management")
     object WalletHistory : Screen("wallet_history/{walletId}") {

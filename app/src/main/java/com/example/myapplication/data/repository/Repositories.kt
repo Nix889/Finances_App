@@ -14,6 +14,8 @@ import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.model.Wallet
 import com.example.myapplication.data.stats.ConceptTotal
 import com.example.myapplication.data.stats.Period
+import com.example.myapplication.data.stats.PeriodBudgets
+import com.example.myapplication.data.stats.PeriodFilter
 import com.example.myapplication.data.stats.StatRow
 import kotlinx.coroutines.flow.Flow
 
@@ -125,8 +127,11 @@ interface BackupRepository {
 }
 
 interface StatsRepository {
-    fun getTransactionsForRange(startMonthYear: String, endMonthYear: String): Flow<List<Transaction>>
-    fun getBudgetsForRange(startMonthYear: String, endMonthYear: String): Flow<List<CategoryBudget>>
+    /** Category and subcategory budgets stored for the months of [period]. */
+    fun getBudgets(period: Period): Flow<PeriodBudgets>
+
+    /** Transactions of [period] narrowed by [filter], newest first (drill-down from Statistics). */
+    fun getTransactionsForPeriod(period: Period, filter: PeriodFilter = PeriodFilter()): Flow<List<Transaction>>
 
     /** Transactions of [period] summed per month/type/category/subcategory/wallet (see `data/stats`). */
     fun getStatRows(period: Period): Flow<List<StatRow>>

@@ -16,6 +16,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import com.example.myapplication.data.stats.Period
+import com.example.myapplication.data.stats.PeriodFilter
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -249,5 +250,44 @@ class RoomFinanceRepositoryTest {
             )
         )
         assertEquals(today, opening("A", "2026-06"), 0.0)
+    }
+
+    private fun spend(id: String, ts: Long, category: String, sub: String? = null, type: TransactionType = TransactionType.EXPENSE) = Transaction(
+        id = id, amount = 10.0, note = "", dateTimestamp = ts, categoryId = category, subCategoryId = sub,
+        walletId = "A", type = type
+    )
+
+    @Test
+    fun transactionsForPeriod_respectsBoundsOrderAndFilters() = runBlocking {
+        repo.insertTransaction(spend("jan", millis(2026, 1, 31), "food"))
+        repo.insertTransaction(spend("feb1", millis(2026, 2, 1), "food", sub = "groceries"))
+        repo.insertTransaction(spend("feb2", millis(2026, 2, 20), "food"))
+        repo.insertTransaction(spend("feb3", millis(2026, 2, 21), "fun"))
+        repo.insertTransaction(spend("feb4", millis(2026, 2, 22), "salary", type = TransactionType.INCOME))
+        repo.insertTransaction(spend("mar", millis(2026, 3, 1), "food"))
+        val feb = Period.Month(YearMonth.of(2026, 2))
+
+        fun ids(filter: PeriodFilter) = runBlocking { repo.getTransactionsForPeriod(feb, filter).first().map { it.id } }
+
+        // Start inclusive, end exclusive, newest first.
+        assertEquals(listOf("feb4", "feb3", "feb2", "feb1"), ids(PeriodFilter()))
+        assertEquals(listOf("feb2", "feb1"), ids(PeriodFilter(categoryId = "food")))
+        assertEquals(listOf("feb1"), ids(PeriodFilter(categoryId = "food", subCategoryId = "groceries")))
+        assertEquals(listOf("feb2"), ids(PeriodFilter(categoryId = "food", withoutSubcategory = true)))
+        assertEquals(listOf("feb4"), ids(PeriodFilter(type = "INCOME")))
+        assertEquals(emptyList<String>(), ids(PeriodFilter(walletId = "B")))
+    }
+
+    @Test
+    fun budgetsForPeriod_coverOnlyTheMonthsOfThePeriod() = runBlocking {
+        repo.updateCategoryBudget("food", "2025-12", 1.0)
+        repo.updateCategoryBudget("food", "2026-01", 100.0)
+        repo.updateCategoryBudget("food", "2026-02", 120.0)
+        repo.updateCategoryBudget("food", "2026-04", 9.0)
+        repo.updateSubcategoryBudget("groceries", "2026-02", 70.0)
+
+        val budgets = repo.getBudgets(Period.MonthRange(YearMonth.of(2026, 1), YearMonth.of(2026, 3))).first()
+        assertEquals(listOf("2026-01", "2026-02"), budgets.categoryBudgets.map { it.monthYear }.sorted())
+        assertEquals(listOf("groceries"), budgets.subcategoryBudgets.map { it.subCategoryId })
     }
 }

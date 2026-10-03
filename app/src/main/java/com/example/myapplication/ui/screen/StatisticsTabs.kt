@@ -1,0 +1,521 @@
+package com.example.myapplication.ui.screen
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.myapplication.LocalPrivacyMode
+import com.example.myapplication.data.model.Category
+import com.example.myapplication.data.stats.CategoryTrend
+import com.example.myapplication.data.stats.Delta
+import com.example.myapplication.data.stats.MonthCashFlow
+import com.example.myapplication.data.stats.Period
+import com.example.myapplication.data.stats.PeriodFilter
+import com.example.myapplication.data.stats.StatisticsReport
+import com.example.myapplication.ui.components.EmptyState
+import com.example.myapplication.ui.components.ExpenseColor
+import com.example.myapplication.ui.components.IncomeColor
+import com.example.myapplication.ui.components.charts.LegendDot
+import com.example.myapplication.ui.components.charts.MonthlyColumnChart
+import com.example.myapplication.ui.components.charts.TrendLineChart
+import com.example.myapplication.util.colorFromHex
+import com.example.myapplication.util.formatCurrencyOrMask
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private val TAB_PADDING = PaddingValues(16.dp)
+
+// ---- shared bits -----------------------------------------------------------------------------
+
+private fun monthLabels(months: List<YearMonth>): List<String> {
+    val multiYear = months.map { it.year }.distinct().size > 1
+    val format = DateTimeFormatter.ofPattern(if (multiYear) "MMM yy" else "MMM")
+    return months.map { it.format(format) }
+}
+
+private fun percentText(value: Double): String = "${(value * 100).roundToInt()}%"
+
+/** "+12% vs previous" / "-$30.00 vs previous". [higherIsBad]: for spending an increase is shown in the error colour. */
+@Composable
+private fun DeltaLabel(delta: Delta, higherIsBad: Boolean, modifier: Modifier = Modifier) {
+    val privacy = LocalPrivacyMode.current
+    if (abs(delta.change) < 0.005) {
+        Text("No change vs previous", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
+        return
+    }
+    val sign = if (delta.change > 0) "+" else "-"
+    val text = delta.changePercent?.let { "$sign${abs(it).roundToInt()}% vs previous" }
+        ?: "$sign${formatCurrencyOrMask(abs(delta.change), privacy)} vs previous"
+    val good = (delta.change < 0) == higherIsBad
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        color = if (good) IncomeColor else ExpenseColor,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun StatCard(
+    title: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color = MaterialTheme.colorScheme.onSurface,
+    onClick: (() -> Unit)? = null,
+    footer: @Composable () -> Unit = {}
+) {
+    Card(
+        modifier = modifier.let { if (onClick != null) it.clickable { onClick() } else it },
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = valueColor)
+            footer()
+        }
+    }
+}
+
+@Composable
+private fun SectionCard(title: String, content: @Composable () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun chartSummary(prefix: String, labels: List<String>, values: List<Double?>, format: (Double) -> String): String {
+    if (LocalPrivacyMode.current) return "$prefix. Values are hidden in privacy mode."
+    return prefix + ". " + labels.zip(values).joinToString("; ") { (label, v) -> "$label ${v?.let(format) ?: "no data"}" }
+}
+
+// ---- Overview --------------------------------------------------------------------------------
+
+@Composable
+fun OverviewTab(
+    report: StatisticsReport,
+    walletNames: Map<String, String>,
+    onOpenPeriodTransactions: (Period, PeriodFilter) -> Unit
+) {
+    val privacy = LocalPrivacyMode.current
+    val o = report.overview
+    fun money(v: Double) = formatCurrencyOrMask(v, privacy)
+    val empty = o.cashFlow.income == 0.0 && o.cashFlow.expense == 0.0
+
+    LazyColumn(contentPadding = TAB_PADDING, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatCard(
+                    "Income", money(o.cashFlow.income), Modifier.weight(1f), IncomeColor,
+                    onClick = { onOpenPeriodTransactions(report.period, PeriodFilter(type = "INCOME")) }
+                ) { if (o.hasPrevious) DeltaLabel(o.comparison.income, higherIsBad = false) }
+                StatCard(
+                    "Expenses", money(o.cashFlow.expense), Modifier.weight(1f), ExpenseColor,
+                    onClick = { onOpenPeriodTransactions(report.period, PeriodFilter(type = "EXPENSE")) }
+                ) { if (o.hasPrevious) DeltaLabel(o.comparison.expense, higherIsBad = true) }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatCard("Net", money(o.cashFlow.net), Modifier.weight(1f)) {
+                    if (o.hasPrevious) DeltaLabel(o.comparison.net, higherIsBad = false)
+                }
+                StatCard("Savings rate", o.cashFlow.savingsRate?.let(::percentText) ?: "n/a", Modifier.weight(1f)) {
+                    Text(
+                        if (o.cashFlow.savingsRate == null) "No income in this period" else "Share of income not spent",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        if (empty) {
+            item { EmptyState("No income or expenses in this period.") }
+        } else {
+            item {
+                SectionCard("Income vs expenses") {
+                    val labels = monthLabels(o.monthly.map { it.month })
+                    val desc = chartSummary(
+                        "Income and expenses by month", labels, o.monthly.map { it.cashFlow.income - it.cashFlow.expense }
+                    ) { "net ${formatCurrencyOrMask(it, false)}" }
+                    MonthlyColumnChart(
+                        labels = labels,
+                        first = o.monthly.map { it.cashFlow.income },
+                        second = o.monthly.map { it.cashFlow.expense },
+                        firstColor = IncomeColor,
+                        secondColor = ExpenseColor,
+                        contentDescription = desc,
+                        isPrivacyMode = privacy
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        LegendDot(IncomeColor, "Income")
+                        LegendDot(ExpenseColor, "Expenses")
+                    }
+                }
+            }
+        }
+
+        if (o.hasPrevious && o.movers.isNotEmpty()) {
+            item {
+                SectionCard("Biggest changes vs previous period") {
+                    o.movers.forEach { mover ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                onOpenPeriodTransactions(report.period, PeriodFilter(categoryId = mover.categoryId))
+                            },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.size(10.dp).clip(CircleShape).background(colorFromHex(mover.colorHex)))
+                                Text(mover.name)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(money(mover.delta.current), fontWeight = FontWeight.SemiBold)
+                                DeltaLabel(mover.delta, higherIsBad = true)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (o.cashFlow.adjustments != 0.0) {
+            item {
+                Text(
+                    "Balance adjustments of ${money(o.cashFlow.adjustments)} are not counted as income or expenses.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        if (o.gaps.isNotEmpty()) {
+            item {
+                val names = o.gaps.map { walletNames[it.walletId] ?: "a wallet" }.distinct().joinToString()
+                Text(
+                    "Includes an untracked difference of ${money(o.gaps.sumOf { it.amount })} in $names; it is not counted as income or expense.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+// ---- Spending --------------------------------------------------------------------------------
+
+@Composable
+fun SpendingTab(
+    report: StatisticsReport,
+    onOpenPeriodTransactions: (Period, PeriodFilter) -> Unit
+) {
+    val privacy = LocalPrivacyMode.current
+    val s = report.spending
+    val expanded = remember { mutableStateMapOf<String, Boolean>() }
+    fun money(v: Double) = formatCurrencyOrMask(v, privacy)
+
+    LazyColumn(contentPadding = TAB_PADDING, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            StatCard("Total spent", money(s.totalExpense), Modifier.fillMaxWidth(), ExpenseColor) {
+                if (s.previousExpense > 0.0 || s.totalExpense > 0.0) DeltaLabel(Delta(s.totalExpense, s.previousExpense), higherIsBad = true)
+            }
+        }
+        if (s.rows.isEmpty()) {
+            item { EmptyState("No spending in this period.") }
+        }
+        items(s.rows, key = { it.categoryId }) { row ->
+            val isExpanded = expanded[row.categoryId] == true
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().clickable { onOpenPeriodTransactions(report.period, PeriodFilter(categoryId = row.categoryId)) },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.size(12.dp).clip(CircleShape).background(colorFromHex(row.colorHex)))
+                        Text(row.name, fontWeight = FontWeight.Medium)
+                        Text("${row.percent}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(money(row.total), fontWeight = FontWeight.SemiBold)
+                    if (row.subcategories.size > 1 || row.subcategories.any { it.subCategoryId != null }) {
+                        IconButton(onClick = { expanded[row.categoryId] = !isExpanded }, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = if (isExpanded) "Hide subcategories of ${row.name}" else "Show subcategories of ${row.name}"
+                            )
+                        }
+                    }
+                }
+                LinearProgressIndicator(
+                    progress = { row.share.toFloat().coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(8.dp),
+                    color = colorFromHex(row.colorHex),
+                    trackColor = colorFromHex(row.colorHex).copy(alpha = 0.12f),
+                    strokeCap = StrokeCap.Round
+                )
+                DeltaLabel(row.delta, higherIsBad = true)
+                if (isExpanded) {
+                    row.subcategories.forEach { sub ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 20.dp).clickable {
+                                onOpenPeriodTransactions(
+                                    report.period,
+                                    if (sub.subCategoryId != null) PeriodFilter(categoryId = row.categoryId, subCategoryId = sub.subCategoryId)
+                                    else PeriodFilter(categoryId = row.categoryId, withoutSubcategory = true)
+                                )
+                            },
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("${sub.name} · ${percentText(sub.share)}", style = MaterialTheme.typography.bodySmall)
+                            Text(money(sub.total), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+        if (s.topConcepts.isNotEmpty()) {
+            item {
+                SectionCard("Where it went") {
+                    s.topConcepts.forEach { concept ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("${concept.concept} · ${concept.count}x", style = MaterialTheme.typography.bodyMedium)
+                            Text(money(concept.total), fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---- Budgets ---------------------------------------------------------------------------------
+
+@Composable
+fun BudgetsTab(
+    report: StatisticsReport,
+    onOpenPeriodTransactions: (Period, PeriodFilter) -> Unit,
+    onNavigateToCategories: () -> Unit
+) {
+    val privacy = LocalPrivacyMode.current
+    val b = report.budgets
+    fun money(v: Double) = formatCurrencyOrMask(v, privacy)
+
+    LazyColumn(contentPadding = TAB_PADDING, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!b.hasAnyBudget) {
+            item {
+                SectionCard("No budgets for this period") {
+                    Text("Set monthly budgets in Categories to see how spending compares.", style = MaterialTheme.typography.bodyMedium)
+                    Button(onClick = onNavigateToCategories) { Text("Open Categories") }
+                }
+            }
+        } else {
+            item {
+                SectionCard("Budget vs spent") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Spent ${money(b.totalActual)}")
+                        Text("of ${money(b.totalBudget)}")
+                    }
+                    val over = b.totalActual > b.totalBudget
+                    LinearProgressIndicator(
+                        progress = { (b.totalActual / b.totalBudget).toFloat().coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(10.dp),
+                        color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        strokeCap = StrokeCap.Round
+                    )
+                    Text(
+                        if (over) "Over budget by ${money(b.totalActual - b.totalBudget)}" else "${money(b.totalBudget - b.totalActual)} left",
+                        color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
+            b.pace?.let { pace ->
+                item {
+                    SectionCard("This month's pace") {
+                        Text("Day ${pace.daysElapsed} of ${pace.daysInMonth}: an even pace would be at ${money(pace.expectedSpentByNow)}.")
+                        Text(
+                            if (pace.onTrack) "At this rate you will spend ${money(pace.projectedMonthEnd)}: within budget."
+                            else "At this rate you will spend ${money(pace.projectedMonthEnd)}: over budget.",
+                            color = if (pace.onTrack) IncomeColor else ExpenseColor,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+        items(b.rows, key = { it.categoryId }) { row ->
+            Column(
+                Modifier.fillMaxWidth().clickable { onNavigateToCategories() },
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.size(12.dp).clip(CircleShape).background(colorFromHex(row.colorHex)))
+                        Text(row.name, fontWeight = FontWeight.Medium)
+                    }
+                    Text(
+                        if (row.hasBudget) "${money(row.actual)} / ${money(row.budget)}" else "${money(row.actual)} / no budget",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                if (row.hasBudget) {
+                    val color = if (row.isOver) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    LinearProgressIndicator(
+                        progress = { (row.actual / row.budget).toFloat().coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(8.dp),
+                        color = color,
+                        trackColor = color.copy(alpha = 0.12f),
+                        strokeCap = StrokeCap.Round
+                    )
+                    if (row.isOver) {
+                        Text("Over by ${money(row.actual - row.budget)}", color = color, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+        item {
+            Text(
+                "Tap a category to edit its budget in Categories.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+// ---- Trends ----------------------------------------------------------------------------------
+
+@Composable
+fun TrendsTab(
+    report: StatisticsReport,
+    expenseCategories: List<Category>,
+    selectedCategory: String?,
+    onSelectCategory: (String?) -> Unit
+) {
+    val privacy = LocalPrivacyMode.current
+    val t = report.trends
+    val labels = monthLabels(t.months)
+    fun money(v: Double) = formatCurrencyOrMask(v, privacy)
+
+    LazyColumn(contentPadding = TAB_PADDING, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (t.months.size < 2) {
+            item { EmptyState("Choose 3M, 6M, 12M, YTD or Year to see how things change over time.") }
+            return@LazyColumn
+        }
+        item {
+            SectionCard("Net per month") {
+                TrendLineChart(
+                    labels = labels, values = t.net, color = MaterialTheme.colorScheme.primary,
+                    valueLabel = { com.example.myapplication.ui.components.charts.compactAmount(it) },
+                    contentDescription = chartSummary("Net per month", labels, t.net) { formatCurrencyOrMask(it, false) },
+                    isPrivacyMode = privacy
+                )
+            }
+        }
+        item {
+            SectionCard("Savings rate") {
+                TrendLineChart(
+                    labels = labels, values = t.savingsRate.map { it?.times(100) }, color = IncomeColor,
+                    valueLabel = { "${it.roundToInt()}%" },
+                    contentDescription = chartSummary("Savings rate per month", labels, t.savingsRate.map { it?.times(100) }) { "${it.roundToInt()}%" },
+                    isPrivacyMode = false
+                )
+            }
+        }
+        item {
+            SectionCard("Total balance at the start of each month") {
+                TrendLineChart(
+                    labels = labels, values = t.totalBalance, color = MaterialTheme.colorScheme.tertiary,
+                    valueLabel = { com.example.myapplication.ui.components.charts.compactAmount(it) },
+                    contentDescription = chartSummary("Total balance", labels, t.totalBalance) { formatCurrencyOrMask(it, false) },
+                    isPrivacyMode = privacy
+                )
+                Text(
+                    "All wallets together; loans are not included.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        item {
+            SectionCard("A category over time") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(expenseCategories, key = { it.id }) { category ->
+                        FilterChip(
+                            selected = category.id == selectedCategory,
+                            onClick = { onSelectCategory(if (category.id == selectedCategory) null else category.id) },
+                            label = { Text(category.name) }
+                        )
+                    }
+                }
+                val trend: CategoryTrend? = t.category
+                if (trend == null) {
+                    Text("Pick a category to see its monthly spending.", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    MonthlyColumnChart(
+                        labels = labels,
+                        first = trend.values,
+                        second = null,
+                        firstColor = colorFromHex(trend.colorHex),
+                        secondColor = Color.Transparent,
+                        contentDescription = chartSummary("${trend.name} per month", labels, trend.values) { formatCurrencyOrMask(it, false) },
+                        isPrivacyMode = privacy
+                    )
+                    Text(
+                        "Average ${money(trend.values.average())} a month",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}

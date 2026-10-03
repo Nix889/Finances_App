@@ -15,6 +15,8 @@ import com.example.myapplication.data.local.FinanceDao
 import com.example.myapplication.data.model.*
 import com.example.myapplication.data.stats.ConceptTotal
 import com.example.myapplication.data.stats.Period
+import com.example.myapplication.data.stats.PeriodBudgets
+import com.example.myapplication.data.stats.PeriodFilter
 import com.example.myapplication.data.stats.StatRow
 import com.example.myapplication.util.DbStats
 import com.example.myapplication.util.round
@@ -215,8 +217,21 @@ class RoomFinanceRepository(
         }
     }
 
-    override fun getTransactionsForRange(startMonthYear: String, endMonthYear: String): Flow<List<Transaction>> =
-        dao.getTransactionsForRange(startMonthYear, endMonthYear)
+    override fun getBudgets(period: Period): Flow<PeriodBudgets> {
+        val months = period.months()
+        val first = months.first().toString()
+        val last = months.last().toString()
+        return combine(dao.getBudgetsForRange(first, last), dao.getSubcategoryBudgetsForRange(first, last)) { categories, subs ->
+            PeriodBudgets(categories, subs)
+        }
+    }
+
+    override fun getTransactionsForPeriod(period: Period, filter: PeriodFilter): Flow<List<Transaction>> {
+        val (start, end) = period.bounds()
+        return dao.getTransactionsForPeriod(
+            start, end, filter.categoryId, filter.subCategoryId, if (filter.withoutSubcategory) 1 else 0, filter.type, filter.walletId
+        )
+    }
 
     override fun getStatRows(period: Period): Flow<List<StatRow>> {
         val (start, end) = period.bounds()
@@ -227,9 +242,6 @@ class RoomFinanceRepository(
         val (start, end) = period.bounds()
         return dao.getTopConcepts(start, end, limit).map { rows -> rows.map { it.copy(total = it.total.round()) } }
     }
-
-    override fun getBudgetsForRange(startMonthYear: String, endMonthYear: String): Flow<List<CategoryBudget>> =
-        dao.getBudgetsForRange(startMonthYear, endMonthYear)
 
     override suspend fun seedInitialData(
         wallets: List<Wallet>,

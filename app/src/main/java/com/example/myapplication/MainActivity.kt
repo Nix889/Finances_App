@@ -34,6 +34,9 @@ import com.example.myapplication.ui.screen.*
 import com.example.myapplication.ui.theme.MyApplicationTheme
 import com.example.myapplication.app.AppViewModelFactory
 import com.example.myapplication.app.FinanceApp
+import com.example.myapplication.data.stats.PeriodFilter
+import com.example.myapplication.data.stats.parsePeriodToken
+import com.example.myapplication.data.stats.toToken
 import com.example.myapplication.ui.viewmodel.SavingsViewModel
 import com.example.myapplication.domain.AppEvents
 import com.example.myapplication.util.PatternSecurity
@@ -487,12 +490,57 @@ fun MainApp(
                 composable(Screen.Statistics.route) {
                     StatisticsScreen(
                         viewModel = viewModel(factory = viewModelFactory),
-                        onNavigateBack = { navController.popBackStack() },
                         onOpenDrawer = { scope.launch { drawerState.open() } },
                         onNavigateToCategories = {
                             navController.navigate(Screen.CategoryManagement.route) { launchSingleTop = true }
+                        },
+                        onOpenPeriodTransactions = { period, filter ->
+                            navController.navigate(
+                                Screen.PeriodTransactions.route(
+                                    token = period.toToken(),
+                                    categoryId = filter.categoryId,
+                                    subCategoryId = filter.subCategoryId,
+                                    withoutSub = filter.withoutSubcategory,
+                                    type = filter.type,
+                                    walletId = filter.walletId
+                                )
+                            )
                         }
                     )
+                }
+                composable(
+                    route = Screen.PeriodTransactions.PATTERN,
+                    arguments = listOf(
+                        Screen.PeriodTransactions.ARG_PERIOD, Screen.PeriodTransactions.ARG_CATEGORY,
+                        Screen.PeriodTransactions.ARG_SUBCATEGORY, Screen.PeriodTransactions.ARG_WITHOUT_SUB,
+                        Screen.PeriodTransactions.ARG_TYPE, Screen.PeriodTransactions.ARG_WALLET
+                    ).map { name ->
+                        navArgument(name) {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        }
+                    }
+                ) { backStackEntry ->
+                    val args = backStackEntry.arguments
+                    val period = parsePeriodToken(args?.getString(Screen.PeriodTransactions.ARG_PERIOD))
+                    if (period == null) {
+                        LaunchedEffect(Unit) { navController.popBackStack() }
+                    } else {
+                        PeriodTransactionsScreen(
+                            period = period,
+                            filter = PeriodFilter(
+                                categoryId = args?.getString(Screen.PeriodTransactions.ARG_CATEGORY),
+                                subCategoryId = args?.getString(Screen.PeriodTransactions.ARG_SUBCATEGORY),
+                                withoutSubcategory = args?.getString(Screen.PeriodTransactions.ARG_WITHOUT_SUB) == "true",
+                                type = args?.getString(Screen.PeriodTransactions.ARG_TYPE),
+                                walletId = args?.getString(Screen.PeriodTransactions.ARG_WALLET)
+                            ),
+                            viewModel = viewModel(factory = viewModelFactory),
+                            onNavigateBack = { navController.popBackStack() },
+                            onEditTransaction = { id -> navController.navigate(Screen.TransactionEntry.edit(id)) }
+                        )
+                    }
                 }
                 composable(Screen.WalletManagement.route) {
                     WalletManagementScreen(
