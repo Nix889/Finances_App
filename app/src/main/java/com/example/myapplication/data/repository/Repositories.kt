@@ -1,6 +1,7 @@
 package com.example.myapplication.data.repository
 
 import com.example.myapplication.data.backup.BackupBundle
+import com.example.myapplication.data.balance.BalanceTimeline
 import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.CategoryBudget
 import com.example.myapplication.data.model.MonthlyData
@@ -51,6 +52,9 @@ interface WalletRepository {
     suspend fun deleteWallet(walletId: String, alsoDeleteTransactions: Boolean)
     suspend fun setWalletSavings(walletId: String, isSavings: Boolean)
     suspend fun getSavingPotsForWallet(walletId: String): List<SavingPot>
+
+    /** Every wallet's balance checkpoints and monthly nets, for the balance-history screens (re-emits on any change). */
+    fun getBalanceTimeline(): Flow<BalanceTimeline>
 }
 
 interface TransactionRepository {

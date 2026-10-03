@@ -6,6 +6,8 @@ import com.example.myapplication.data.settings.SettingsRepository
 import com.example.myapplication.domain.AppEvents
 import com.example.myapplication.domain.AppScope
 import com.example.myapplication.domain.BackupService
+import com.example.myapplication.domain.BalanceSession
+import com.example.myapplication.domain.ManageBalanceHistory
 import com.example.myapplication.domain.BudgetRollover
 import com.example.myapplication.domain.BudgetRolloverStore
 import com.example.myapplication.domain.MonthSession
@@ -42,6 +44,9 @@ class AppContainer(
     val budgetRollover = BudgetRollover(repository, rolloverStore)
     val potActions = PotActions(repository, events, appScope)
     val backupService = BackupService(repository, logError = logError)
+
+    val balanceSession = BalanceSession(repository, scope)
+    val manageBalanceHistory = ManageBalanceHistory(repository, repository, events, appScope)
 }
 
 /** Remembers the last confirmed budget month in the `finance_prefs` SharedPreferences (cleared by a full app reset). */

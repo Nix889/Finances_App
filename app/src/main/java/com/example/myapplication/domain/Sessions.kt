@@ -84,3 +84,17 @@ class SavingsSession(
 
     fun entriesForPot(potId: String): Flow<List<SavingEntry>> = repository.getSavingEntriesForPot(potId)
 }
+
+/** Balance checkpoints and the untracked differences between them, shared by Home, Wallets, Statistics and the history hub. */
+class BalanceSession(
+    repository: com.example.myapplication.data.repository.WalletRepository,
+    scope: CoroutineScope
+) {
+    val timeline: StateFlow<com.example.myapplication.data.balance.BalanceTimeline> = repository.getBalanceTimeline()
+        .stateIn(scope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), com.example.myapplication.data.balance.BalanceTimeline())
+
+    /** Every wallet's unsettled untracked differences. */
+    val gaps: StateFlow<List<com.example.myapplication.data.balance.BalanceGap>> = timeline
+        .map { it.gaps() }
+        .stateIn(scope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+}

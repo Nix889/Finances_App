@@ -6,7 +6,9 @@ import com.example.myapplication.data.model.MonthlyData
 import com.example.myapplication.data.model.Person
 import com.example.myapplication.data.model.Wallet
 import com.example.myapplication.data.repository.WalletRepository
+import com.example.myapplication.data.balance.BalanceGap
 import com.example.myapplication.domain.AppScope
+import com.example.myapplication.domain.BalanceSession
 import com.example.myapplication.domain.MonthSession
 import com.example.myapplication.domain.SavingsSession
 import com.example.myapplication.domain.UpdateWallet
@@ -17,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 class WalletsViewModel(
     private val month: MonthSession,
     savings: SavingsSession,
+    balance: BalanceSession,
     private val walletRepository: WalletRepository,
     private val updateWalletUseCase: UpdateWallet,
     private val appScope: AppScope
@@ -24,6 +27,9 @@ class WalletsViewModel(
 
     val monthlyData: StateFlow<MonthlyData> = month.monthlyData
     val walletReserved: StateFlow<Map<String, Double>> = savings.walletReserved
+
+    /** Unsettled untracked differences between balance checkpoints, for the wallet card badge. */
+    val balanceGaps: StateFlow<List<BalanceGap>> = balance.gaps
 
     fun addWallet(name: String, balance: Double, colorHex: String, iconName: String, isSavings: Boolean = false) {
         appScope.launch {

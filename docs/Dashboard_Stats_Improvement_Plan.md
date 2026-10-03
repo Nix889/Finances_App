@@ -1,6 +1,6 @@
 # Dashboard & Statistics Improvement Plan
 
-Status: **Phases 1, 2, 3a and 3b implemented** (3b not yet committed); 3c (legacy history wizard) and 4-7 pending, each with its own planning session. Based on a static review of the architecture docs, the data layer, `HomeScreen`, `StatisticsScreen` and `SavingsMath`. Nothing was run on a device, so runtime/performance points are inferred from the code.
+Status: **Phases 1, 2, 3a, 3b and 3c implemented** (3c not yet committed); 4-7 pending, each with its own planning session. Based on a static review of the architecture docs, the data layer, `HomeScreen`, `StatisticsScreen` and `SavingsMath`. Nothing was run on a device, so runtime/performance points are inferred from the code.
 
 ## 1. Decisions taken
 
@@ -75,7 +75,7 @@ Status: **Phases 1, 2, 3a and 3b implemented** (3b not yet committed); 3c (legac
 - `toWalletId` column on transactions (migration 12->13 moves the destination out of `categoryId`), backup format v3, v1/v2 files normalised on restore.
 - Accounting rules from section 3 implemented and tested.
 
-### Phase 3a: computed balances (done); 3b: ViewModel split (done); 3c: legacy history wizard
+### Phase 3a: computed balances (done); 3b: ViewModel split (done); 3c: legacy history hub (done)
 - SQL-computed balances replace `ensureMonthSeeded` and the chain rewrites; old and new results compared on existing repository tests (and real data) before removing the old path.
 - `FinanceViewModel` split into `HomeViewModel`, `StatisticsViewModel`, `SavingsViewModel`, `TransactionsViewModel` plus use cases.
 - `Context` / `SharedPreferences` removed from ViewModels.

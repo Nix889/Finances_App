@@ -58,6 +58,7 @@ fun StatisticsScreen(
     val monthlyData by viewModel.monthlyData.collectAsState()
     val currentMonthYear by viewModel.currentMonthYear.collectAsState()
     val plannedSavings by viewModel.plannedSavings.collectAsState()
+    val balanceGaps by viewModel.balanceGaps.collectAsState()
 
     // View Mode State
     var isSubcategoryView by remember { mutableStateOf(false) }
@@ -186,6 +187,22 @@ fun StatisticsScreen(
                     BalanceComparisonCard(
                         initial = initialTotalBalance,
                         current = currentTotalBalance
+                    )
+                }
+            }
+
+            // Untracked differences between balance checkpoints that fall in the shown period.
+            val periodGaps = balanceGaps.filter { gap ->
+                if (isRangeMode) gap.to >= YearMonth.parse(startMonth) && gap.to <= YearMonth.parse(endMonth)
+                else gap.to == YearMonth.parse(currentMonthYear)
+            }
+            if (periodGaps.isNotEmpty()) {
+                item {
+                    val names = periodGaps.map { gap -> monthlyData.wallets.find { it.id == gap.walletId }?.name ?: "a wallet" }.distinct()
+                    Text(
+                        "Includes an untracked difference of ${formatCurrencyOrMask(periodGaps.sumOf { it.amount }, LocalPrivacyMode.current)} in ${names.joinToString()}; it is not counted as income or expense.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

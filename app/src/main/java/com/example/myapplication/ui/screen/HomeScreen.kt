@@ -1,6 +1,7 @@
 package com.example.myapplication.ui.screen
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -56,11 +57,13 @@ fun HomeScreen(
     onNavigateToWallets: () -> Unit,
     onNavigateToTransaction: () -> Unit,
     onNavigateToStatistics: () -> Unit,
-    onOpenDrawer: () -> Unit
+    onOpenDrawer: () -> Unit,
+    onOpenWalletHistory: (walletId: String) -> Unit = {}
 ) {
     val monthlyData by viewModel.monthlyData.collectAsState()
     val showBudgetConfirmation by viewModel.showBudgetConfirmation.collectAsState()
     val plannedSavings by viewModel.plannedSavings.collectAsState()
+    val balanceGaps by viewModel.balanceGaps.collectAsState()
 
     LaunchedEffect(monthlyData.monthYear) {
         viewModel.checkMonthlyBudgetConfirmation()
@@ -124,6 +127,19 @@ fun HomeScreen(
 
             item {
                 TotalBalanceCard(monthlyData, plannedSavings)
+            }
+
+            if (balanceGaps.isNotEmpty()) {
+                item {
+                    UntrackedDifferenceCard(
+                        gaps = balanceGaps,
+                        walletNames = monthlyData.wallets.associate { it.id to it.name },
+                        onClick = {
+                            val ids = balanceGaps.map { it.walletId }.distinct()
+                            if (ids.size == 1) onOpenWalletHistory(ids.single()) else onNavigateToWallets()
+                        }
+                    )
+                }
             }
 
             item {
@@ -366,4 +382,35 @@ fun TransactionItem(transaction: Transaction, categoryName: String, walletName: 
             }
         }
     )
+}
+
+/** Reminder that some wallet's recorded transactions do not add up to its balance checkpoints. */
+@Composable
+fun UntrackedDifferenceCard(
+    gaps: List<com.example.myapplication.data.balance.BalanceGap>,
+    walletNames: Map<String, String>,
+    onClick: () -> Unit
+) {
+    val isPrivacyMode = LocalPrivacyMode.current
+    val wallets = gaps.map { it.walletId }.distinct()
+    val total = gaps.sumOf { it.amount }
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable { onClick() },
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f))
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Untracked difference", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onErrorContainer)
+            Text(
+                if (wallets.size == 1) {
+                    "${walletNames[wallets.single()] ?: "A wallet"}: ${formatCurrencyOrMask(total, isPrivacyMode)} not explained by your transactions."
+                } else {
+                    "${wallets.size} wallets have money your transactions do not explain."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+            Text("Review in Balance history", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+        }
+    }
 }

@@ -48,10 +48,13 @@ import kotlinx.coroutines.launch
 @Composable
 fun WalletManagementScreen(
     viewModel: WalletsViewModel,
-    onOpenDrawer: () -> Unit
+    onOpenDrawer: () -> Unit,
+    onOpenHistory: (walletId: String) -> Unit = {}
 ) {
     val monthlyData by viewModel.monthlyData.collectAsState()
     val reservedByWallet by viewModel.walletReserved.collectAsState()
+    val gaps by viewModel.balanceGaps.collectAsState()
+    val gapByWallet = gaps.groupBy { it.walletId }.mapValues { (_, list) -> list.sumOf { it.amount } }
     var showAddDialog by remember { mutableStateOf(false) }
     var editingWallet by remember { mutableStateOf<Wallet?>(null) }
     var viewingTransactionsWalletId by remember { mutableStateOf<String?>(null) }
@@ -98,6 +101,8 @@ fun WalletManagementScreen(
                             deletingWallet = wallet
                         }
                     },
+                    gapAmount = gapByWallet[wallet.id],
+                    onOpenHistory = { onOpenHistory(wallet.id) },
                     onViewTransactions = { viewingTransactionsWalletId = wallet.id }
                 )
             }
@@ -162,7 +167,10 @@ fun WalletItem(
     reserved: Double? = null,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    onViewTransactions: () -> Unit
+    onViewTransactions: () -> Unit,
+    /** Sum of the wallet's unsettled untracked differences, null when there are none. */
+    gapAmount: Double? = null,
+    onOpenHistory: () -> Unit = {}
 ) {
     val color = colorFromHex(wallet.colorHex, MaterialTheme.colorScheme.primary)
     val isPrivacyMode = LocalPrivacyMode.current
@@ -218,6 +226,14 @@ fun WalletItem(
                         formatCurrencyOrMask(currentBalance, isPrivacyMode),
                         style = MaterialTheme.typography.bodyMedium
                     )
+                    if (gapAmount != null) {
+                        Text(
+                            "Untracked ${if (gapAmount > 0) "+" else ""}${formatCurrencyOrMask(gapAmount, isPrivacyMode)} · tap the history icon",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                     if (reserved != null) {
                         Text(
                             "Savings wallet · ${formatCurrencyOrMask(reserved, isPrivacyMode)} reserved of ${formatCurrencyOrMask(currentBalance, isPrivacyMode)}",
@@ -228,6 +244,7 @@ fun WalletItem(
                 }
             }
             Row {
+                IconButton(onClick = onOpenHistory) { Icon(Icons.Default.History, contentDescription = "Balance history") }
                 IconButton(onClick = onViewTransactions) { Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Transactions") }
                 IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, contentDescription = "Edit") }
                 IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "Delete") }

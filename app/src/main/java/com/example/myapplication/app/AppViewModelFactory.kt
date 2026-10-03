@@ -10,6 +10,7 @@ import com.example.myapplication.ui.viewmodel.SavingsViewModel
 import com.example.myapplication.ui.viewmodel.SettingsViewModel
 import com.example.myapplication.ui.viewmodel.StatisticsViewModel
 import com.example.myapplication.ui.viewmodel.TransactionsViewModel
+import com.example.myapplication.ui.viewmodel.WalletHistoryViewModel
 import com.example.myapplication.ui.viewmodel.WalletsViewModel
 
 /** Creates every ViewModel from the [AppContainer]. Screens call `viewModel(factory = ...)` inside their navigation destination. */
@@ -17,11 +18,11 @@ class AppViewModelFactory(private val c: AppContainer) : ViewModelProvider.Facto
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T = when {
         modelClass.isAssignableFrom(HomeViewModel::class.java) ->
-            HomeViewModel(c.monthSession, c.savingsSession, c.budgetRollover, c.appScope)
+            HomeViewModel(c.monthSession, c.savingsSession, c.balanceSession, c.budgetRollover, c.appScope)
         modelClass.isAssignableFrom(TransactionsViewModel::class.java) ->
-            TransactionsViewModel(c.monthSession, c.savingsSession, c.recordTransactions, c.potActions, c.repository, c.repository, c.appScope)
+            TransactionsViewModel(c.monthSession, c.savingsSession, c.balanceSession, c.recordTransactions, c.potActions, c.repository, c.repository, c.appScope)
         modelClass.isAssignableFrom(WalletsViewModel::class.java) ->
-            WalletsViewModel(c.monthSession, c.savingsSession, c.repository, c.updateWallet, c.appScope)
+            WalletsViewModel(c.monthSession, c.savingsSession, c.balanceSession, c.repository, c.updateWallet, c.appScope)
         modelClass.isAssignableFrom(CategoriesViewModel::class.java) ->
             CategoriesViewModel(c.monthSession, c.repository, c.appScope)
         modelClass.isAssignableFrom(LoansViewModel::class.java) ->
@@ -29,7 +30,9 @@ class AppViewModelFactory(private val c: AppContainer) : ViewModelProvider.Facto
         modelClass.isAssignableFrom(SavingsViewModel::class.java) ->
             SavingsViewModel(c.monthSession, c.savingsSession, c.potActions, c.appScope)
         modelClass.isAssignableFrom(StatisticsViewModel::class.java) ->
-            StatisticsViewModel(c.monthSession, c.savingsSession, c.repository)
+            StatisticsViewModel(c.monthSession, c.savingsSession, c.balanceSession, c.repository)
+        modelClass.isAssignableFrom(WalletHistoryViewModel::class.java) ->
+            WalletHistoryViewModel(c.monthSession, c.balanceSession, c.manageBalanceHistory, c.appScope)
         modelClass.isAssignableFrom(BackupViewModel::class.java) ->
             BackupViewModel(c.monthSession, c.backupService, c.events)
         modelClass.isAssignableFrom(SettingsViewModel::class.java) ->

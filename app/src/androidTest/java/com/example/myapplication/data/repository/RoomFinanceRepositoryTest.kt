@@ -208,4 +208,46 @@ class RoomFinanceRepositoryTest {
         assertEquals(22.0, top[1].total, 0.001)
         assertEquals(2, top[1].count)
     }
+
+    @Test
+    fun balanceTimeline_reportsTheGapBetweenCheckpoints() = runBlocking {
+        repo.insertTransaction(
+            Transaction(
+                id = "i1", amount = 50.0, note = "", dateTimestamp = millis(2026, 2, 10), categoryId = "c",
+                walletId = "A", type = TransactionType.INCOME
+            )
+        )
+        repo.setBalanceCheckpoint("A", "2026-03", 500.0)
+        val gap = repo.getBalanceTimeline().first().gaps().single { it.walletId == "A" }
+        // 100 at the start of January + 50 recorded = 150, but March is asserted as 500.
+        assertEquals(350.0, gap.amount, 0.001)
+        assertEquals(YearMonth.of(2026, 1), gap.from)
+        assertEquals(YearMonth.of(2026, 3), gap.to)
+    }
+
+    @Test
+    fun settlingAGap_closesItAndKeepsTheBalanceAfterTheCheckpoint() = runBlocking {
+        repo.setBalanceCheckpoint("A", "2026-03", 500.0)
+        val before = repo.getBalanceTimeline().first().gaps().single { it.walletId == "A" }
+
+        repo.insertTransaction(com.example.myapplication.data.balance.planGapSettlement(before))
+
+        assertEquals(emptyList<com.example.myapplication.data.balance.BalanceGap>(), repo.getBalanceTimeline().first().gaps())
+        assertEquals(500.0, opening("A", "2026-03"), 0.001)
+        assertEquals(500.0, opening("A", "2026-06"), 0.001)
+        // The adjustment sits in February, inside the period it settles.
+        assertEquals(100.0 + before.amount, opening("A", "2026-03") - 0.0, 0.001)
+    }
+
+    @Test
+    fun enteringHistoryBeforeTheFirstCheckpoint_neverMovesTodaysBalance() = runBlocking {
+        val today = opening("A", "2026-06")
+        repo.insertTransaction(
+            Transaction(
+                id = "old", amount = 999.0, note = "", dateTimestamp = millis(2025, 5, 3), categoryId = "c",
+                walletId = "A", type = TransactionType.EXPENSE
+            )
+        )
+        assertEquals(today, opening("A", "2026-06"), 0.0)
+    }
 }

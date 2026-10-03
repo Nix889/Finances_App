@@ -11,7 +11,9 @@ import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.repository.CatalogRepository
 import com.example.myapplication.data.repository.TransactionRepository
 import com.example.myapplication.data.savings.PotEntryPlan
+import com.example.myapplication.data.balance.BalanceTimeline
 import com.example.myapplication.domain.AppScope
+import com.example.myapplication.domain.BalanceSession
 import com.example.myapplication.domain.MonthSession
 import com.example.myapplication.domain.PotActions
 import com.example.myapplication.domain.RecordTransactions
@@ -30,6 +32,7 @@ import kotlinx.coroutines.flow.stateIn
 class TransactionsViewModel(
     private val month: MonthSession,
     savings: SavingsSession,
+    balance: BalanceSession,
     private val record: RecordTransactions,
     private val pots: PotActions,
     private val transactions: TransactionRepository,
@@ -43,6 +46,9 @@ class TransactionsViewModel(
     val savingEntries: StateFlow<List<SavingEntry>> = savings.entries
     val potBalances: StateFlow<Map<String, Double>> = savings.potBalances
     val walletReserved: StateFlow<Map<String, Double>> = savings.walletReserved
+
+    /** Balance checkpoints; the entry form hints when a date is before a wallet's first one. */
+    val balanceTimeline: StateFlow<BalanceTimeline> = balance.timeline
 
     fun changeMonth(monthYear: String) = month.changeMonth(monthYear)
 

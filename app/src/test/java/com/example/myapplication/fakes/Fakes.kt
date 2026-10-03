@@ -124,6 +124,10 @@ class FakeWalletRepository : WalletRepository {
     val updated = mutableListOf<Wallet>()
     val deleted = mutableListOf<Pair<String, Boolean>>()
     val potsByWallet = mutableMapOf<String, List<SavingPot>>()
+    val timeline = kotlinx.coroutines.flow.MutableStateFlow(com.example.myapplication.data.balance.BalanceTimeline())
+    val checkpointCalls = mutableListOf<Triple<String, String, Double>>()
+    val removedCheckpoints = mutableListOf<Pair<String, String>>()
+    var removeResult = true
 
     override suspend fun seedInitialData(
         wallets: List<Wallet>, categories: List<Category>, persons: List<Person>, initialBalances: Map<String, Double>
@@ -134,8 +138,15 @@ class FakeWalletRepository : WalletRepository {
         updated += wallet
     }
 
-    override suspend fun setBalanceCheckpoint(walletId: String, monthYear: String, balance: Double) = Unit
-    override suspend fun removeBalanceCheckpoint(walletId: String, monthYear: String): Boolean = true
+    override suspend fun setBalanceCheckpoint(walletId: String, monthYear: String, balance: Double) {
+        checkpointCalls += Triple(walletId, monthYear, balance)
+    }
+    override suspend fun removeBalanceCheckpoint(walletId: String, monthYear: String): Boolean {
+        removedCheckpoints += walletId to monthYear
+        return removeResult
+    }
+
+    override fun getBalanceTimeline(): Flow<com.example.myapplication.data.balance.BalanceTimeline> = timeline
     override suspend fun getWalletTransactionCount(walletId: String): Int = 0
     override suspend fun deleteWallet(walletId: String, alsoDeleteTransactions: Boolean) {
         deleted += walletId to alsoDeleteTransactions

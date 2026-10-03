@@ -91,6 +91,10 @@ fun TransactionEntryScreen(
     transactionId: String? = null,
     /** When set, creates a *new* transaction prefilled from this one (date = now). */
     duplicateId: String? = null,
+    /** History mode: new drafts start on this wallet ... */
+    presetWalletId: String? = null,
+    /** ... and in this month ("yyyy-MM"), so old transactions can be entered in a row. */
+    presetMonth: String? = null,
     onNavigateBack: () -> Unit
 ) {
     val isEditing = transactionId != null
@@ -116,7 +120,19 @@ fun TransactionEntryScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val settings = LocalAppSettings.current
     val defaults = remember { EntryDefaults(context) }
-    fun newDraft() = TransactionDraft(initialType = defaults.lastType, initialWalletId = defaults.lastWalletId)
+    // History mode: last day of the preset month at noon (never in the future).
+    val presetTimestamp = remember(presetMonth) {
+        presetMonth?.let { m ->
+            runCatching {
+                YearMonth.parse(m).atEndOfMonth().atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            }.getOrNull()?.coerceAtMost(System.currentTimeMillis())
+        }
+    }
+    fun newDraft(dateFrom: Long? = null) = TransactionDraft(
+        initialType = defaults.lastType,
+        initialWalletId = presetWalletId ?: defaults.lastWalletId,
+        initialTimestamp = dateFrom ?: presetTimestamp ?: System.currentTimeMillis()
+    )
 
     // Drafts survive rotation and process death (rememberSaveable + custom saver). When editing or
     // duplicating, the first draft is filled from the loaded transaction exactly once.
@@ -219,7 +235,8 @@ fun TransactionEntryScreen(
         val (tx, plan) = buildTransaction(draft, null)
         viewModel.addTransactions(listOf(tx), mapOf(tx.id to plan))
         defaults.remember(draft.walletId, draft.type)
-        drafts[page] = newDraft()
+        // Entering old transactions: the next one starts on the same date.
+        drafts[page] = newDraft(if (presetMonth != null) draft.dateTimestamp else null)
         stripOffsetPx = 0f
     }
 
@@ -233,7 +250,7 @@ fun TransactionEntryScreen(
 
     val onSelectPage: (Int) -> Unit = { page -> scope.launch { pagerState.animateScrollToPage(page) } }
     val onAddDraft = {
-        drafts.add(newDraft())
+        drafts.add(newDraft(if (presetMonth != null) drafts.lastOrNull()?.dateTimestamp else null))
         scope.launch { pagerState.animateScrollToPage(drafts.size - 1) }
         Unit
     }
@@ -260,6 +277,7 @@ fun TransactionEntryScreen(
                         isEditing -> "Edit Transaction"
                         duplicateId != null && drafts.size == 1 -> "Duplicate Transaction"
                         drafts.size > 1 -> "Transactions (${pagerState.currentPage + 1}/${drafts.size})"
+                        presetMonth != null -> "Add history"
                         else -> "New Transaction"
                     },
                     style = MaterialTheme.typography.titleLarge,
@@ -309,24 +327,42 @@ fun TransactionEntryScreen(
         val hint = drafts.getOrNull(if (isEditing) 0 else pagerState.currentPage)?.firstProblem
 
         // The pager of forms. In the rail layout the amount lives in the rail, not above the fields.
+        // A draft dated before its wallet's first balance checkpoint cannot move the balance shown today.
+        val balanceTimeline by viewModel.balanceTimeline.collectAsState()
+        val beforeFirstCheckpoint: YearMonth? = currentDraft?.let { draft ->
+            val first = balanceTimeline.firstCheckpointMonth(draft.walletId)
+            val month = YearMonth.from(java.time.Instant.ofEpochMilli(draft.dateTimestamp).atZone(java.time.ZoneId.systemDefault()))
+            first?.takeIf { month < it }
+        }
+
         val formPager: @Composable (Modifier) -> Unit = { pagerModifier ->
-            HorizontalPager(
-                state = pagerState,
-                modifier = pagerModifier
-            ) { page ->
-                val draft = drafts.getOrNull(page) ?: return@HorizontalPager
-                // key(draft): a replaced draft (Save & new) must not inherit the old form's state.
-                key(draft) {
-                    TransactionFormContent(
-                        draft = draft,
-                        viewModel = viewModel,
-                        keypadVisible = keypadShown,
-                        onAmountClick = ::openKeypad,
-                        onTextInputFocused = { if (!keypadAlwaysOn) keypadVisible = false },
-                        modifier = Modifier.fillMaxSize(),
-                        original = original,
-                        showAmount = !rail
+            Column(pagerModifier) {
+                beforeFirstCheckpoint?.let { first ->
+                    Text(
+                        "Dated before $first, the start of this wallet's recorded balance: it won't change your current balance.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
                     )
+                }
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                ) { page ->
+                    val draft = drafts.getOrNull(page) ?: return@HorizontalPager
+                    // key(draft): a replaced draft (Save & new) must not inherit the old form's state.
+                    key(draft) {
+                        TransactionFormContent(
+                            draft = draft,
+                            viewModel = viewModel,
+                            keypadVisible = keypadShown,
+                            onAmountClick = ::openKeypad,
+                            onTextInputFocused = { if (!keypadAlwaysOn) keypadVisible = false },
+                            modifier = Modifier.fillMaxSize(),
+                            original = original,
+                            showAmount = !rail
+                        )
+                    }
                 }
             }
         }

@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.example.myapplication.data.backup.BackupBundle
 import com.example.myapplication.data.backup.normalized
 import com.example.myapplication.data.backup.normalizeLegacyTransfer
+import com.example.myapplication.data.balance.BalanceTimeline
 import com.example.myapplication.data.balance.WalletMonthDelta
 import com.example.myapplication.data.balance.balanceGaps
 import com.example.myapplication.data.balance.gapsEntering
@@ -114,6 +115,11 @@ class RoomFinanceRepository(
             bundle.savingCategoryBudgets.forEach { dao.insertSavingCategoryBudget(it) }
         }
     }
+
+    override fun getBalanceTimeline(): Flow<BalanceTimeline> =
+        combine(dao.getAllWalletConfigs(), dao.getWalletMonthDeltas()) { checkpoints, deltas ->
+            BalanceTimeline(checkpoints, deltas.map { it.copy(delta = it.delta.round()) })
+        }
 
     override fun getRecentCategoryIds(type: TransactionType, cutoff: Long, limit: Int): Flow<List<String>> =
         dao.getRecentCategoryIds(type, cutoff, limit)

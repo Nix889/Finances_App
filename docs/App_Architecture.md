@@ -75,6 +75,12 @@ Adding (single or batch), editing and duplicating share one screen, `Transaction
 ### Balance rule
 The wallet balance effect of a transaction is defined once: `signedEffect` in `data/balance/WalletBalances.kt`, mirrored by the SQL in `FinanceDao#getWalletMonthDeltas` (`WALLET_MONTH_DELTAS_SQL`) and `MonthlyData.walletBalances`. Income, loan taken and adjustment add; expense, loan given and the source side of a transfer subtract; a transfer adds to its `toWalletId`. Change all three together. `getMonthlyData` combines the checkpoints with these monthly nets (`openingBalances`, `balanceGaps`), so there is no chain to recalculate.
 
+### Balance history (legacy transactions)
+`WalletHistoryScreen` (route `wallet_history/{walletId}`, opened from the wallet card or the Home card) is the one place to manage a wallet's checkpoints. It is built on `BalanceTimeline` (`data/balance/BalanceTimeline.kt`, emitted by `WalletRepository.getBalanceTimeline()` and shared through `BalanceSession`):
+- **Add a starting balance for any month** ("on 1 Jan 2025 this wallet held X"), edit one, or remove one (never the last). A checkpoint before the first one cannot change today's balance; a later one can, so the screen first shows the resulting current balance (`checkpointImpact`) and asks to confirm.
+- **Enter old transactions** with the regular batch entry screen: the hub opens `transaction_entry?walletId=..&month=..`, which presets the wallet and the date (last day of that month) and keeps the date on "Save & new". Because the later checkpoint pins every balance after it, history entered before it never moves today's balance; the entry form says so when a draft is dated before the wallet's first checkpoint.
+- **Untracked differences** (`BalanceGap`) are shown per period: opening, recorded net, what that explains, what the next checkpoint says. "Settle as adjustment" records an `ADJUSTMENT` of the signed gap dated the last instant of the month before the later checkpoint (`planGapSettlement`), which closes the gap and is excluded from income, expense and the savings rate; Undo deletes it. Unsettled gaps also show as a badge on the wallet card, a card on Home and a footnote on Statistics.
+
 On upgrade to schema v14 the old derived month rows were reduced to checkpoints without changing any displayed balance (`MIGRATION_13_14`, log tag `BalanceMigration`); backup format v4 stores checkpoints, and older files are reduced on restore (`BackupBundle.normalized`).
 
 ### Dashboard and statistics

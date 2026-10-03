@@ -446,6 +446,7 @@ fun MainApp(
                         onNavigateToWallets = { navController.navigate(Screen.WalletManagement.route) },
                         onNavigateToTransaction = { navController.navigate(Screen.TransactionEntry.route) },
                         onNavigateToStatistics = { navController.navigate(Screen.Statistics.route) },
+                        onOpenWalletHistory = { id -> navController.navigate(Screen.WalletHistory.forWallet(id)) },
                         onOpenDrawer = { scope.launch { drawerState.open() } }
                     )
                 }
@@ -461,6 +462,16 @@ fun MainApp(
                             type = NavType.StringType
                             nullable = true
                             defaultValue = null
+                        },
+                        navArgument(Screen.TransactionEntry.ARG_WALLET_ID) {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        },
+                        navArgument(Screen.TransactionEntry.ARG_MONTH) {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
                         }
                     )
                 ) { backStackEntry ->
@@ -468,6 +479,8 @@ fun MainApp(
                         viewModel = viewModel(factory = viewModelFactory),
                         transactionId = backStackEntry.arguments?.getString(Screen.TransactionEntry.ARG_ID),
                         duplicateId = backStackEntry.arguments?.getString(Screen.TransactionEntry.ARG_DUPLICATE_ID),
+                        presetWalletId = backStackEntry.arguments?.getString(Screen.TransactionEntry.ARG_WALLET_ID),
+                        presetMonth = backStackEntry.arguments?.getString(Screen.TransactionEntry.ARG_MONTH),
                         onNavigateBack = { navController.popBackStack() }
                     )
                 }
@@ -484,7 +497,19 @@ fun MainApp(
                 composable(Screen.WalletManagement.route) {
                     WalletManagementScreen(
                         viewModel = viewModel(factory = viewModelFactory),
-                        onOpenDrawer = { scope.launch { drawerState.open() } }
+                        onOpenDrawer = { scope.launch { drawerState.open() } },
+                        onOpenHistory = { id -> navController.navigate(Screen.WalletHistory.forWallet(id)) }
+                    )
+                }
+                composable(
+                    route = Screen.WalletHistory.route,
+                    arguments = listOf(navArgument(Screen.WalletHistory.ARG_WALLET_ID) { type = NavType.StringType })
+                ) { backStackEntry ->
+                    WalletHistoryScreen(
+                        walletId = backStackEntry.arguments?.getString(Screen.WalletHistory.ARG_WALLET_ID).orEmpty(),
+                        viewModel = viewModel(factory = viewModelFactory),
+                        onNavigateBack = { navController.popBackStack() },
+                        onAddTransactions = { id, month -> navController.navigate(Screen.TransactionEntry.history(id, month)) }
                     )
                 }
                 composable(Screen.CategoryManagement.route) {
