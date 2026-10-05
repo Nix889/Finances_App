@@ -75,6 +75,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.moshi.kotlin)
     implementation(libs.androidx.biometric)
+    implementation(libs.androidx.fragment)
     implementation(libs.vico.compose.m3)
     implementation(libs.androidx.profileinstaller)
     testImplementation(libs.junit)
@@ -92,3 +93,27 @@ dependencies {
     "ksp"(libs.androidx.room.compiler)
     "ksp"(libs.moshi.kotlin.codegen)
 }
+// Compose artifacts are compiled against the compile classpath but run on the runtime classpath. A library such as
+// Vico can raise the runtime version (through its own BOM) above what the code was compiled against, which crashes
+// with NoSuchMethodError on the device. Fail the build when the two disagree.
+val verifyComposeVersionAlignment by tasks.registering {
+    val compileConfig = configurations.named("debugCompileClasspath")
+    val runtimeConfig = configurations.named("debugRuntimeClasspath")
+    doLast {
+        fun composeVersions(configuration: Configuration): Map<String, String> =
+            configuration.incoming.resolutionResult.allComponents
+                .mapNotNull { it.moduleVersion }
+                .filter { it.group.startsWith("androidx.compose") }
+                .associate { "${it.group}:${it.name.removeSuffix("-android")}" to it.version }
+
+        val compiled = composeVersions(compileConfig.get())
+        val running = composeVersions(runtimeConfig.get())
+        val mismatches = compiled.filter { (key, version) -> running[key]?.let { it != version } == true }
+        check(mismatches.isEmpty()) {
+            "Compose compile/runtime versions differ (compile -> runtime): " +
+                mismatches.entries.joinToString { "${it.key} ${it.value} -> ${running[it.key]}" } +
+                ". Raise the Compose BOM in gradle/libs.versions.toml."
+        }
+    }
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(verifyComposeVersionAlignment) }

@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +53,10 @@ internal fun compactAmount(value: Double): String {
 
 private fun trim(v: Double): String = if (v >= 100 || v % 1.0 == 0.0) v.toLong().toString() else String.format(java.util.Locale.US, "%.1f", v)
 
+/** Vico rejects empty axis labels, and during a quick period change the model and the labels can briefly disagree. */
+private fun axisLabel(labels: List<String>, x: Double): String =
+    labels.getOrNull(x.toInt())?.takeIf { it.isNotEmpty() } ?: " "
+
 private val CHART_HEIGHT = 200.dp
 
 /** One coloured square plus a label, for chart legends. */
@@ -79,32 +84,34 @@ fun MonthlyColumnChart(
     modifier: Modifier = Modifier
 ) {
     if (labels.isEmpty() || first.isEmpty()) return
-    val producer = remember { CartesianChartModelProducer() }
-    LaunchedEffect(first, second) {
-        producer.runTransaction {
-            columnSeries {
-                series(first)
-                if (second != null) series(second)
+    key(labels) {
+        val producer = remember { CartesianChartModelProducer() }
+        LaunchedEffect(first, second) {
+            producer.runTransaction {
+                columnSeries {
+                    series(first)
+                    if (second != null) series(second)
+                }
             }
         }
-    }
-    val firstColumn = rememberLineComponent(fill = fill(firstColor), thickness = if (second != null) 8.dp else 14.dp)
-    val secondColumn = rememberLineComponent(fill = fill(secondColor), thickness = 8.dp)
-    val columns = if (second != null) listOf(firstColumn, secondColumn) else listOf(firstColumn)
-    CartesianChartHost(
-        chart = rememberCartesianChart(
-            rememberColumnCartesianLayer(columnProvider = ColumnCartesianLayer.ColumnProvider.series(columns)),
-            startAxis = if (isPrivacyMode) null else VerticalAxis.rememberStart(
-                valueFormatter = CartesianValueFormatter { _, value, _ -> compactAmount(value) }
+        val firstColumn = rememberLineComponent(fill = fill(firstColor), thickness = if (second != null) 8.dp else 14.dp)
+        val secondColumn = rememberLineComponent(fill = fill(secondColor), thickness = 8.dp)
+        val columns = if (second != null) listOf(firstColumn, secondColumn) else listOf(firstColumn)
+        CartesianChartHost(
+            chart = rememberCartesianChart(
+                rememberColumnCartesianLayer(columnProvider = ColumnCartesianLayer.ColumnProvider.series(columns)),
+                startAxis = if (isPrivacyMode) null else VerticalAxis.rememberStart(
+                    valueFormatter = CartesianValueFormatter { _, value, _ -> compactAmount(value) }
+                ),
+                bottomAxis = HorizontalAxis.rememberBottom(
+                    valueFormatter = CartesianValueFormatter { _, x, _ -> axisLabel(labels, x) },
+                    itemPlacer = HorizontalAxis.ItemPlacer.aligned(spacing = { if (labels.size > 8) 2 else 1 })
+                )
             ),
-            bottomAxis = HorizontalAxis.rememberBottom(
-                valueFormatter = CartesianValueFormatter { _, x, _ -> labels.getOrElse(x.toInt()) { "" } },
-                itemPlacer = HorizontalAxis.ItemPlacer.aligned(spacing = { if (labels.size > 8) 2 else 1 })
-            )
-        ),
-        modelProducer = producer,
-        modifier = modifier.fillMaxWidth().height(CHART_HEIGHT).semantics { this.contentDescription = contentDescription }
-    )
+            modelProducer = producer,
+            modifier = modifier.fillMaxWidth().height(CHART_HEIGHT).semantics { this.contentDescription = contentDescription }
+        )
+    }
 }
 
 /**
@@ -131,28 +138,30 @@ fun TrendLineChart(
         )
         return
     }
-    val producer = remember { CartesianChartModelProducer() }
-    LaunchedEffect(values) {
-        producer.runTransaction {
-            lineSeries { series(points.map { it.first }, points.map { it.second }) }
+    key(labels) {
+        val producer = remember { CartesianChartModelProducer() }
+        LaunchedEffect(values) {
+            producer.runTransaction {
+                lineSeries { series(points.map { it.first }, points.map { it.second }) }
+            }
         }
-    }
-    CartesianChartHost(
-        chart = rememberCartesianChart(
-            rememberLineCartesianLayer(
-                lineProvider = LineCartesianLayer.LineProvider.series(
-                    LineCartesianLayer.rememberLine(fill = LineCartesianLayer.LineFill.single(fill(color)))
+        CartesianChartHost(
+            chart = rememberCartesianChart(
+                rememberLineCartesianLayer(
+                    lineProvider = LineCartesianLayer.LineProvider.series(
+                        LineCartesianLayer.rememberLine(fill = LineCartesianLayer.LineFill.single(fill(color)))
+                    )
+                ),
+                startAxis = if (isPrivacyMode) null else VerticalAxis.rememberStart(
+                    valueFormatter = CartesianValueFormatter { _, value, _ -> valueLabel(value) }
+                ),
+                bottomAxis = HorizontalAxis.rememberBottom(
+                    valueFormatter = CartesianValueFormatter { _, x, _ -> axisLabel(labels, x) },
+                    itemPlacer = HorizontalAxis.ItemPlacer.aligned(spacing = { if (labels.size > 8) 2 else 1 })
                 )
             ),
-            startAxis = if (isPrivacyMode) null else VerticalAxis.rememberStart(
-                valueFormatter = CartesianValueFormatter { _, value, _ -> valueLabel(value) }
-            ),
-            bottomAxis = HorizontalAxis.rememberBottom(
-                valueFormatter = CartesianValueFormatter { _, x, _ -> labels.getOrElse(x.toInt()) { "" } },
-                itemPlacer = HorizontalAxis.ItemPlacer.aligned(spacing = { if (labels.size > 8) 2 else 1 })
-            )
-        ),
-        modelProducer = producer,
-        modifier = modifier.fillMaxWidth().height(CHART_HEIGHT).semantics { this.contentDescription = contentDescription }
-    )
+            modelProducer = producer,
+            modifier = modifier.fillMaxWidth().height(CHART_HEIGHT).semantics { this.contentDescription = contentDescription }
+        )
+    }
 }
