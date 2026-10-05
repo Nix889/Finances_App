@@ -148,11 +148,4 @@ class PotActionsTest {
         assertTrue(s.log.items.isEmpty())
     }
 
-    @Test
-    fun `start fresh resets and tells the user`() = runTest {
-        val s = Setup(backgroundScope, this, now)
-        s.actions.startFresh()
-        assertEquals(1, s.repo.startFreshCalls)
-        assertEquals("Savings reset. Create your first pot.", s.log.messages.single())
-    }
 }

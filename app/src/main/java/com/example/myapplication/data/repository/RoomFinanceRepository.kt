@@ -50,7 +50,6 @@ class RoomFinanceRepository(
     override suspend fun getSavingPotBalance(potId: String): Double = dao.getSavingPotBalance(potId)
     override suspend fun getSavingPotsForWallet(walletId: String): List<SavingPot> = dao.getSavingPotsForWallet(walletId)
     override suspend fun setWalletSavings(walletId: String, isSavings: Boolean) = dao.setWalletSavings(walletId, isSavings)
-    override fun legacySavingRowCount(): Flow<Int> = dao.countLegacySavingRows()
 
     override fun getRecurringRules(): Flow<List<RecurringRule>> = dao.getRecurringRules()
     override fun getRecurringOccurrences(): Flow<List<RecurringOccurrence>> = dao.getRecurringOccurrences()
@@ -66,15 +65,6 @@ class RoomFinanceRepository(
         }
     }
 
-    override suspend fun startFreshSavings() {
-        db.withTransaction {
-            dao.clearTransactionGoalLinks()
-            dao.clearSavingCategoryBudgets()
-            dao.clearMonthlySavingTargets()
-            dao.clearSavingGoals()
-            dao.clearSavingCategories()
-        }
-    }
 
     override suspend fun readBackup(currencyCode: String): BackupBundle = db.withTransaction {
         BackupBundle(
@@ -85,12 +75,8 @@ class RoomFinanceRepository(
             categories = dao.snapshotCategories(),
             subcategories = dao.snapshotSubcategories(),
             persons = dao.snapshotPersons(),
-            savingGoals = dao.snapshotSavingGoals(),
             categoryBudgets = dao.snapshotCategoryBudgets(),
             subcategoryBudgets = dao.snapshotSubcategoryBudgets(),
-            monthlySavingTargets = dao.snapshotMonthlySavingTargets(),
-            savingCategories = dao.snapshotSavingCategories(),
-            savingCategoryBudgets = dao.snapshotSavingCategoryBudgets(),
             savingPots = dao.snapshotSavingPots(),
             savingEntries = dao.snapshotSavingEntries(),
             recurringRules = dao.snapshotRecurringRules(),
@@ -110,10 +96,6 @@ class RoomFinanceRepository(
             dao.clearWalletConfigs()
             dao.clearCategoryBudgets()
             dao.clearSubcategoryBudgets()
-            dao.clearMonthlySavingTargets()
-            dao.clearSavingCategoryBudgets()
-            dao.clearSavingGoals()
-            dao.clearSavingCategories()
             dao.clearSubcategories()
             dao.clearCategories()
             dao.clearPersons()
@@ -123,8 +105,6 @@ class RoomFinanceRepository(
             bundle.categories.forEach { dao.insertCategory(it) }
             bundle.subcategories.forEach { dao.insertSubcategory(it) }
             bundle.persons.forEach { dao.insertPerson(it) }
-            bundle.savingCategories.forEach { dao.insertSavingCategory(it) }
-            bundle.savingGoals.forEach { dao.insertSavingGoal(it) }
             bundle.savingPots.forEach { dao.insertSavingPot(it) }
             bundle.savingEntries.forEach { dao.insertSavingEntry(it) }
             bundle.recurringRules.forEach { dao.insertRecurringRule(it) }
@@ -133,8 +113,6 @@ class RoomFinanceRepository(
             bundle.transactions.forEach { dao.insertTransaction(it.normalizeLegacyTransfer()) }
             bundle.categoryBudgets.forEach { dao.insertBudget(it) }
             bundle.subcategoryBudgets.forEach { dao.insertSubcategoryBudget(it) }
-            bundle.monthlySavingTargets.forEach { dao.insertMonthlySavingTarget(it) }
-            bundle.savingCategoryBudgets.forEach { dao.insertSavingCategoryBudget(it) }
         }
     }
 

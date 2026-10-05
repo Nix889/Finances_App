@@ -6,7 +6,6 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.myapplication.data.local.AppDatabase
 import com.example.myapplication.data.model.SavingEntry
-import com.example.myapplication.data.model.SavingGoal
 import com.example.myapplication.data.model.SavingPot
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.TransactionType
@@ -66,22 +65,6 @@ class SavingsRepositoryTest {
         assertEquals(listOf("e2"), repo.getSavingEntries().first().map { it.id })
     }
 
-    @Test
-    fun startFreshClearsLegacySavingsAndGoalLinksButKeepsTransactions() = runBlocking {
-        db.financeDao().insertSavingGoal(SavingGoal(id = "g1", name = "Old", targetAmount = 100.0))
-        repo.insertTransaction(
-            Transaction(
-                id = "t1", amount = 10.0, note = "", dateTimestamp = 1_767_225_600_000L, categoryId = "c",
-                walletId = "S", type = TransactionType.EXPENSE, savingPotId = "g1"
-            )
-        )
-        assertEquals(true, repo.legacySavingRowCount().first() > 0)
-        repo.startFreshSavings()
-        assertEquals(0, repo.legacySavingRowCount().first())
-        val tx = db.financeDao().getTransactionById("t1")!!
-        assertNull(tx.savingPotId)
-        assertEquals(10.0, tx.amount, 0.0)
-    }
 
     @Test
     fun backupRoundTripKeepsPotsAndEntries() = runBlocking {

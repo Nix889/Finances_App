@@ -98,7 +98,7 @@ Each keystroke re-runs, on the main thread, a filter over all month transactions
 ## 3. Things verified as fine
 - Recomposition: all new composables skippable; draft/transaction/filter classes stable.
 - `HorizontalPager` composes only the current page (default `beyondViewportPageCount = 0`).
-- Existing indices cover the hot `transactions` filters (`monthYear`, `walletId`, `categoryId`, `savingGoalId`...); `wallet_monthly_configs` primary key `(walletId, monthYear)` covers the chain lookups.
+- Existing indices cover the hot `transactions` filters (`monthYear`, `walletId`, `categoryId`, `savingPotId`...); `wallet_monthly_configs` primary key `(walletId, monthYear)` covers the chain lookups.
 - DB access is on Room's executors; no blocking DB calls found on the main thread.
 - `LazyColumn` uses stable keys for rows and sticky headers.
 
@@ -143,7 +143,7 @@ composeCompiler {
 | #2 re-emission | Done: `debounce(40)` on the combined monthly flow; fewer config writes comes from #1 |
 | #3 recent categories | Done: one aggregate query, shared flow per type in the ViewModel |
 | #4 layout churn | **Not changed.** A translation-based strip could not be verified without a device and risks visual regressions; the current resize-based strip is kept. Re-evaluate with `adb shell dumpsys gfxinfo` on the `benchmark` build |
-| #5 tooling | Done in part: `benchmark` build type and a debug-only SQL statement counter (`DbStats`, `adb logcat -s DbStats`). No baseline profile/macrobenchmark module (not selected) |
+| #5 tooling | Done in part: `benchmark` build type, a debug-only SQL statement counter (`DbStats`, `adb logcat -s DbStats`) and a hand-written baseline profile (`app/src/main/baseline-prof.txt`, `profileinstaller`). No generator/macrobenchmark module: the baseline-profile Gradle plugin does not support AGP 9 yet |
 | #6 first-open | Done: lazy icon map, hoisted date formatters, one hoisted row menu. `EntryDefaults` needs no change (`finance_prefs` is already loaded asynchronously by `getSharedPreferences` in `onCreate`) |
 | #7 list search | Done: lowercase search index built on `Dispatchers.Default`, 150 ms debounce |
 | #8 repeated work | Done: cached per-wallet balances in `MonthlyData`, `derivedStateOf` for `TransactionDraft.evaluatedAmount` |

@@ -6,7 +6,7 @@ Use this map to find the specific files that control the features you want to mo
 
 | Feature | UI Screen (Compose) | Logic (ViewModel / Repository) |
 | :--- | :--- | :--- |
-| **Home Dashboard** | `ui/screen/HomeScreen.kt` (hero, strip, alerts, quick add, savings, wallet carousel, recent) | `HomeViewModel` (state = `HomeReport` from `data/home/HomeReport.kt`; `reserveSuggested`, budget prompt via `domain/BudgetRollover.kt`) |
+| **Home Dashboard** | `ui/screen/HomeScreen.kt` (two columns when wide via `ui/components/Adaptive.kt`; hero, strip, alerts, quick add, savings, wallet carousel, recent) | `HomeViewModel` (state = `HomeReport` from `data/home/HomeReport.kt`; `reserveSuggested`, budget prompt via `domain/BudgetRollover.kt`) |
 | **Transactions List** | `ui/screen/TransactionListScreen.kt`, `ui/screen/TransactionFilterSheet.kt` | `TransactionsViewModel` (`monthlyData`, `deleteTransaction`) |
 | **Adding Transactions** | `ui/screen/TransactionEntryScreen.kt` (create, batch and edit; routes in `ui/navigation/Screen.kt`), form in `ui/screen/TransactionFormContent.kt`, keypad in `ui/components/NumericKeypad.kt` | `TransactionsViewModel#addTransactions` (batch), `updateTransaction`, `deleteTransaction` (all emit undo events), `recentCategoryIds` |
 | **Transfers** | Transaction entry (TRANSFER type, `toWalletId`) | `TransactionsViewModel#addTransactions` -> `domain/RecordTransactions.kt` |
@@ -18,7 +18,7 @@ Use this map to find the specific files that control the features you want to mo
 | **Categories, Subcategories & Budgets** | `ui/screen/CategoryManagementScreen.kt` | `CategoriesViewModel` (`updateCategoryBudget`, `addSubcategory`, `updateSubcategoryBudget`) |
 | **Monthly budget carry-over prompt** | `ui/components/MonthlyBudgetConfirmationDialog.kt` | `HomeViewModel` (`checkMonthlyBudgetConfirmation`, `confirmMonthlyBudget`, `dismissBudgetConfirmation`) -> `domain/BudgetRollover.kt` |
 | **Setup Wizard** (2 steps: wallets, categories) | `ui/screen/SetupWizardScreen.kt` | `WalletsViewModel#seedInitialData` |
-| **Savings (pots)** | `ui/screen/SavingGoalsScreen.kt`, `ui/screen/SavingsRedesignIntro.kt`, pot controls in `ui/screen/TransactionFormContent.kt` (`PotLinkSection`) | `SavingsViewModel` (`savePot`, `allocateToPot`, `withdrawFromPot`, `archivePot`, `applySuggestions`, `plannedSavings`) via `domain/PotActions.kt`; rules in `data/savings/SavingsMath.kt` |
+| **Savings (pots)** | `ui/screen/SavingGoalsScreen.kt`, pot controls in `ui/screen/TransactionFormContent.kt` (`PotLinkSection`) | `SavingsViewModel` (`savePot`, `allocateToPot`, `withdrawFromPot`, `archivePot`, `applySuggestions`, `plannedSavings`) via `domain/PotActions.kt`; rules in `data/savings/SavingsMath.kt` |
 | **Settings** | `ui/screen/SettingsScreen.kt` | `SettingsViewModel`, `data/settings/*` |
 | **Backup / export / import** | `ui/screen/SettingsScreen.kt` (Data section) | `data/backup/BackupBundle.kt`, `BackupViewModel` -> `domain/BackupService.kt` (`createBackupJson`, `createCsv`, `restoreFromText`) |
 | **App lock** | `ui/screen/PatternLockScreen.kt`, `MainActivity.kt` | `util/PatternSecurity.kt`, `util/BiometricAuth.kt` |
@@ -53,12 +53,12 @@ These files provide "helper" functions used across the whole app:
 ---
 
 ## 3. Data Storage (The "Brain")
-- **Database Definition**: `data/local/AppDatabase.kt` (version 15, schemas exported to `app/schemas/`)
+- **Database Definition**: `data/local/AppDatabase.kt` (version 16, schemas exported to `app/schemas/`)
 - **Migrations**: `data/local/Migrations.kt`. Add a new `Migration` and append it to `ALL_MIGRATIONS` on every schema bump.
 - **Models**: `data/model/*.kt` (`MonthlyData.kt` holds the derived-balance logic).
 - **Statistics rules**: `data/stats/Period.kt`, `StatRow.kt`, `StatsCalculators.kt` (see `docs/App_Architecture.md` section 8); SQL aggregates `getStatRows` / `getTopConcepts` in `FinanceDao.kt`.
 - **Legacy transfers**: `data/backup/LegacyTransfers.kt` converts pre-v13 transfers (destination in `categoryId`) on restore/import.
 - **Legacy JSON import**: `data/repository/MigratingFinanceRepository.kt` wraps `RoomFinanceRepository` and does the one-time import of old JSON files.
-- **Tests**: unit - `MoneyTest`, `MonthlyDataTest`, `PatternSecurityTest`, `MathEvaluatorTest`, `AmountParserTest`, `ColorUtilsTest`, `HomeReportTest`, `HomeViewModelTest`, `PeriodPresetTest`, `BudgetForPeriodTest`, `StatisticsReportTest`, `StatisticsViewModelTest`, `BalanceTimelineTest`, `WalletBalancesTest`, `WalletBalancesDifferentialTest`, `PruneToCheckpointsTest`, `WalletBalancesTest`, `WalletBalancesDifferentialTest`, `PruneToCheckpointsTest`, `PeriodTest`, `StatRowTest`, `StatsCalculatorsTest`, `LegacyTransfersTest`, `TransactionDraftTest`, `BackupCodecTest`, `CurrencyConfigTest`, `SavingsMathTest`, `PotLinkTest`, `RecurringMathTest`, `RecurringTest`; instrumented (`app/src/androidTest`, need a device/emulator) - `RoomFinanceRepositoryTest` (in-memory Room), `SettingsRepositoryTest`, `SavingsRepositoryTest`, `MigrationTest`, `SavingsScreenTest`, `TransactionEntryScreenTest` (Compose, incl. focus, keypad size, landscape rail).
+- **Tests**: unit - `MoneyTest`, `MonthlyDataTest`, `PatternSecurityTest`, `MathEvaluatorTest`, `AmountParserTest`, `ColorUtilsTest`, `HomeReportTest`, `HomeViewModelTest`, `PeriodPresetTest`, `BudgetForPeriodTest`, `StatisticsReportTest`, `StatisticsViewModelTest`, `BalanceTimelineTest`, `WalletBalancesTest`, `WalletBalancesDifferentialTest`, `PruneToCheckpointsTest`, `WalletBalancesTest`, `WalletBalancesDifferentialTest`, `PruneToCheckpointsTest`, `PeriodTest`, `StatRowTest`, `StatsCalculatorsTest`, `LegacyTransfersTest`, `TransactionDraftTest`, `BackupCodecTest`, `CurrencyConfigTest`, `SavingsMathTest`, `PotLinkTest`, `RecurringMathTest`, `RecurringTest`, `AdaptiveTest`; instrumented (`app/src/androidTest`, need a device/emulator) - `RoomFinanceRepositoryTest` (in-memory Room), `SettingsRepositoryTest`, `SavingsRepositoryTest`, `MigrationTest`, `SavingsScreenTest`, `TransactionEntryScreenTest` (Compose, incl. focus, keypad size, landscape rail).
 - **SQL Queries**: `data/local/FinanceDao.kt` — Where the raw database commands live.
 - **Repository Implementation**: `data/repository/RoomFinanceRepository.kt` — Orchestrates how data is saved (including the "seed/roll forward" logic).

@@ -29,6 +29,13 @@ import androidx.navigation.compose.*
 import com.example.myapplication.data.local.AppDatabase
 import com.example.myapplication.data.settings.LocalAppSettings
 import com.example.myapplication.data.settings.ThemeMode
+import com.example.myapplication.ui.components.CenteredContent
+import com.example.myapplication.ui.components.ContentMaxWidthNarrow
+import com.example.myapplication.ui.components.ContentMaxWidthWide
+import com.example.myapplication.ui.components.isWide
+import com.example.myapplication.ui.components.rememberWindowWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.example.myapplication.ui.navigation.Screen
 import com.example.myapplication.ui.screen.*
 import com.example.myapplication.ui.theme.MyApplicationTheme
@@ -274,156 +281,29 @@ fun MainApp(
     val scope = rememberCoroutineScope()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
+    val wide = rememberWindowWidth().isWide
+    // Home (two columns) and the entry form (rail + keypad) use the whole width; everything else stays readable.
+    val contentMax = if (currentRoute == Screen.Home.route ||
+        currentRoute?.startsWith(Screen.TransactionEntry.route) == true
+    ) ContentMaxWidthWide else ContentMaxWidthNarrow
 
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet {
                 Spacer(Modifier.height(12.dp))
-                NavigationDrawerItem(
-                    icon = { Icon(Icons.Default.Dashboard, contentDescription = null) },
-                    label = { Text("Dashboard") },
-                    selected = currentRoute == Screen.Home.route,
-                    onClick = {
-                        navController.navigate(Screen.Home.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                        scope.launch { drawerState.close() }
-                    },
-                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                )
-                NavigationDrawerItem(
-                    icon = { Icon(Icons.Default.AccountBalanceWallet, contentDescription = null) },
-                    label = { Text("Manage Wallets") },
-                    selected = currentRoute == Screen.WalletManagement.route,
-                    onClick = {
-                        navController.navigate(Screen.WalletManagement.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                        scope.launch { drawerState.close() }
-                    },
-                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                )
-                NavigationDrawerItem(
-                    icon = { Icon(Icons.Default.Category, contentDescription = null) },
-                    label = { Text("Manage Categories") },
-                    selected = currentRoute == Screen.CategoryManagement.route,
-                    onClick = {
-                        navController.navigate(Screen.CategoryManagement.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                        scope.launch { drawerState.close() }
-                    },
-                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                )
-                NavigationDrawerItem(
-                    icon = { Icon(Icons.Default.PieChart, contentDescription = null) },
-                    label = { Text("Statistics") },
-                    selected = currentRoute == Screen.Statistics.route,
-                    onClick = {
-                        navController.navigate(Screen.Statistics.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                        scope.launch { drawerState.close() }
-                    },
-                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                )
-                NavigationDrawerItem(
-                    icon = { Icon(Icons.Default.Repeat, contentDescription = null) },
-                    label = { Text("Recurring") },
-                    selected = currentRoute?.startsWith(Screen.Recurring.route) == true,
-                    onClick = {
-                        navController.navigate(Screen.Recurring.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                        scope.launch { drawerState.close() }
-                    },
-                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                )
-                NavigationDrawerItem(
-                    icon = { Icon(Icons.Default.People, contentDescription = null) },
-                    label = { Text("Loans & Debts") },
-                    selected = currentRoute == Screen.LoanManagement.route,
-                    onClick = {
-                        navController.navigate(Screen.LoanManagement.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                        scope.launch { drawerState.close() }
-                    },
-                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                )
-                NavigationDrawerItem(
-                    icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) },
-                    label = { Text("Transactions") },
-                    selected = currentRoute == Screen.TransactionList.route,
-                    onClick = {
-                        navController.navigate(Screen.TransactionList.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                        scope.launch { drawerState.close() }
-                    },
-                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                )
-                NavigationDrawerItem(
-                    icon = { Icon(Icons.Default.Star, contentDescription = null) },
-                    label = { Text("Saving Goals") },
-                    selected = currentRoute == "saving_goals",
-                    onClick = {
-                        navController.navigate("saving_goals") {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                        scope.launch { drawerState.close() }
-                    },
-                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                )
-                NavigationDrawerItem(
-                    icon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                    label = { Text("Settings") },
-                    selected = currentRoute == Screen.Settings.route,
-                    onClick = {
-                        navController.navigate(Screen.Settings.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                        scope.launch { drawerState.close() }
-                    },
-                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                )
+                navTargets.forEach { target ->
+                    NavigationDrawerItem(
+                        icon = { Icon(target.icon, contentDescription = null) },
+                        label = { Text(target.label) },
+                        selected = target.selected(currentRoute),
+                        onClick = {
+                            navController.navigateTopLevel(target.route)
+                            scope.launch { drawerState.close() }
+                        },
+                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                    )
+                }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 NavigationDrawerItem(
                     icon = { Icon(if (LocalPrivacyMode.current) Icons.Default.VisibilityOff else Icons.Default.Visibility, contentDescription = null) },
@@ -438,8 +318,27 @@ fun MainApp(
             }
         }
     ) {
+        Row(Modifier.fillMaxSize()) {
+        if (wide) {
+            NavigationRail {
+                // Scrolls on landscape phones, where nine items are taller than the screen.
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
+                ) {
+                    navTargets.forEach { target ->
+                        NavigationRailItem(
+                            icon = { Icon(target.icon, contentDescription = target.label) },
+                            label = { Text(target.shortLabel, maxLines = 1) },
+                            selected = target.selected(currentRoute),
+                            onClick = { navController.navigateTopLevel(target.route) }
+                        )
+                    }
+                }
+            }
+        }
         Surface(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.weight(1f).fillMaxHeight(),
             color = MaterialTheme.colorScheme.background
         ) {
             val snackbarHostState = remember { SnackbarHostState() }
@@ -455,6 +354,7 @@ fun MainApp(
                 }
             }
             Box(Modifier.fillMaxSize()) {
+            CenteredContent(max = contentMax) {
             NavHost(
                 navController = navController,
                 startDestination = Screen.Home.route
@@ -634,22 +534,13 @@ fun MainApp(
                     )
                 }
                 composable("saving_goals") {
-                    val savingsViewModel: SavingsViewModel = viewModel(factory = viewModelFactory)
-                    val hasLegacySavings by savingsViewModel.hasLegacySavings.collectAsState()
-                    if (hasLegacySavings) {
-                        SavingsRedesignIntro(
-                            savingsViewModel = savingsViewModel,
-                            backupViewModel = viewModel(factory = viewModelFactory),
-                            onOpenDrawer = { scope.launch { drawerState.open() } }
-                        )
-                    } else {
-                        SavingGoalsScreen(
-                            viewModel = savingsViewModel,
-                            onOpenDrawer = { scope.launch { drawerState.open() } },
-                            onNavigateToWallets = { navController.navigate(Screen.WalletManagement.route) }
-                        )
-                    }
+                    SavingGoalsScreen(
+                        viewModel = viewModel(factory = viewModelFactory),
+                        onOpenDrawer = { scope.launch { drawerState.open() } },
+                        onNavigateToWallets = { navController.navigate(Screen.WalletManagement.route) }
+                    )
                 }
+            }
             }
             SnackbarHost(
                 hostState = snackbarHostState,
@@ -657,5 +548,35 @@ fun MainApp(
             )
             }
         }
+        }
+    }
+}
+
+/** One top-level destination, shared by the drawer and the side rail. */
+private data class NavTarget(
+    val label: String,
+    val shortLabel: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val route: String,
+    val selected: (String?) -> Boolean
+)
+
+private val navTargets = listOf(
+    NavTarget("Dashboard", "Home", Icons.Default.Dashboard, Screen.Home.route) { it == Screen.Home.route },
+    NavTarget("Manage Wallets", "Wallets", Icons.Default.AccountBalanceWallet, Screen.WalletManagement.route) { it == Screen.WalletManagement.route },
+    NavTarget("Manage Categories", "Categories", Icons.Default.Category, Screen.CategoryManagement.route) { it == Screen.CategoryManagement.route },
+    NavTarget("Statistics", "Stats", Icons.Default.PieChart, Screen.Statistics.route) { it == Screen.Statistics.route },
+    NavTarget("Recurring", "Recurring", Icons.Default.Repeat, Screen.Recurring.route) { it?.startsWith(Screen.Recurring.route) == true },
+    NavTarget("Loans & Debts", "Loans", Icons.Default.People, Screen.LoanManagement.route) { it == Screen.LoanManagement.route },
+    NavTarget("Transactions", "Activity", Icons.AutoMirrored.Filled.List, Screen.TransactionList.route) { it == Screen.TransactionList.route },
+    NavTarget("Saving Goals", "Savings", Icons.Default.Star, "saving_goals") { it == "saving_goals" },
+    NavTarget("Settings", "Settings", Icons.Default.Settings, Screen.Settings.route) { it == Screen.Settings.route }
+)
+
+private fun androidx.navigation.NavHostController.navigateTopLevel(route: String) {
+    navigate(route) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
     }
 }

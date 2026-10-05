@@ -1,6 +1,6 @@
 # Dashboard & Statistics Improvement Plan
 
-Status: **Phases 1-6 implemented** (6 not yet committed); 7 pending, each with its own planning session. Based on a static review of the architecture docs, the data layer, `HomeScreen`, `StatisticsScreen` and `SavingsMath`. Nothing was run on a device, so runtime/performance points are inferred from the code.
+Status: **Phases 1-7 implemented** (7 not yet committed), each with its own planning session. Based on a static review of the architecture docs, the data layer, `HomeScreen`, `StatisticsScreen` and `SavingsMath`. Nothing was run on a device, so runtime/performance points are inferred from the code.
 
 ## 1. Decisions taken
 
@@ -98,10 +98,11 @@ Status: **Phases 1-6 implemented** (6 not yet committed); 7 pending, each with i
 - **Done, changed from the original idea:** recurring items are only suggestions (Add / Adjust / Skip with Undo), never auto-posted; monthly on day N only; missed months are all listed and asked about.
 - Scheduled amounts feed the pace / safe-to-spend forecast.
 
-### Phase 7: cleanup
-- Drop the legacy savings tables (`saving_goals`, `saving_categories`, `saving_category_budgets`, `monthly_saving_targets`).
-- Baseline profile; tablet / landscape layouts for Home and Statistics.
-- Update `App_Architecture.md`, `Developer_Map.md` (schema version, new files, tests).
+### Phase 7: cleanup (done)
+- Dropped the legacy savings tables and renamed `savingGoalId` to `savingPotId` (schema v16, backup v6). Rows in the old tables could not be converted: **export a backup before updating if you still had old goals.**
+- Hand-written baseline profile + `profileinstaller`; the generator module was not added because the baseline-profile Gradle plugin does not support AGP 9 yet.
+- Wide layouts: navigation rail, width cap, two-column Home. Side-by-side Statistics was not built (tabs stay single column, capped width).
+- Docs updated.
 
 ## 5. Open questions
 1. ~~Backups (Phase 2)~~ **Closed**: v3 format; v1/v2 and legacy single-month JSON are normalised on read.

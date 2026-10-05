@@ -112,6 +112,29 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate15To16_dropsLegacySavingsAndKeepsEveryTransactionWithItsPotLink() {
+        helper.createDatabase(dbName, 15).apply {
+            execSQL("INSERT INTO wallets (id, name, colorHex, iconName, creationTimestamp, initialBalance, isSavings) VALUES ('A', 'A', '#fff', 'Wallet', 0, 0.0, 0)")
+            execSQL("INSERT INTO saving_goals (id, name, targetAmount, currentAmount, deadline, savingCategoryId) VALUES ('g1', 'Old', 100.0, 0.0, NULL, NULL)")
+            execSQL("INSERT INTO transactions (id, amount, note, dateTimestamp, categoryId, walletId, type, personId, monthYear, concept, subCategoryId, savingGoalId, toWalletId) VALUES ('t1', 10.0, 'n', 5, 'c', 'A', 'EXPENSE', NULL, '2026-01', 'x', 's', 'pot1', NULL)")
+            execSQL("INSERT INTO transactions (id, amount, note, dateTimestamp, categoryId, walletId, type, personId, monthYear, concept, subCategoryId, savingGoalId, toWalletId) VALUES ('t2', 20.0, '', 6, '', 'A', 'TRANSFER', NULL, '2026-01', '', NULL, NULL, 'B')")
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(dbName, 16, true, MIGRATION_15_16)
+
+        db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('saving_goals', 'saving_categories', 'saving_category_budgets', 'monthly_saving_targets')")
+            .use { assertEquals(0, it.count) }
+        db.query("SELECT id, amount, savingPotId, toWalletId, concept FROM transactions ORDER BY id").use {
+            assertEquals(2, it.count)
+            it.moveToFirst()
+            assertEquals("t1", it.getString(0)); assertEquals(10.0, it.getDouble(1), 0.0); assertEquals("pot1", it.getString(2)); assertEquals("x", it.getString(4))
+            it.moveToNext()
+            assertEquals("t2", it.getString(0)); assertEquals("B", it.getString(3))
+        }
+    }
+
+    @Test
     fun migrate14To15_addsEmptyRecurringTablesAndKeepsExistingData() {
         helper.createDatabase(dbName, 14).apply {
             execSQL("INSERT INTO wallets (id, name, colorHex, iconName, creationTimestamp, initialBalance, isSavings) VALUES ('A', 'A', '#fff', 'Wallet', 0, 0.0, 0)")

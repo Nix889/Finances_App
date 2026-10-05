@@ -1,6 +1,5 @@
 package com.example.myapplication.data.model
 
-import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -15,7 +14,7 @@ import java.util.UUID
         Index("categoryId"),
         Index("subCategoryId"),
         Index("personId"),
-        Index("savingGoalId"),
+        Index("savingPotId"),
         Index("toWalletId"),
         Index("dateTimestamp")
     ]
@@ -35,11 +34,7 @@ data class Transaction(
     val monthYear: String = "", // For easy filtering by month
     val concept: String = "",
     val subCategoryId: String? = null,
-    /**
-     * Saving pot this transaction deposits into / withdraws from, [com.example.myapplication.data.savings.SPLIT_ACROSS_POTS],
-     * or null. The column keeps its historical name `savingGoalId` (SQLite cannot drop/rename columns on minSdk 26).
-     */
-    @ColumnInfo(name = "savingGoalId")
+    /** Saving pot this transaction deposits into / withdraws from, [com.example.myapplication.data.savings.SPLIT_ACROSS_POTS], or null. */
     val savingPotId: String? = null,
     /** Destination wallet of a TRANSFER (`walletId` is the source); null for every other type. */
     val toWalletId: String? = null

@@ -79,8 +79,6 @@ class FakeTransactionRepository : TransactionRepository {
 class FakeSavingsRepository : SavingsRepository {
     val pots = MutableStateFlow<List<SavingPot>>(emptyList())
     val entries = MutableStateFlow<List<SavingEntry>>(emptyList())
-    val legacyRows = MutableStateFlow(0)
-    var startFreshCalls = 0
 
     override fun getSavingPots(): Flow<List<SavingPot>> = pots
     override fun getSavingEntries(): Flow<List<SavingEntry>> = entries
@@ -113,11 +111,7 @@ class FakeSavingsRepository : SavingsRepository {
 
     override suspend fun getSavingPotBalance(potId: String): Double = entries.value.filter { it.potId == potId }.sumOf { it.amount }
 
-    override fun legacySavingRowCount(): Flow<Int> = legacyRows
 
-    override suspend fun startFreshSavings() {
-        startFreshCalls++
-    }
 }
 
 class FakeWalletRepository : WalletRepository {

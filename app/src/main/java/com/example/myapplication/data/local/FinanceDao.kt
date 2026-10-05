@@ -123,16 +123,6 @@ interface FinanceDao {
     @Query("UPDATE wallets SET isSavings = :isSavings WHERE id = :walletId")
     suspend fun setWalletSavings(walletId: String, isSavings: Boolean)
 
-    // Legacy savings (pre-pots model). Only used to detect old data and for the one-time reset.
-    @Query(
-        "SELECT (SELECT COUNT(*) FROM saving_goals) + (SELECT COUNT(*) FROM saving_categories) + " +
-            "(SELECT COUNT(*) FROM saving_category_budgets) + (SELECT COUNT(*) FROM monthly_saving_targets)"
-    )
-    fun countLegacySavingRows(): Flow<Int>
-
-    @Query("UPDATE transactions SET savingGoalId = NULL WHERE savingGoalId IS NOT NULL")
-    suspend fun clearTransactionGoalLinks()
-
     // ---- Recurring rules & occurrences --------------------------------------------------------
     @Query("SELECT * FROM recurring_rules ORDER BY dayOfMonth, concept")
     fun getRecurringRules(): Flow<List<RecurringRule>>
@@ -177,21 +167,13 @@ interface FinanceDao {
     @Query("SELECT * FROM categories") suspend fun snapshotCategories(): List<Category>
     @Query("SELECT * FROM subcategories") suspend fun snapshotSubcategories(): List<Subcategory>
     @Query("SELECT * FROM persons") suspend fun snapshotPersons(): List<Person>
-    @Query("SELECT * FROM saving_goals") suspend fun snapshotSavingGoals(): List<SavingGoal>
     @Query("SELECT * FROM category_budgets") suspend fun snapshotCategoryBudgets(): List<CategoryBudget>
     @Query("SELECT * FROM subcategory_budgets") suspend fun snapshotSubcategoryBudgets(): List<SubcategoryBudget>
-    @Query("SELECT * FROM monthly_saving_targets") suspend fun snapshotMonthlySavingTargets(): List<MonthlySavingTarget>
-    @Query("SELECT * FROM saving_categories") suspend fun snapshotSavingCategories(): List<SavingCategory>
-    @Query("SELECT * FROM saving_category_budgets") suspend fun snapshotSavingCategoryBudgets(): List<SavingCategoryBudget>
 
     @Query("DELETE FROM transactions") suspend fun clearTransactions()
     @Query("DELETE FROM wallet_monthly_configs") suspend fun clearWalletConfigs()
     @Query("DELETE FROM category_budgets") suspend fun clearCategoryBudgets()
     @Query("DELETE FROM subcategory_budgets") suspend fun clearSubcategoryBudgets()
-    @Query("DELETE FROM monthly_saving_targets") suspend fun clearMonthlySavingTargets()
-    @Query("DELETE FROM saving_category_budgets") suspend fun clearSavingCategoryBudgets()
-    @Query("DELETE FROM saving_goals") suspend fun clearSavingGoals()
-    @Query("DELETE FROM saving_categories") suspend fun clearSavingCategories()
     @Query("DELETE FROM subcategories") suspend fun clearSubcategories()
     @Query("DELETE FROM categories") suspend fun clearCategories()
     @Query("DELETE FROM persons") suspend fun clearPersons()
@@ -304,16 +286,6 @@ interface FinanceDao {
     @Query("DELETE FROM persons WHERE id = :id")
     suspend fun deletePersonById(id: String)
 
-    // Saving Goals
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertSavingGoal(goal: SavingGoal)
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertMonthlySavingTarget(target: MonthlySavingTarget)
-
-    @Query("DELETE FROM monthly_saving_targets WHERE monthYear = :monthYear")
-    suspend fun deleteMonthlySavingTargetsByMonth(monthYear: String)
-
     // Budgets
     @Query("SELECT * FROM category_budgets WHERE monthYear = :monthYear")
     fun getBudgetsByMonth(monthYear: String): Flow<List<CategoryBudget>>
@@ -339,15 +311,6 @@ interface FinanceDao {
 
     @Query("DELETE FROM subcategory_budgets WHERE monthYear = :monthYear")
     suspend fun deleteSubcategoryBudgetsByMonth(monthYear: String)
-
-    // Saving Categories
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertSavingCategory(savingCategory: SavingCategory)
-
-    // Saving Category Budgets
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertSavingCategoryBudget(budget: SavingCategoryBudget)
-
 }
 
 /** Per wallet and month: net of every transaction touching it (source side, plus the destination side of transfers). */

@@ -26,7 +26,6 @@ class SavingsViewModel(
     val potBalances: StateFlow<Map<String, Double>> = savings.potBalances
     val walletReserved: StateFlow<Map<String, Double>> = savings.walletReserved
     val plannedSavings: StateFlow<Double> = savings.plannedSavings
-    val hasLegacySavings: StateFlow<Boolean> = savings.hasLegacySavings
 
     fun entriesForPot(potId: String): Flow<List<SavingEntry>> = savings.entriesForPot(potId)
 
@@ -59,7 +58,4 @@ class SavingsViewModel(
         appScope.launch { pots.applySuggestions(allocations, note) }
     }
 
-    fun startFreshSavings() {
-        appScope.launch { pots.startFresh() }
-    }
 }

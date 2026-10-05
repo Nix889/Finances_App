@@ -286,4 +286,33 @@ val MIGRATION_14_15 = object : Migration(14, 15) {
     }
 }
 
-val ALL_MIGRATIONS = arrayOf(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
+/**
+ * Drops the pre-pots savings tables (their rows cannot be converted; the count is logged under
+ * "LegacySavings") and renames `transactions.savingGoalId` to `savingPotId` by rebuilding the table
+ * (SQLite on minSdk 26 cannot rename a column in place): copy every row, swap, recreate the indices.
+ */
+val MIGRATION_15_16 = object : Migration(15, 16) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        var legacyRows = 0
+        for (table in listOf("saving_goals", "saving_categories", "saving_category_budgets", "monthly_saving_targets")) {
+            db.query("SELECT COUNT(*) FROM `$table`").use { c -> if (c.moveToFirst()) legacyRows += c.getInt(0) }
+            db.execSQL("DROP TABLE IF EXISTS `$table`")
+        }
+        Log.i("LegacySavings", "dropped $legacyRows legacy savings rows")
+
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `transactions_new` (`id` TEXT NOT NULL, `amount` REAL NOT NULL, `note` TEXT NOT NULL, `dateTimestamp` INTEGER NOT NULL, `categoryId` TEXT NOT NULL, `walletId` TEXT NOT NULL, `type` TEXT NOT NULL, `personId` TEXT, `monthYear` TEXT NOT NULL, `concept` TEXT NOT NULL, `subCategoryId` TEXT, `savingPotId` TEXT, `toWalletId` TEXT, PRIMARY KEY(`id`))
+        """)
+        db.execSQL(
+            "INSERT INTO `transactions_new` (id, amount, note, dateTimestamp, categoryId, walletId, type, personId, monthYear, concept, subCategoryId, savingPotId, toWalletId) " +
+                "SELECT id, amount, note, dateTimestamp, categoryId, walletId, type, personId, monthYear, concept, subCategoryId, savingGoalId, toWalletId FROM `transactions`"
+        )
+        db.execSQL("DROP TABLE `transactions`")
+        db.execSQL("ALTER TABLE `transactions_new` RENAME TO `transactions`")
+        for (column in listOf("monthYear", "walletId", "categoryId", "subCategoryId", "personId", "savingPotId", "toWalletId", "dateTimestamp")) {
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_$column` ON `transactions` (`$column`)")
+        }
+    }
+}
+
+val ALL_MIGRATIONS = arrayOf(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)

@@ -97,9 +97,4 @@ class PotActions(
         })
     }
 
-    /** Discards the old savings data (goals, subcategories, allocations, targets, goal links). */
-    suspend fun startFresh() {
-        repository.startFreshSavings()
-        events.post("Savings reset. Create your first pot.")
-    }
 }

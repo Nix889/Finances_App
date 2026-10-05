@@ -13,18 +13,14 @@ import com.example.myapplication.data.model.*
         Category::class,
         Subcategory::class,
         Person::class,
-        SavingGoal::class,
         CategoryBudget::class,
         SubcategoryBudget::class,
-        MonthlySavingTarget::class,
-        SavingCategory::class,
-        SavingCategoryBudget::class,
         SavingPot::class,
         SavingEntry::class,
         RecurringRule::class,
         RecurringOccurrence::class
     ],
-    version = 15,
+    version = 16,
     exportSchema = true
 )
 @TypeConverters(Converters::class)

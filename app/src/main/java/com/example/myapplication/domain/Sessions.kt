@@ -77,10 +77,6 @@ class SavingsSession(
         .map { plannedSavings(it) }
         .stateIn(scope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), 0.0)
 
-    /** True while rows from the pre-pots savings model exist (the redesign intro is shown until reset). */
-    val hasLegacySavings: StateFlow<Boolean> = repository.legacySavingRowCount()
-        .map { it > 0 }
-        .stateIn(scope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
 
     fun entriesForPot(potId: String): Flow<List<SavingEntry>> = repository.getSavingEntriesForPot(potId)
 }

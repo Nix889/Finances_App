@@ -76,6 +76,7 @@ dependencies {
     implementation(libs.moshi.kotlin)
     implementation(libs.androidx.biometric)
     implementation(libs.vico.compose.m3)
+    implementation(libs.androidx.profileinstaller)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.androidx.core)

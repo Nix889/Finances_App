@@ -160,7 +160,7 @@ Decisions taken with the user, and what was built:
 | Budget views | "Planned savings this month" = fixed monthly rules; global budget = expense budget + planned savings | Done |
 | Goal reached | Shows "Reached", skipped by suggestions, money stays reserved | Done |
 | Pot screen | History, Reserve, Release (to spendable), edit, archive/restore/delete | Done |
-| Old data | "Start fresh" after a backup prompt; the old Savings expense category stays as a normal category | Done |
+| Old data | Legacy tables dropped in schema v16 (rows could not be converted; export a backup first); the old Savings expense category stays as a normal category | Done |
 | Dashboard / Home redesign | Deferred (needs its own analysis); only the budget text changed | Deferred |
 
 Not built (by decision): moving money between pots, goal projections/deadlines, a typed "savings portion" shortcut.

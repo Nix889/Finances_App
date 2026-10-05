@@ -1,0 +1,49 @@
+# Hand-written baseline profile: precompile the app's own startup and dashboard code paths.
+# Regenerate with the :baselineprofile module on a device (see docs/Performance_Analysis.md).
+
+# Application, activity, container, sessions and use cases
+HSPLcom/example/myapplication/FinanceApp;->**(**)**
+HSPLcom/example/myapplication/MainActivity**;->**(**)**
+HSPLcom/example/myapplication/app/**->**(**)**
+HSPLcom/example/myapplication/domain/**->**(**)**
+Lcom/example/myapplication/FinanceApp;
+Lcom/example/myapplication/MainActivity**;
+Lcom/example/myapplication/app/**;
+Lcom/example/myapplication/domain/**;
+
+# Room database, DAO and repository
+HSPLcom/example/myapplication/data/local/**->**(**)**
+HSPLcom/example/myapplication/data/repository/**->**(**)**
+Lcom/example/myapplication/data/local/**;
+Lcom/example/myapplication/data/repository/**;
+
+# Pure report builders and maths behind Home and Statistics
+HSPLcom/example/myapplication/data/home/**->**(**)**
+HSPLcom/example/myapplication/data/stats/**->**(**)**
+HSPLcom/example/myapplication/data/balance/**->**(**)**
+HSPLcom/example/myapplication/data/recurring/**->**(**)**
+HSPLcom/example/myapplication/data/savings/**->**(**)**
+Lcom/example/myapplication/data/home/**;
+Lcom/example/myapplication/data/stats/**;
+Lcom/example/myapplication/data/balance/**;
+
+# Models (Moshi/Room generated adapters included)
+HSPLcom/example/myapplication/data/model/**->**(**)**
+Lcom/example/myapplication/data/model/**;
+
+# ViewModels and the screens a user sees first
+HSPLcom/example/myapplication/ui/viewmodel/**->**(**)**
+HSPLcom/example/myapplication/ui/screen/HomeScreen**->**(**)**
+HSPLcom/example/myapplication/ui/screen/StatisticsScreen**->**(**)**
+HSPLcom/example/myapplication/ui/screen/StatisticsTabs**->**(**)**
+HSPLcom/example/myapplication/ui/screen/TransactionEntryScreen**->**(**)**
+HSPLcom/example/myapplication/ui/screen/TransactionFormContent**->**(**)**
+HSPLcom/example/myapplication/ui/components/**->**(**)**
+HSPLcom/example/myapplication/ui/navigation/**->**(**)**
+HSPLcom/example/myapplication/ui/theme/**->**(**)**
+HSPLcom/example/myapplication/util/**->**(**)**
+Lcom/example/myapplication/ui/viewmodel/**;
+Lcom/example/myapplication/ui/screen/HomeScreen**;
+Lcom/example/myapplication/ui/screen/StatisticsScreen**;
+Lcom/example/myapplication/ui/screen/StatisticsTabs**;
+Lcom/example/myapplication/ui/components/**;

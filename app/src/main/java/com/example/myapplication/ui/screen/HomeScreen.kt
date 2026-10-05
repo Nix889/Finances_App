@@ -61,6 +61,10 @@ import com.example.myapplication.data.recurring.DueOccurrence
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.LazyListScope
+import com.example.myapplication.ui.components.isWide
+import com.example.myapplication.ui.components.rememberWindowWidth
 import com.example.myapplication.data.home.Hero
 import com.example.myapplication.data.home.HomeReport
 import com.example.myapplication.data.home.PotProgress
@@ -156,11 +160,7 @@ fun HomeScreen(
                         onDismiss = { viewModel.dismissBudgetConfirmation() }
                     )
                 }
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize().padding(innerPadding),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
+                val top: LazyListScope.() -> Unit = {
                     item {
                         MonthStepper(
                             monthYear = report.month.toString(),
@@ -203,6 +203,8 @@ fun HomeScreen(
                         }
                     }
                     if (report.wallets.isNotEmpty()) item { QuickAddRow(onQuickAdd) }
+                }
+                val bottom: LazyListScope.() -> Unit = {
                     if (report.pots.isNotEmpty()) {
                         item { SavingsStrip(report, onOpenSavings, viewModel::reserveSuggested) }
                     }
@@ -234,6 +236,23 @@ fun HomeScreen(
                         }
                     }
                     item { Spacer(modifier = Modifier.height(80.dp)) }
+                }
+                val columnModifier = Modifier.fillMaxHeight()
+                val gap = Arrangement.spacedBy(16.dp)
+                if (rememberWindowWidth().isWide) {
+                    Row(Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        LazyColumn(columnModifier.weight(1f), verticalArrangement = gap, content = top)
+                        LazyColumn(columnModifier.weight(1f), verticalArrangement = gap, content = bottom)
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize().padding(innerPadding),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        verticalArrangement = gap
+                    ) {
+                        top()
+                        bottom()
+                    }
                 }
             }
         }

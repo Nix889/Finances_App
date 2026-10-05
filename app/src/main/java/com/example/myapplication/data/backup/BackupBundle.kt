@@ -3,14 +3,10 @@ package com.example.myapplication.data.backup
 import com.example.myapplication.data.balance.pruneAllToCheckpoints
 import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.CategoryBudget
-import com.example.myapplication.data.model.MonthlySavingTarget
 import com.example.myapplication.data.model.Person
 import com.example.myapplication.data.model.RecurringOccurrence
 import com.example.myapplication.data.model.RecurringRule
-import com.example.myapplication.data.model.SavingCategory
-import com.example.myapplication.data.model.SavingCategoryBudget
 import com.example.myapplication.data.model.SavingEntry
-import com.example.myapplication.data.model.SavingGoal
 import com.example.myapplication.data.model.SavingPot
 import com.example.myapplication.data.model.Subcategory
 import com.example.myapplication.data.model.SubcategoryBudget
@@ -24,7 +20,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /** Current backup file format. Bump when the bundle changes shape; restore refuses newer files. */
-const val BACKUP_FORMAT_VERSION = 5
+const val BACKUP_FORMAT_VERSION = 6
 
 /**
  * Every table of the database, one list per table - a complete, restorable snapshot. (The older
@@ -41,16 +37,13 @@ data class BackupBundle(
     val categories: List<Category> = emptyList(),
     val subcategories: List<Subcategory> = emptyList(),
     val persons: List<Person> = emptyList(),
-    val savingGoals: List<SavingGoal> = emptyList(),
     val categoryBudgets: List<CategoryBudget> = emptyList(),
     val subcategoryBudgets: List<SubcategoryBudget> = emptyList(),
-    val monthlySavingTargets: List<MonthlySavingTarget> = emptyList(),
-    val savingCategories: List<SavingCategory> = emptyList(),
-    val savingCategoryBudgets: List<SavingCategoryBudget> = emptyList(),
+    // v6: the pre-pots savings lists (goals, savings categories and budgets, monthly targets) are gone; older
+    // files that carry them still parse because unknown JSON keys are ignored.
     // v4: walletConfigs are balance checkpoints (older files hold derived month rows and are pruned on read).
     // v3: transfers carry their destination in Transaction.toWalletId (older files are normalised on read).
-    // v2: saving pots model. The four legacy savings lists above are kept so backups made before
-    // "start fresh" stay complete and v1 files still restore.
+    // v2: saving pots model.
     val savingPots: List<SavingPot> = emptyList(),
     val savingEntries: List<SavingEntry> = emptyList(),
     // v5: recurring rules and what was done with each occurrence (older files restore with none).
@@ -84,8 +77,7 @@ object BackupCodec {
     fun toCsv(bundle: BackupBundle, monthYear: String?, zone: ZoneId = ZoneId.systemDefault()): String {
         val wallets = bundle.wallets.associate { it.id to it.name }
         val categories = bundle.categories.associate { it.id to it.name }
-        val subcategories = bundle.subcategories.associate { it.id to it.name } +
-            bundle.savingCategories.associate { it.id to it.name }
+        val subcategories = bundle.subcategories.associate { it.id to it.name }
         val persons = bundle.persons.associate { it.id to it.name }
         val pots = bundle.savingPots.associate { it.id to it.name }
 

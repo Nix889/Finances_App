@@ -110,11 +110,6 @@ interface SavingsRepository {
     suspend fun deleteSavingEntriesForTransaction(transactionId: String)
     suspend fun getSavingPotBalance(potId: String): Double
 
-    /** Emits the number of rows left in the pre-pots savings tables (0 once "start fresh" ran). */
-    fun legacySavingRowCount(): Flow<Int>
-
-    /** Discards the old goals/subcategories/allocations/targets and goal links (one transaction). */
-    suspend fun startFreshSavings()
 }
 
 /** Recurring rules (monthly suggestions) and the record of what was done with each month's occurrence. */

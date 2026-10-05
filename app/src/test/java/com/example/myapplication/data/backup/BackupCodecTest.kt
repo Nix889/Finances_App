@@ -3,7 +3,6 @@ package com.example.myapplication.data.backup
 import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.CategoryBudget
 import com.example.myapplication.data.model.Person
-import com.example.myapplication.data.model.SavingGoal
 import com.example.myapplication.data.model.Subcategory
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.TransactionType
@@ -26,7 +25,6 @@ class BackupCodecTest {
         val food = Category(id = "c1", name = "Food", iconName = "Restaurant", colorHex = "#FF9800", type = TransactionType.EXPENSE)
         val sub = Subcategory(id = "s1", categoryId = "c1", name = "Groceries")
         val person = Person(id = "p1", name = "Ana", colorHex = "#FF0000")
-        val goal = SavingGoal(id = "g1", name = "Trip", targetAmount = 500.0)
         val txs = listOf(
             Transaction(
                 id = "t1", amount = 12.5, note = "milk, eggs", dateTimestamp = 1_767_225_600_000L, // 2026-01-01T00:00Z
@@ -51,7 +49,6 @@ class BackupCodecTest {
             categories = listOf(food),
             subcategories = listOf(sub),
             persons = listOf(person),
-            savingGoals = listOf(goal),
             categoryBudgets = listOf(CategoryBudget("c1", "2026-01", 200.0))
         )
     }
@@ -67,15 +64,14 @@ class BackupCodecTest {
         assertEquals(original.categories, restored.categories)
         assertEquals(original.subcategories, restored.subcategories)
         assertEquals(original.persons, restored.persons)
-        assertEquals(original.savingGoals, restored.savingGoals)
         assertEquals(original.categoryBudgets, restored.categoryBudgets)
         assertEquals("EUR", restored.currencyCode)
         assertEquals(BACKUP_FORMAT_VERSION, restored.backupVersion)
     }
 
     @Test
-    fun `current format is v5 and transfers keep their destination in toWalletId`() {
-        assertEquals(5, BACKUP_FORMAT_VERSION)
+    fun `current format is v6 and transfers keep their destination in toWalletId`() {
+        assertEquals(6, BACKUP_FORMAT_VERSION)
         val restored = BackupCodec.fromJson(BackupCodec.toJson(sample()))!!
         val transfer = restored.transactions.single { it.type == TransactionType.TRANSFER }
         assertEquals("w2", transfer.toWalletId)
@@ -214,6 +210,17 @@ class BackupCodecTest {
         val restored = BackupCodec.fromJson(BackupCodec.toJson(sample().copy(recurringRules = listOf(rule), recurringOccurrences = listOf(occurrence))))!!
         assertEquals(listOf(rule), restored.recurringRules)
         assertEquals(listOf(occurrence), restored.recurringOccurrences)
+    }
+
+    @Test
+    fun `an older file that still carries the legacy savings lists parses and they are not written back`() {
+        val json = "{\"backupVersion\":5,\"exportedAt\":1,\"currencyCode\":\"USD\",\"wallets\":[],\"transactions\":[]," +
+            "\"savingGoals\":[{\"id\":\"g1\",\"name\":\"Old\",\"targetAmount\":100.0}]," +
+            "\"savingCategories\":[{\"id\":\"sc\",\"name\":\"X\"}],\"monthlySavingTargets\":[],\"savingCategoryBudgets\":[]}"
+        val restored = BackupCodec.fromJson(json)!!
+        assertEquals(5, restored.backupVersion)
+        val written = BackupCodec.toJson(restored)
+        assertTrue(!written.contains("savingGoals") && !written.contains("savingCategories"))
     }
 
     @Test

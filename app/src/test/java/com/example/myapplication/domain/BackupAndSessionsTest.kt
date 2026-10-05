@@ -153,11 +153,4 @@ class SessionsTest {
         assertEquals(75.0, session.plannedSavings.first { it > 0.0 }, 0.0)
     }
 
-    @Test
-    fun `legacy savings flag follows the row count`() = runTest {
-        val repo = FakeSavingsRepository()
-        val session = SavingsSession(repo, backgroundScope)
-        repo.legacyRows.value = 3
-        assertTrue(session.hasLegacySavings.first { it })
-    }
 }
