@@ -60,5 +60,6 @@ sealed class Screen(val route: String) {
         fun fromTransaction(transactionId: String) = "recurring?fromTransaction=$transactionId"
     }
     object TransactionList : Screen("transaction_list")
+    object Savings : Screen("savings")
     object Settings : Screen("settings")
 }

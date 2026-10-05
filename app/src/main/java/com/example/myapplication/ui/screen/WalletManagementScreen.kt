@@ -1,5 +1,6 @@
 package com.example.myapplication.ui.screen
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -51,9 +52,9 @@ fun WalletManagementScreen(
     onOpenDrawer: () -> Unit,
     onOpenHistory: (walletId: String) -> Unit = {}
 ) {
-    val monthlyData by viewModel.monthlyData.collectAsState()
-    val reservedByWallet by viewModel.walletReserved.collectAsState()
-    val gaps by viewModel.balanceGaps.collectAsState()
+    val monthlyData by viewModel.monthlyData.collectAsStateWithLifecycle()
+    val reservedByWallet by viewModel.walletReserved.collectAsStateWithLifecycle()
+    val gaps by viewModel.balanceGaps.collectAsStateWithLifecycle()
     val gapByWallet = gaps.groupBy { it.walletId }.mapValues { (_, list) -> list.sumOf { it.amount } }
     var showAddDialog by remember { mutableStateOf(false) }
     var editingWallet by remember { mutableStateOf<Wallet?>(null) }

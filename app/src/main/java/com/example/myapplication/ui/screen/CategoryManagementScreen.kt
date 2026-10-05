@@ -1,5 +1,6 @@
 package com.example.myapplication.ui.screen
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -43,7 +44,7 @@ fun CategoryManagementScreen(
     viewModel: CategoriesViewModel,
     onOpenDrawer: () -> Unit
 ) {
-    val monthlyData by viewModel.monthlyData.collectAsState()
+    val monthlyData by viewModel.monthlyData.collectAsStateWithLifecycle()
     var showAddDialog by remember { mutableStateOf(false) }
     var editingCategory by remember { mutableStateOf<Category?>(null) }
     var selectedTab by remember { mutableStateOf(0) }

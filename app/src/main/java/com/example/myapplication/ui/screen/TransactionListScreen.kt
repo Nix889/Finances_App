@@ -1,5 +1,6 @@
 package com.example.myapplication.ui.screen
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.AnimatedVisibility
 import com.example.myapplication.data.model.MonthlyData
 import kotlinx.coroutines.Dispatchers
@@ -65,8 +66,8 @@ fun TransactionListScreen(
     onNavigateToDuplicateTransaction: (String) -> Unit,
     onMakeRecurring: (String) -> Unit = {}
 ) {
-    val monthlyData by viewModel.monthlyData.collectAsState()
-    val monthYear by viewModel.currentMonthYear.collectAsState()
+    val monthlyData by viewModel.monthlyData.collectAsStateWithLifecycle()
+    val monthYear by viewModel.currentMonthYear.collectAsStateWithLifecycle()
     val isPrivacyMode = LocalPrivacyMode.current
 
     var searchQuery by remember { mutableStateOf("") }

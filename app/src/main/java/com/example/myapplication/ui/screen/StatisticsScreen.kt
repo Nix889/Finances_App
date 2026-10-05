@@ -1,5 +1,6 @@
 package com.example.myapplication.ui.screen
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +28,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -58,13 +58,13 @@ fun StatisticsScreen(
     onNavigateToCategories: () -> Unit = {},
     onOpenPeriodTransactions: (Period, PeriodFilter) -> Unit = { _, _ -> }
 ) {
-    val preset by viewModel.preset.collectAsState()
-    val tab by viewModel.tab.collectAsState()
-    val period by viewModel.period.collectAsState()
-    val state by viewModel.state.collectAsState()
-    val monthlyData by viewModel.monthlyData.collectAsState()
-    val anchorMonth by viewModel.currentMonthYear.collectAsState()
-    val trendCategory by viewModel.trendCategory.collectAsState()
+    val preset by viewModel.preset.collectAsStateWithLifecycle()
+    val tab by viewModel.tab.collectAsStateWithLifecycle()
+    val period by viewModel.period.collectAsStateWithLifecycle()
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val monthlyData by viewModel.monthlyData.collectAsStateWithLifecycle()
+    val anchorMonth by viewModel.currentMonthYear.collectAsStateWithLifecycle()
+    val trendCategory by viewModel.trendCategory.collectAsStateWithLifecycle()
 
     LaunchedEffect(initialTab) { initialTab?.let(viewModel::selectTab) }
 

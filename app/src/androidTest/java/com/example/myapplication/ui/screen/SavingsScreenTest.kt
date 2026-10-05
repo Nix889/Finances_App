@@ -47,7 +47,7 @@ class SavingsScreenTest {
 
     private fun show() {
         composeRule.setContent {
-            SavingGoalsScreen(viewModel = testContainer(ApplicationProvider.getApplicationContext<Context>(), repo).createViewModel<SavingsViewModel>(), onOpenDrawer = {}, onNavigateToWallets = {})
+            SavingsScreen(viewModel = testContainer(ApplicationProvider.getApplicationContext<Context>(), repo).createViewModel<SavingsViewModel>(), onOpenDrawer = {}, onNavigateToWallets = {})
         }
         composeRule.waitForIdle()
     }

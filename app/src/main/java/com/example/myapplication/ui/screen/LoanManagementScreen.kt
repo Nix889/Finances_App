@@ -1,5 +1,6 @@
 package com.example.myapplication.ui.screen
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -43,8 +44,8 @@ fun LoanManagementScreen(
     viewModel: LoansViewModel,
     onOpenDrawer: () -> Unit
 ) {
-    val monthlyData by viewModel.monthlyData.collectAsState()
-    val allLoanTransactions by viewModel.allLoanTransactions.collectAsState()
+    val monthlyData by viewModel.monthlyData.collectAsStateWithLifecycle()
+    val allLoanTransactions by viewModel.allLoanTransactions.collectAsStateWithLifecycle()
     var showAddPersonDialog by remember { mutableStateOf(false) }
     var deletingPerson by remember { mutableStateOf<Person?>(null) }
     var viewingPersonHistory by remember { mutableStateOf<Person?>(null) }

@@ -1,5 +1,6 @@
 package com.example.myapplication.ui.screen
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -202,12 +203,12 @@ fun TransactionFormContent(
     /** False in the landscape/tablet layout, where the amount lives in the side rail instead. */
     showAmount: Boolean = true
 ) {
-    val monthlyData by viewModel.monthlyData.collectAsState()
+    val monthlyData by viewModel.monthlyData.collectAsStateWithLifecycle()
     var showDatePicker by remember { mutableStateOf(false) }
     var showAddPerson by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val recentCategoryIds by remember(draft.type) { viewModel.recentCategoryIds(draft.type) }
-        .collectAsState(initial = emptyList())
+        .collectAsStateWithLifecycle(initialValue = emptyList())
 
     // Initialize defaults
     LaunchedEffect(monthlyData.wallets) {
@@ -251,10 +252,10 @@ fun TransactionFormContent(
 
     val tendencyAmount = rememberTendencyAmount(draft, viewModel)
 
-    val allPots by viewModel.savingPots.collectAsState()
-    val potBalancesNow by viewModel.potBalances.collectAsState()
-    val allEntries by viewModel.savingEntries.collectAsState()
-    val reservedByWallet by viewModel.walletReserved.collectAsState()
+    val allPots by viewModel.savingPots.collectAsStateWithLifecycle()
+    val potBalancesNow by viewModel.potBalances.collectAsStateWithLifecycle()
+    val allEntries by viewModel.savingEntries.collectAsStateWithLifecycle()
+    val reservedByWallet by viewModel.walletReserved.collectAsStateWithLifecycle()
     val potContext = potLinkContext(draft, monthlyData, allPots, potBalancesNow, allEntries, reservedByWallet, original)
     // A pot choice that no longer applies (wallet or type changed) is dropped.
     LaunchedEffect(potContext.mode, potContext.potWalletId) {
@@ -541,7 +542,7 @@ fun TransactionFormContent(
 /** Average amount of past transactions in the draft's category/subcategory, if any. */
 @Composable
 fun rememberTendencyAmount(draft: TransactionDraft, viewModel: TransactionsViewModel): Double? {
-    val monthlyData by viewModel.monthlyData.collectAsState()
+    val monthlyData by viewModel.monthlyData.collectAsStateWithLifecycle()
     return remember(draft.categoryId, draft.subCategoryId, monthlyData.transactions) {
         if (draft.categoryId.isEmpty()) null
         else viewModel.getTendencyAmount(draft.categoryId, draft.subCategoryId)

@@ -1,5 +1,6 @@
 package com.example.myapplication.ui.screen
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,7 +36,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -80,8 +80,8 @@ fun WalletHistoryScreen(
     onNavigateBack: () -> Unit,
     onAddTransactions: (walletId: String, month: String) -> Unit
 ) {
-    val monthlyData by viewModel.monthlyData.collectAsState()
-    val timeline by viewModel.timeline.collectAsState()
+    val monthlyData by viewModel.monthlyData.collectAsStateWithLifecycle()
+    val timeline by viewModel.timeline.collectAsStateWithLifecycle()
     val isPrivacyMode = LocalPrivacyMode.current
     val wallet = monthlyData.wallets.find { it.id == walletId }
     val checkpoints = timeline.checkpointsOf(walletId)

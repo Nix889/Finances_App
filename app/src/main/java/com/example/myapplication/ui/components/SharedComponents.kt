@@ -61,9 +61,6 @@ fun transactionDisplayLabel(
 val CardCornerRadius = 16.dp
 val HeroCardCornerRadius = 24.dp
 val IconCornerRadius = 12.dp
-val ScreenPadding = 16.dp
-val ItemSpacing = 12.dp
-val SectionSpacing = 24.dp
 
 // Color Constants for Transaction Types
 val IncomeColor = Color(0xFF4CAF50)

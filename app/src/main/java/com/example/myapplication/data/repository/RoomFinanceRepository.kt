@@ -148,11 +148,6 @@ class RoomFinanceRepository(
             val deltas = flows[8] as List<WalletMonthDelta>
             val month = YearMonth.parse(monthYear)
 
-            // Savings no longer leak into expense categories/budgets: the pots model keeps them separate.
-            val combinedSubcategories = subcategories
-            val combinedSubBudgets = subBudgets.associate { it.subCategoryId to it.budgetAmount }
-            val combinedSubPercentages = subBudgets.associate { it.subCategoryId to it.percentage }
-
             MonthlyData(
                 monthYear = monthYear,
                 wallets = wallets,
@@ -160,11 +155,11 @@ class RoomFinanceRepository(
                 walletGaps = gapsEntering(balanceGaps(checkpoints, deltas), month),
                 transactions = transactions,
                 categories = categories,
-                subcategories = combinedSubcategories,
+                subcategories = subcategories,
                 persons = persons,
                 categoryBudgets = budgets.associate { it.categoryId to it.budgetAmount },
-                subcategoryBudgets = combinedSubBudgets,
-                subcategoryBudgetPercentages = combinedSubPercentages
+                subcategoryBudgets = subBudgets.associate { it.subCategoryId to it.budgetAmount },
+                subcategoryBudgetPercentages = subBudgets.associate { it.subCategoryId to it.percentage }
             )
         }
             // One save invalidates several tables at once, which makes the combined flow emit more
@@ -312,18 +307,17 @@ class RoomFinanceRepository(
     override suspend fun insertTransaction(transaction: Transaction) = insertTransactions(listOf(transaction))
 
     override suspend fun insertTransactions(transactions: List<Transaction>) {
+        if (!DbStats.enabled) return insertTransactionsInternal(transactions)
         val statementsBefore = DbStats.statements.get()
         val startedAt = System.nanoTime()
         try {
             insertTransactionsInternal(transactions)
         } finally {
-            if (DbStats.enabled) {
-                android.util.Log.d(
-                    "DbStats",
-                    "insertTransactions(n=${transactions.size}): ${DbStats.statements.get() - statementsBefore} statements, " +
-                        "${(System.nanoTime() - startedAt) / 1_000_000} ms"
-                )
-            }
+            android.util.Log.d(
+                "DbStats",
+                "insertTransactions(n=${transactions.size}): ${DbStats.statements.get() - statementsBefore} statements, " +
+                    "${(System.nanoTime() - startedAt) / 1_000_000} ms"
+            )
         }
     }
 

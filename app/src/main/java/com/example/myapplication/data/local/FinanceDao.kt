@@ -34,9 +34,6 @@ interface FinanceDao {
     @Query(WALLET_MONTH_DELTAS_SQL)
     fun getWalletMonthDeltas(): Flow<List<WalletMonthDelta>>
 
-    @Query(WALLET_MONTH_DELTAS_SQL)
-    suspend fun getWalletMonthDeltasOnce(): List<WalletMonthDelta>
-
     @Query("SELECT * FROM wallets WHERE id = :id")
     suspend fun getWalletById(id: String): Wallet?
 
@@ -77,9 +74,6 @@ interface FinanceDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSavingPot(pot: SavingPot)
-
-    @Query("SELECT * FROM saving_pots WHERE id = :id")
-    suspend fun getSavingPotById(id: String): SavingPot?
 
     @Query("DELETE FROM saving_pots WHERE id = :id")
     suspend fun deleteSavingPotById(id: String)
@@ -226,9 +220,6 @@ interface FinanceDao {
             "GROUP BY LOWER(TRIM(concept)) ORDER BY SUM(amount) DESC LIMIT :limit"
     )
     fun getTopConcepts(startMillis: Long, endMillis: Long, limit: Int): Flow<List<ConceptTotal>>
-
-    @Query("SELECT * FROM transactions WHERE monthYear BETWEEN :startMonthYear AND :endMonthYear AND (walletId = :walletId OR toWalletId = :walletId)")
-    suspend fun getWalletTransactionsForRange(walletId: String, startMonthYear: String, endMonthYear: String): List<Transaction>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTransaction(transaction: Transaction)

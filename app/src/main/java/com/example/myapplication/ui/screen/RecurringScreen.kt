@@ -1,5 +1,6 @@
 package com.example.myapplication.ui.screen
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -54,9 +55,9 @@ fun RecurringScreen(
     fromTransactionId: String? = null,
     onOpenDrawer: () -> Unit
 ) {
-    val state by viewModel.state.collectAsState()
-    val draft by viewModel.draft.collectAsState()
-    val draftIsNew by viewModel.draftIsNew.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val draft by viewModel.draft.collectAsStateWithLifecycle()
+    val draftIsNew by viewModel.draftIsNew.collectAsStateWithLifecycle()
     var deleting by remember { mutableStateOf<RecurringRule?>(null) }
     var adjusting by remember { mutableStateOf<DueOccurrence?>(null) }
     var confirmAll by remember { mutableStateOf(false) }

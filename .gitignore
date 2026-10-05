@@ -13,3 +13,7 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Real data pulled from a phone for safekeeping, and local tool output
+/finance-db*
+/.artifacts/

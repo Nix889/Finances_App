@@ -19,10 +19,6 @@ data class MonthlyData(
     /** walletId -> untracked difference that appears at the start of this month (see `data/balance`). */
     val walletGaps: Map<String, Double> = emptyMap(),
 ) {
-    fun getTotalLiquidBalance(): Double {
-        return wallets.sumOf { getWalletBalance(it.id) }.round()
-    }
-
     /** Balance of every wallet, computed in one pass over the month's transactions (cached per instance). */
     @delegate:Transient
     private val walletBalances: Map<String, Double> by lazy {
@@ -73,15 +69,5 @@ data class MonthlyData(
      */
     fun getGlobalMonthlyBudget(plannedSavings: Double): Double {
         return (getTotalExpenseBudget() + plannedSavings).round()
-    }
-
-    /**
-     * Total actual expenses spent for a given category in this month.
-     */
-    fun getCategorySpent(categoryId: String): Double {
-        return transactions
-            .filter { it.categoryId == categoryId && it.type == TransactionType.EXPENSE }
-            .sumOf { it.amount }
-            .round()
     }
 }

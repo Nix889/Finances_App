@@ -18,7 +18,7 @@ Use this map to find the specific files that control the features you want to mo
 | **Categories, Subcategories & Budgets** | `ui/screen/CategoryManagementScreen.kt` | `CategoriesViewModel` (`updateCategoryBudget`, `addSubcategory`, `updateSubcategoryBudget`) |
 | **Monthly budget carry-over prompt** | `ui/components/MonthlyBudgetConfirmationDialog.kt` | `HomeViewModel` (`checkMonthlyBudgetConfirmation`, `confirmMonthlyBudget`, `dismissBudgetConfirmation`) -> `domain/BudgetRollover.kt` |
 | **Setup Wizard** (2 steps: wallets, categories) | `ui/screen/SetupWizardScreen.kt` | `WalletsViewModel#seedInitialData` |
-| **Savings (pots)** | `ui/screen/SavingGoalsScreen.kt`, pot controls in `ui/screen/TransactionFormContent.kt` (`PotLinkSection`) | `SavingsViewModel` (`savePot`, `allocateToPot`, `withdrawFromPot`, `archivePot`, `applySuggestions`, `plannedSavings`) via `domain/PotActions.kt`; rules in `data/savings/SavingsMath.kt` |
+| **Savings (pots)** | `ui/screen/SavingsScreen.kt`, pot controls in `ui/screen/TransactionFormContent.kt` (`PotLinkSection`) | `SavingsViewModel` (`savePot`, `allocateToPot`, `withdrawFromPot`, `archivePot`, `applySuggestions`, `plannedSavings`) via `domain/PotActions.kt`; rules in `data/savings/SavingsMath.kt` |
 | **Settings** | `ui/screen/SettingsScreen.kt` | `SettingsViewModel`, `data/settings/*` |
 | **Backup / export / import** | `ui/screen/SettingsScreen.kt` (Data section) | `data/backup/BackupBundle.kt`, `BackupViewModel` -> `domain/BackupService.kt` (`createBackupJson`, `createCsv`, `restoreFromText`) |
 | **App lock** | `ui/screen/PatternLockScreen.kt`, `MainActivity.kt` | `util/PatternSecurity.kt`, `util/BiometricAuth.kt` |

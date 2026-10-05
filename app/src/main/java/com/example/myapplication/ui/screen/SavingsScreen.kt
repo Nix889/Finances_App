@@ -1,5 +1,6 @@
 package com.example.myapplication.ui.screen
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -62,15 +63,15 @@ private val POT_COLORS = listOf(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SavingGoalsScreen(
+fun SavingsScreen(
     viewModel: SavingsViewModel,
     onOpenDrawer: () -> Unit,
     onNavigateToWallets: () -> Unit
 ) {
-    val monthlyData by viewModel.monthlyData.collectAsState()
-    val pots by viewModel.savingPots.collectAsState()
-    val balances by viewModel.potBalances.collectAsState()
-    val reservedByWallet by viewModel.walletReserved.collectAsState()
+    val monthlyData by viewModel.monthlyData.collectAsStateWithLifecycle()
+    val pots by viewModel.savingPots.collectAsStateWithLifecycle()
+    val balances by viewModel.potBalances.collectAsStateWithLifecycle()
+    val reservedByWallet by viewModel.walletReserved.collectAsStateWithLifecycle()
     val isPrivacyMode = LocalPrivacyMode.current
 
     var showArchived by remember { mutableStateOf(false) }
@@ -81,7 +82,7 @@ fun SavingGoalsScreen(
     var deletingPot by remember { mutableStateOf<SavingPot?>(null) }
     var archivingPot by remember { mutableStateOf<SavingPot?>(null) }
 
-    val entries by viewModel.savingEntries.collectAsState()
+    val entries by viewModel.savingEntries.collectAsStateWithLifecycle()
     val savingsWallets = monthlyData.wallets.filter { it.isSavings }
     val visiblePots = pots.filter { showArchived || !it.archived }
 
@@ -202,7 +203,7 @@ fun SavingGoalsScreen(
         if (pot == null) {
             detailPotId = null
         } else {
-            val entries by viewModel.entriesForPot(id).collectAsState(initial = emptyList())
+            val entries by viewModel.entriesForPot(id).collectAsStateWithLifecycle(initialValue = emptyList())
             PotDetailSheet(
                 pot = pot,
                 balance = balances[pot.id] ?: 0.0,

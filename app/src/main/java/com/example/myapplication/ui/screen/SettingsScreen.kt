@@ -1,5 +1,6 @@
 package com.example.myapplication.ui.screen
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -47,10 +48,10 @@ fun SettingsScreen(
     onChangePattern: () -> Unit,
     onOpenDrawer: () -> Unit
 ) {
-    val settings by viewModel.settings.collectAsState()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val currentMonth by backupViewModel.currentMonthYear.collectAsState()
+    val currentMonth by backupViewModel.currentMonthYear.collectAsStateWithLifecycle()
 
     var showCurrencyPicker by remember { mutableStateOf(false) }
     var showCsvScope by remember { mutableStateOf(false) }

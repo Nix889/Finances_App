@@ -1,5 +1,6 @@
 package com.example.myapplication
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Context
 import android.os.Bundle
 import android.os.SystemClock
@@ -85,7 +86,7 @@ class MainActivity : FragmentActivity() {
         lastBackgroundTimeElapsed = prefs.getLong("last_background_time_elapsed", 0)
 
         setContent {
-            val settings by settingsRepository.settings.collectAsState()
+            val settings by settingsRepository.settings.collectAsStateWithLifecycle()
             // Must run before any amount is formatted below this point.
             com.example.myapplication.util.CurrencyConfig.set(settings.currencyCode)
             MyApplicationTheme(
@@ -371,7 +372,7 @@ fun MainApp(
                         onOpenBudgets = { navController.navigateSingleTop(Screen.Statistics.withTab(StatisticsTab.BUDGETS.name)) },
                         onOpenWalletHistory = { id -> navController.navigateSingleTop(Screen.WalletHistory.forWallet(id)) },
                         onQuickAdd = { type -> navController.navigateSingleTop(Screen.TransactionEntry.quickAdd(type)) },
-                        onOpenSavings = { navController.navigateSingleTop("saving_goals") },
+                        onOpenSavings = { navController.navigateSingleTop(Screen.Savings.route) },
                         onOpenCategories = { navController.navigateSingleTop(Screen.CategoryManagement.route) },
                         onOpenTransactions = { navController.navigateSingleTop(Screen.TransactionList.route) },
                         onOpenRecurring = { navController.navigateSingleTop(Screen.Recurring.route) },
@@ -547,8 +548,8 @@ fun MainApp(
                         onOpenDrawer = { scope.launch { drawerState.open() } }
                     )
                 }
-                composable("saving_goals") {
-                    SavingGoalsScreen(
+                composable(Screen.Savings.route) {
+                    SavingsScreen(
                         viewModel = viewModel(factory = viewModelFactory),
                         onOpenDrawer = { scope.launch { drawerState.open() } },
                         onNavigateToWallets = { navController.navigateSingleTop(Screen.WalletManagement.route) }
@@ -583,7 +584,7 @@ private val navTargets = listOf(
     NavTarget("Recurring", "Recurring", Icons.Default.Repeat, Screen.Recurring.route) { it?.startsWith(Screen.Recurring.route) == true },
     NavTarget("Loans & Debts", "Loans", Icons.Default.People, Screen.LoanManagement.route) { it == Screen.LoanManagement.route },
     NavTarget("Transactions", "Activity", Icons.AutoMirrored.Filled.List, Screen.TransactionList.route) { it == Screen.TransactionList.route },
-    NavTarget("Saving Goals", "Savings", Icons.Default.Star, "saving_goals") { it == "saving_goals" },
+    NavTarget("Savings", "Savings", Icons.Default.Star, Screen.Savings.route) { it == Screen.Savings.route },
     NavTarget("Settings", "Settings", Icons.Default.Settings, Screen.Settings.route) { it == Screen.Settings.route }
 )
 

@@ -1,5 +1,6 @@
 package com.example.myapplication.ui.screen
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.pm.ApplicationInfo
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -101,11 +102,11 @@ fun TransactionEntryScreen(
 ) {
     val isEditing = transactionId != null
     val seedId = transactionId ?: duplicateId
-    val monthlyData by viewModel.monthlyData.collectAsState()
-    val allPots by viewModel.savingPots.collectAsState()
-    val potBalancesNow by viewModel.potBalances.collectAsState()
-    val allEntries by viewModel.savingEntries.collectAsState()
-    val reservedByWallet by viewModel.walletReserved.collectAsState()
+    val monthlyData by viewModel.monthlyData.collectAsStateWithLifecycle()
+    val allPots by viewModel.savingPots.collectAsStateWithLifecycle()
+    val potBalancesNow by viewModel.potBalances.collectAsStateWithLifecycle()
+    val allEntries by viewModel.savingEntries.collectAsStateWithLifecycle()
+    val reservedByWallet by viewModel.walletReserved.collectAsStateWithLifecycle()
 
     // Wait for the source transaction to be available, then freeze a copy of it.
     var seed by remember { mutableStateOf<Transaction?>(null) }
@@ -330,7 +331,7 @@ fun TransactionEntryScreen(
 
         // The pager of forms. In the rail layout the amount lives in the rail, not above the fields.
         // A draft dated before its wallet's first balance checkpoint cannot move the balance shown today.
-        val balanceTimeline by viewModel.balanceTimeline.collectAsState()
+        val balanceTimeline by viewModel.balanceTimeline.collectAsStateWithLifecycle()
         val beforeFirstCheckpoint: YearMonth? = currentDraft?.let { draft ->
             val first = balanceTimeline.firstCheckpointMonth(draft.walletId)
             val month = YearMonth.from(java.time.Instant.ofEpochMilli(draft.dateTimestamp).atZone(java.time.ZoneId.systemDefault()))
