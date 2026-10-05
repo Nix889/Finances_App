@@ -14,7 +14,7 @@ If you want an AI agent to help you modify the app, copy-paste the relevant inst
 > "I want to add a feature for [Feature Description, e.g., 'Tracking Subscriptions'].
 > **Steps:**
 > 1. **Model:** Add a new data class in `data/model/`.
-> 2. **Database:** Update `FinanceDao` and `AppDatabase`. Bump `version` (currently 11), add a `Migration` in `Migrations.kt`, append it to `ALL_MIGRATIONS`, and keep the exported schema JSON in `app/schemas/`. Never use destructive fallback.
+> 2. **Database:** Update `FinanceDao` and `AppDatabase`. Bump `version` (currently 16), add a `Migration` in `Migrations.kt`, append it to `ALL_MIGRATIONS`, and keep the exported schema JSON in `app/schemas/`. Never use destructive fallback. Bump `BACKUP_FORMAT_VERSION` if the backup bundle changes, and add a `MigrationTest` case (instrumented tests run on an emulator only: they uninstall the app).
 > 3. **Repository:** Update `FinanceRepository` (interface) and `RoomFinanceRepository` (implementation).
 > 4. **ViewModel:** Put rules in a use case in `domain/` (or a pure function) and expose a thin function on the feature ViewModel; run the write on `AppScope`, never `viewModelScope`. Use targeted single-entity writes, not rewrite-the-whole-month.
 > 5. **UI:** Create a new Screen in `ui/screen/` and add it to `ui/navigation/Screen.kt` and `MainActivity.kt`."
@@ -44,7 +44,7 @@ If you want an AI agent to help you modify the app, copy-paste the relevant inst
 > 3. Batch saves go through `TransactionsViewModel#addTransactions` (-> `RecordTransactions`) -> `insertTransactions` (atomic). Mutate transactions only via ViewModel methods so the undo snackbar fires.
 > 3b. Any change to how a transaction affects balances must keep `signedEffect`, `WALLET_MONTH_DELTAS_SQL` and `MonthlyData.walletBalances` in sync (and their tests).
 > 4. Keep the amount display pinned and the keypad a sibling of the pager (never an overlay); keep the rail layout (landscape/tablet) working and do not re-stack inset modifiers (single `safeDrawing`). Use `TransactionDraft.from/toTransaction` for conversions and add new draft fields to the saver (`draftToList/draftFromList`).
-> 5. See `docs/Transaction_UX_Review.md` for the improvement backlog."
+> 5. Leftover ideas from the original UX review are in `docs/archive/Transaction_UX_Review.md`."
 
 ## Playbook 6: Adding a Setting
 > "I want a new setting for [thing].
@@ -63,3 +63,10 @@ If you want an AI agent to help you modify the app, copy-paste the relevant inst
 > 3. Any transaction that changes a pot must go through `TransactionsViewModel.addTransactions/updateTransaction` with `PotEntryPlan`s so entries stay atomic with the transaction and undoable.
 > 4. Schema changes need a Room migration, an exported schema JSON, `MigrationTest`, and a `BACKUP_FORMAT_VERSION` bump (old files must still restore).
 > 5. Reserving is *allocation only*; do not move money between wallets implicitly."
+
+## Playbook 8: Changing Dependencies
+> "I want to add or upgrade [library].
+> **Rules:**
+> 1. Versions live in `gradle/libs.versions.toml`; keep the Compose BOM current enough that libraries such as Vico do not raise Compose above it at runtime. `verifyComposeVersionAlignment` fails the build when compile and runtime Compose versions differ.
+> 2. After a bump run `./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease`, then open Settings, the transaction form, a chart tab and an export on a device (a missing method only fails when that screen opens).
+> 3. Never run `connectedAndroidTest` on a phone with real data: it uninstalls the app. Use an emulator."

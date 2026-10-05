@@ -23,16 +23,16 @@ Unlike a simple list of transactions, this app organizes data **by month**.
 
 > [!IMPORTANT]
 > Editing or deleting a transaction needs no re-sync: only the transaction changes. A later checkpoint pins every balance after it, so entering older history never moves today's balance; if a later checkpoint disagrees with what the history explains, the difference is an *untracked difference* (gap), exposed as `MonthlyData.walletGaps` (UI planned) instead of being hidden.
-### Data entities (Room schema v14)
-`Wallet`, `WalletMonthlyConfig`, `Transaction`, `Category`, `Subcategory` (FK to Category, cascade delete), `Person`, `SavingGoal`, `SavingCategory`, `CategoryBudget`, `SubcategoryBudget`, `SavingCategoryBudget`, `MonthlySavingTarget`.
+### Data entities (Room schema v16)
+`Wallet`, `WalletMonthlyConfig`, `Transaction`, `Category`, `Subcategory` (FK to Category, cascade delete), `Person`, `CategoryBudget`, `SubcategoryBudget`, `SavingPot`, `SavingEntry` (FK to pot, cascade delete), `RecurringRule`, `RecurringOccurrence`.
 
 - **Transfers** keep their source in `walletId` and their destination in `Transaction.toWalletId` (null for every other type); `categoryId` is `""` for transfers and loans. Before schema v13 the destination lived in `categoryId`; migration 12->13 moved it. Never read a transfer destination from `categoryId`.
 - **Transaction types**: `INCOME`, `EXPENSE`, `TRANSFER`, `LOAN_GIVEN`, `LOAN_TAKEN`, `ADJUSTMENT` (adds to balance like income).
 - **Transactions** carry optional `subCategoryId`, `savingPotId`, `personId` and a `concept`; indexed on `monthYear`, `dateTimestamp`, `walletId`, `toWalletId`, `categoryId`, `subCategoryId`, `personId`, `savingPotId`.
-- **Budgets are per month**: category, subcategory (optionally as a percentage) and saving-category budgets, plus monthly saving-goal targets. On a new month the user is asked (`MonthlyBudgetConfirmationDialog`) whether to copy budgets from the previous month (`copyBudgetsFromPreviousMonth`).
-- **Savings** are organised as `SavingCategory` -> `SavingGoal`, with their own budgets and targets (the "Savings rebuild").
+- **Budgets are per month**: category and subcategory budgets (a subcategory budget may be a percentage). Planned savings come from the pots' monthly rules, not from budget rows. On a new month the user is asked (`MonthlyBudgetConfirmationDialog`) whether to copy budgets from the previous month (`copyBudgetsFromPreviousMonth`).
+- **Savings** are saving pots on savings wallets (section 7).
 - **Writes are targeted**: ViewModel mutators call single-entity repository/DAO methods inside `db.withTransaction`. Do not reintroduce the old "snapshot -> wipe month -> reinsert" pattern (it caused lost updates).
-- **Migrations**: explicit `Migration`s 4->5 ... 13->14 in `Migrations.kt` (`ALL_MIGRATIONS`); schema JSONs live in `app/schemas/`. `fallbackToDestructiveMigration()` is not used.
+- **Migrations**: explicit `Migration`s 4->5 ... 15->16 in `Migrations.kt` (`ALL_MIGRATIONS`); schema JSONs live in `app/schemas/`. `fallbackToDestructiveMigration()` is not used.
 - **`reconcileGeneralSubcategories()`** runs once when `MonthSession` is created, to keep the default "General" subcategories consistent.
 
 ---
@@ -92,14 +92,14 @@ The wallet balance effect of a transaction is defined once: `signedEffect` in `d
 On upgrade to schema v14 the old derived month rows were reduced to checkpoints without changing any displayed balance (`MIGRATION_13_14`, log tag `BalanceMigration`); backup format v4 stores checkpoints, and older files are reduced on restore (`BackupBundle.normalized`).
 
 ### Dashboard and statistics
-- **Home** (`HomeScreen`) shows a `MonthStepper` (`ui/components/SharedComponents.kt`, also used by the transaction list) above the balance card; the month is the shared `MonthSession.currentMonthYear`, so it changes every screen. "Recent transactions" are the first 10 of `monthlyData.transactions`, which `getTransactionsByMonth` returns newest-first (`ORDER BY dateTimestamp DESC`).
-- **Statistics** (`StatisticsScreen`) is read-only for budgets: tapping a category/subcategory row opens Categories, where budgets are edited. Rows use `MonthlyData.getCategoryTotalBudget`, the same function behind the Global budget card. In range mode only actuals are shown (budgets and the balance summary are single-month figures).
+- **Home** (`HomeScreen`) shows a `MonthStepper` (`ui/components/SharedComponents.kt`, also used by the transaction list); the month is the shared `MonthSession.currentMonthYear`, so it changes every screen. "Recent transactions" are the first five of `monthlyData.transactions`, which `getTransactionsByMonth` returns newest-first (`ORDER BY dateTimestamp DESC`).
+- **Statistics** is read-only for budgets: tapping a category/subcategory row opens Categories, where budgets are edited. Budget figures use `MonthlyData.getCategoryTotalBudget` / `budgetForPeriod`. Another screen can open it on a given tab (`statistics?tab=BUDGETS`, used by the budget alerts).
 - Typed amounts go through `util/AmountParser.kt` and stored colours through `util/ColorUtils.kt` (see `docs/Developer_Map.md`).
 
 ### Transaction list
 Grouped by day (sticky headers with that day's net total, transfers excluded), month selector with arrows, search + a Filters bottom sheet (type, wallet, category, subcategory; badge shows active count), collapsible daily chart, long-press menu (Duplicate / Delete with undo).
 
-See `docs/Transaction_UX_Review.md` for the review and what was implemented or skipped.
+The original UX review is archived in `docs/archive/Transaction_UX_Review.md`.
 
 ## 6. Settings
 `data/settings/AppSettings.kt` (+ `SettingsRepository`, backed by its own SharedPreferences file `app_settings`, which a full app reset does **not** clear) holds: keypad size / position / haptics, landscape rail side, auto-lock timeout, biometric toggle, privacy-on-launch, theme mode, dynamic colour and currency. `MainActivity` collects it, applies theme and `CurrencyConfig.set(...)`, and provides it to the tree as `LocalAppSettings` (a *static* CompositionLocal, so a change recomposes everything - which is what a currency/theme change needs). Read settings in composables through `LocalAppSettings.current`; write them through `SettingsViewModel.update { ... }`. `ui/screen/SettingsScreen.kt` is the single scrolling screen (drawer item "Settings").
@@ -108,7 +108,11 @@ See `docs/Transaction_UX_Review.md` for the review and what was implemented or s
 `util/CurrencyFormat.kt` (`CurrencyConfig`): symbol and fraction digits come from `java.util.Currency`, separators from the device locale. Display only - stored amounts are never converted. Use `formatCurrency` / `CurrencyConfig.symbol`; never hard-code `$`.
 
 ### Backup and export
-`data/backup/BackupBundle.kt`: a table-level snapshot (`BackupBundle`) serialised with Moshi; `FinanceRepository.readBackup/restoreBackup` (restore is one all-or-nothing transaction that replaces everything). The older per-month `MonthlyData` JSON cannot carry savings categories or budgets across months, so it is only accepted on import for compatibility (merged into that month). CSV export (`BackupCodec.toCsv`) is formula-injection safe. Backups are **not encrypted**.
+`data/backup/BackupBundle.kt`: a table-level snapshot (`BackupBundle`) serialised with Moshi; `BackupRepository.readBackup/restoreBackup` (restore is one all-or-nothing transaction that replaces everything). Only full backups restore; the old single-month import was removed (`saveMonthlyData` remains for the one-time legacy file migration).
+
+`BackupService.restoreFromText` does, in order: parse (a non-backup file is refused), refuse files from a newer format, `checkIntegrity` (`data/backup/BackupIntegrity.kt`: a subcategory without its category or a pot entry without its pot blocks the restore; transactions of a wallet missing from the file are restored and counted in the message), save a safety copy of the current data (`data/backup/SafetyBackups.kt`, `filesDir/safety-backups/`, newest three kept; if it cannot be written nothing is restored), then restore. The copies are private to the app (readable with `adb run-as`); there is no in-app screen for them.
+
+CSV (`BackupCodec.toCsv`) is formula-injection safe for text columns; amounts are plain decimals (`csvAmount`, no exponent, negatives stay numbers). Backups are **not encrypted**.
 
 ### Change pattern
 `MainActivity` runs `PatternLockScreen` twice (stage 1 verify the current pattern with the same lockout counters, stage 2 `correctHash = null` to store a new salted hash).
@@ -119,7 +123,7 @@ See `docs/Transaction_UX_Review.md` for the review and what was implemented or s
 - **Transactions**: `Transaction.savingPotId` holds the chosen pot, or `SPLIT_ACROSS_POTS`. The entry form builds a `PotLinkContext` (`ui/screen/PotLinking.kt`) and the screen turns it into `PotEntryPlan`s; `TransactionsViewModel.addTransactions/updateTransaction` (-> `RecordTransactions`) pass them to `insertTransactionsWithEntries`, which stores/replaces the linked entries atomically. Deleting a transaction (or wallet) removes its entries; Undo restores both.
 - **Wallet guards**: a wallet with active pots cannot be deleted or un-flagged.
 - **Legacy (removed, schema v16)**: the pre-pots tables (`saving_goals`, `saving_categories`, `saving_category_budgets`, `monthly_saving_targets`) were dropped by `MIGRATION_15_16`, which logs the row count under `LegacySavings`; those rows could not be converted. The same migration renamed `transactions.savingGoalId` to `savingPotId` by rebuilding the table.
-- **Backups** are format v6 (v6 dropped the legacy savings lists, older files that carry them still parse; v5 recurring rules + occurrences; v2 added `pots`, `entries`; v3 transfers use `toWalletId`; v4 `walletConfigs` are balance checkpoints). v1/v2 files still restore: `BackupCodec.fromJson` and `restoreBackup` run every transaction through `normalizeLegacyTransfer()` (`data/backup/LegacyTransfers.kt`); newer-than-v3 files are refused.
+- **Backups** are format v6 (v6 dropped the legacy savings lists, older files that carry them still parse; v5 recurring rules + occurrences; v2 added `pots`, `entries`; v3 transfers use `toWalletId`; v4 `walletConfigs` are balance checkpoints). v1/v2 files still restore: `BackupCodec.fromJson` and `restoreBackup` run every transaction through `normalizeLegacyTransfer()` (`data/backup/LegacyTransfers.kt`); files newer than the app's format are refused.
 
 ## 8. Statistics foundations (`data/stats/`)
 Pure, unit-tested statistics rules; nothing here touches Android or the database directly.
@@ -142,3 +146,16 @@ Pure, unit-tested statistics rules; nothing here touches Android or the database
 - **Width cap**: the `NavHost` sits in `CenteredContent`: 1200dp on Home and the entry form, 840dp elsewhere, so lists and statistics do not stretch on tablets.
 - **Home**: two independent columns when wide (month, hero, strip, due, alerts, quick add | savings, wallets, recent); one `LazyColumn` otherwise. Statistics keeps its tabs (capped width); a side-by-side statistics layout was not built.
 - **Baseline profile**: `app/src/main/baseline-prof.txt` is hand-written (wildcard rules for the app's own packages) and `profileinstaller` is a dependency. The `androidx.baselineprofile` Gradle plugin (1.4.1) does not support this AGP 9 project ("not a supported android module"), so there is no generator module; regenerate the profile from Android Studio's Baseline Profile Generator when the plugin supports AGP 9.
+
+## 11. Reliability rules (learned from device crashes)
+- **Compose versions must match at compile and run time.** Vico pulls a newer Compose BOM at runtime than the one the code compiles against, which crashed on the device with `NoSuchMethodError` (`FlowRow`). `verifyComposeVersionAlignment` (`app/build.gradle.kts`, runs before every build) fails when the two classpaths disagree: raise `composeBom` in `gradle/libs.versions.toml` instead of ignoring it. `androidx.fragment` is pinned (1.8.x) because `biometric` pulls an old fragment that rejects `activity-compose` request codes (file pickers crashed).
+- **Chart axis labels are never empty** (`axisLabel` in `ui/components/charts/Charts.kt`): Vico throws on `""`, and during a quick period change the labels and the model can briefly disagree. Charts are keyed on their labels.
+- **Loading is explicit.** `MonthSession.monthlyData` starts as an empty stand-in; `MonthSession.isPlaceholder` lets `HomeViewModel` stay in `Loading` until the database answers. Home also re-reads the date every minute (`dateTicks`) so days left and due items move on at midnight.
+- **Recurring occurrences follow their transaction.** `FinanceDao.getRecurringOccurrences` only returns an ADDED occurrence while its transaction exists, so deleting that transaction makes the suggestion pending again and Undo brings both back.
+- **Deleting things:** a person with an open loan balance cannot be deleted (`LoansViewModel.deletePerson` returns false; net worth would still count the loans). Deleting a category also deletes its subcategory budgets and clears it from transactions' subcategories and recurring rules (`RoomFinanceRepository.deleteCategory`).
+- **Balance adjustments** typed while viewing another month are dated at the end of that month (`UpdateWallet`), so that month's balance is the one that changes.
+- **Auto-lock and file pickers.** Launching a system picker arms `screenLockGuard` (`util/ScreenLockGuard.kt`); the next `onStop` within 10 s is not counted as backgrounding, so "Immediately" does not lock the app while a picker is open.
+- **Navigation** from Home and lists uses `navigateSingleTop`; drawer/rail destinations use `navigateTopLevel`.
+- **State collection** in screens uses `collectAsStateWithLifecycle`, so flows stop while the app is in the background.
+- **Background errors**: the app-wide scope has a `CoroutineExceptionHandler` that logs instead of crashing; a flow that fails stays stopped until the app restarts.
+- **Instrumented tests wipe app data.** `connectedAndroidTest` uninstalls the app afterwards. Never run it on a device that holds real data; use an emulator.

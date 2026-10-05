@@ -1,3 +1,5 @@
+> **Archived 2026-10-05 - closed.** Plan closed: all seven phases were implemented (dashboard, statistics, balances, recurring transactions). The app now lives in `docs/App_Architecture.md`.
+
 # Dashboard & Statistics Improvement Plan
 
 Status: **Phases 1-7 implemented** (7 not yet committed), each with its own planning session. Based on a static review of the architecture docs, the data layer, `HomeScreen`, `StatisticsScreen` and `SavingsMath`. Nothing was run on a device, so runtime/performance points are inferred from the code.

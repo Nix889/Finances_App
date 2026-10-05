@@ -1,3 +1,5 @@
+> **Archived 2026-10-05 - closed.** Analysis of an earlier build (before the computed-balance and ViewModel redesign). Its findings were addressed or superseded; kept for the measurements and reasoning only.
+
 # Performance Analysis — Transaction Workflow
 
 Scope: why the app feels slower since the transaction-workflow changes (unified entry screen, undo, list rework, drafts, goal links). No device was available, so this is **static analysis + two measurements** (Compose compiler reports, and a SQLite simulation of the balance-recalculation code). Every finding is tagged:

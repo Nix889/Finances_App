@@ -7,7 +7,7 @@ The app uses a dual-lock system (Pattern + Biometric) implemented in `MainActivi
 
 ### Security Features:
 - **Hashing**: The unlock pattern is never stored as an image or a list of dots. It is "Hashed" using a "Salt" (random string) in `PatternSecurity.kt`. This means even if someone gets the database, they cannot reverse-engineer your pattern.
-- **Auto-lock**: configurable in Settings (immediately / 1 / 5 default / 15 / 30 minutes in the background).
+- **Auto-lock**: configurable in Settings (immediately / 1 / 5 default / 15 / 30 minutes in the background). Opening a system file picker (export, import) is not counted as leaving the app (`util/ScreenLockGuard.kt`, 10-second window).
 - **Change pattern**: Settings re-verifies the current pattern (same lockout counters) before accepting a new one.
 - **Lockout Timer**: After 5 failed attempts, the app locks the user out for a period (starting at 30 seconds and increasing up to 5 minutes). This prevents "brute force" attacks.
 - **Recovery**: "Forgot pattern?" performs a full local wipe (`util/AppReset.kt`) after double confirmation, since the hash cannot be reversed.
@@ -31,9 +31,9 @@ The app uses a dual-lock system (Pattern + Biometric) implemented in `MainActivi
 - **Permissions & dependencies**: no `INTERNET` permission and no networking libraries; the app is fully local.
 - **Release build**: minified and resource-shrunk, with ProGuard rules for Moshi.
 - **Known gaps**: the Room database is **not encrypted at rest** (SQLCipher with a Keystore-wrapped passphrase is a planned follow-up), and money is stored as `Double`.
-- **Database Migrations**: When the app structure changes (e.g., you add a new column to the database), the explicit migrations in `Migrations.kt` (schema v4 to v11 so far) ensure your existing data is safely moved to the new structure without being lost.
+- **Database Migrations**: When the app structure changes (e.g., you add a new column to the database), the explicit migrations in `Migrations.kt` (schema v4 to v16 so far) ensure your existing data is safely moved to the new structure without being lost.
 
 ## 4. Backups and exports
-Settings can export a full JSON backup and a CSV of transactions to a location the user picks through the system file picker (no storage permission). **These files are not encrypted** and contain all financial data; the UI says so. Restoring a backup replaces all data after a confirmation. `FLAG_SECURE` and the app lock do not protect exported files.
+Settings can export a full JSON backup and a CSV of transactions to a location the user picks through the system file picker (no storage permission). **These files are not encrypted** and contain all financial data; the UI says so. Restoring a backup replaces all data after a confirmation, and first saves a copy of the current data in the app's private storage (`filesDir/safety-backups/`, newest three kept; also **not encrypted**, removed with the app's data). `FLAG_SECURE` and the app lock do not protect exported files.
 
-Backup files are format version 2 (saving pots and entries included); restoring a version-1 file still works. Restoring any backup replaces all current data.
+Backup files are format version 6; older files still restore (transfers and balance checkpoints are normalised on read), files from a newer app are refused, and a file that the database would reject (for example a pot entry without its pot) is refused before anything is changed. Only full backups restore; the old single-month import was removed.

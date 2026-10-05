@@ -1,3 +1,5 @@
+> **Archived 2026-10-05 - closed.** Describes the state right after the audit remediation (Room schema v5). Superseded by `UPDATES.md` and `docs/App_Architecture.md`.
+
 # Remediation Summary — Vibrant Finance Manager
 
 > **Status note (2026-10-01):** this summary reflects the state right after the audit remediation (Room schema v5). Later work (expense subcategories, the savings rebuild, per-month budgets, batch transaction entry; schema now v11) is documented in `docs/`. Git history is no longer the single "remediation" commit described below.

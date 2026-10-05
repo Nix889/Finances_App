@@ -1,3 +1,5 @@
+> **Archived 2026-10-05 - closed.** Audit of the August 2026 state of the app. Its fixes were applied (see `REMEDIATION_SUMMARY.md`); several findings describe code that no longer exists.
+
 # Vibrant Finance Manager — Full Audit Report
 
 **Date:** 2026-08-15

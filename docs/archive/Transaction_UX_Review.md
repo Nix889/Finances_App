@@ -1,3 +1,5 @@
+> **Archived 2026-10-05 - closed.** Review closed: the fixes were implemented. Remaining "recommended" and "nice to have" items were not scheduled and stay here as an idea backlog.
+
 # Transaction Workflow — UX Review & Recommendations
 
 Review of add / batch-add / edit / browse flows (`TransactionEntryScreen`, `TransactionFormContent`, `NumericKeypad`, `TransactionListScreen`), written from an app-design perspective. Items are ranked by impact on the daily "log a transaction in seconds" job, which is what a finance app lives or dies on.

@@ -1,3 +1,5 @@
+> **Archived 2026-10-05 - closed.** Describes the pre-pots savings model (goals, saving categories, allocations), which was replaced by saving pots and dropped in schema v16. See section 7 of `docs/App_Architecture.md` for the current model.
+
 # Savings — Analysis and Redesign Proposal
 
 Scope: how savings work today (models, math, screens, transaction linkage), why the *allocation* concept is confusing next to *goals* and *progress*, and what to change from a practicality and functionality point of view. Everything below was verified in the code; file references are given so each claim can be checked. Sections 1-8 describe the model **before** the redesign; section 9 records what was decided and built.

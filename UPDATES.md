@@ -1,0 +1,99 @@
+# Updates
+
+A running summary of what changed in the app, newest first. Commit hashes point to `git log`.
+For how the app works today see `docs/App_Architecture.md`; closed plans and old analyses are in `docs/archive/`.
+
+**Add a new section at the top whenever a batch of work is committed** (date, what changed, anything left undone).
+
+## Versions at a glance
+
+| Date | Room schema | Backup format | Notes |
+| :--- | :--- | :--- | :--- |
+| 2026-08/09 | 4 -> 5 | - | Audit remediation, Room replaces JSON files |
+| 2026-10-01 | 11 | - | Transaction entry rework, settings, subcategories |
+| 2026-10-02 | 12 -> 14 | 2 -> 4 | Saving pots, transfer column, computed balances |
+| 2026-10-03 | 15 | 5 | Recurring transactions |
+| 2026-10-05 | 16 | 6 | Legacy savings removed; stabilisation |
+
+---
+
+## 2026-10-05 - Stabilisation after the first device test
+
+The build installed on the phone crashed in Settings, the transaction form, both exports and when the statistics period was stepped quickly. All of it was traced from `adb logcat` and fixed; the user confirmed everything works on the phone.
+
+**Database v16** (`4f84f31`)
+- `MIGRATION_15_16` drops the pre-pots savings tables (`saving_goals`, `saving_categories`, `saving_category_budgets`, `monthly_saving_targets`; their row count is logged under `LegacySavings`) and rebuilds `transactions` with `savingGoalId` renamed to `savingPotId`. Wallets, categories, persons, loans and transactions are copied unchanged.
+- Backup format v6 drops the legacy savings lists; older files still restore.
+- Adds adaptive layout helpers (`Adaptive.kt`: two-column Home on wide screens, navigation rail), `profileinstaller` and a hand-written baseline profile.
+
+**Crash fixes** (`495c0d9`)
+- Compose compile/runtime mismatch (compiled against 1.7.2, ran on 1.8.2 through Vico): `NoSuchMethodError FlowRow` in Settings, the transaction form (dashboard "+" and quick-add buttons) and the filter sheet. Compose BOM raised to `2025.05.01`.
+- `fragment 1.5.4` (from `biometric`) rejected request codes, so JSON and CSV export crashed. `androidx.fragment` pinned to 1.8.6.
+- Vico threw on an empty axis label when the period changed quickly (statistics crash). Labels are never empty and each chart is keyed on its labels.
+- New build check `verifyComposeVersionAlignment` fails the build if compile and runtime Compose versions differ.
+
+**Data safety** (`ad4f162`)
+- Restore saves a copy of the current data in the app's private storage first (`filesDir/safety-backups/`, newest three kept) and does nothing if that fails.
+- A backup the database would reject (subcategory without category, pot entry without pot) is refused with a clear message; transactions of a wallet missing from the file are restored and counted.
+- The single-month import was removed; only full backups restore.
+- A person with an open loan balance cannot be deleted (it hid the debt while net worth still counted it).
+- Deleting a category also deletes its subcategory budgets and clears it from transactions' subcategories and recurring rules.
+
+**Behaviour fixes** (`ef78278`)
+- Dashboard stays in loading until the database answers instead of flashing "Add a wallet to start"; it re-reads the date each minute so "days left" and due items move on at midnight.
+- A recurring occurrence counts only while its transaction exists: deleting the transaction makes the suggestion pending again, Undo restores both.
+- A balance adjustment typed while viewing a past month is dated at the end of that month.
+- CSV amounts are plain decimals (no `1.0E7`) and negatives stay numbers.
+- Opening a file picker no longer auto-locks the app on return with "Immediately".
+- Home navigation is single-top (no duplicate screens on a double tap); budget alerts open Statistics on the Budgets tab.
+- Background coroutine errors are logged instead of killing the app.
+
+**Cleanup** (`9872b66`)
+- Removed unused DAO queries, `MonthlyData` helpers, spacing constants and `SettingsViewModelFactory`.
+- "Saving Goals" is now "Savings" (`SavingsScreen`, `Screen.Savings`, drawer label).
+- Screens use `collectAsStateWithLifecycle`; the debug SQL statement counter only runs in debuggable builds.
+- `finance-db*` (database copies pulled from the phone) and `.artifacts/` are git-ignored.
+
+**Documentation**
+- `docs/` now keeps only the documents that describe the current app (`App_Architecture`, `Developer_Map`, `Security_Specs`, `Agent_Playbooks`), updated for all of the above; plans, reviews and analyses moved to `docs/archive/` with a "closed" banner, together with the August audit report, its remediation summary and the original build plan.
+- This file was created.
+
+**Not done / limits**
+- The safety copies have no screen in the app (retrieve with `adb run-as`).
+- Shared flows have no per-flow `catch`: the new app-wide handler logs a failure, but that flow stays stopped until restart.
+- The new instrumented tests (`CategoryDeleteTest`, `RecurringOccurrenceTest`) compile but have not been run: running them on the phone would uninstall the app and wipe its data, and no emulator is set up.
+- Backup and restore have not been tested on a minified (release) build; the release build compiles.
+- Open ideas from the transaction UX review and the loan repayment model (a repayment is a loan of the opposite kind) were not scheduled.
+
+---
+
+## 2026-10-03 - Recurring transactions, dashboard and statistics redesign
+
+- **Recurring transactions as suggestions** (`54a4e33`, schema v15, backup v5): monthly rules for expenses, income and transfers with a day, start month, optional end date and pause. Nothing is posted automatically: due items appear on Home and the Recurring screen and the user adds, adjusts or skips each one (single Undo). "Make recurring" from a transaction; expected recurring expenses feed safe-to-spend.
+- **Dashboard** (`13c74e2`): one `HomeReport` (pure, tested) drives the screen: a hero (safe to spend today with a pace bar, or a prompt for a budget, or a month summary), a spendable / reserved / net worth strip, up to three alerts (over budget, pace, savings waiting, goal reached, untracked difference), quick add (Expense / Income / Transfer), savings pots, wallet carousel and the five latest transactions.
+- **Statistics** (`962ae96`): period presets (Month, 3M, 6M, 12M, YTD, Year) with a stepper tied to the shared month; tabs Overview, Spending, Budgets and Trends from one `StatisticsReport`; multi-month budgets summed correctly; Vico charts with screen-reader summaries and privacy masking; drill-down to the transactions behind a number.
+
+## 2026-10-02 - Savings pots, computed balances, architecture
+
+- **Savings pots** (`e4f1638`, `1522d77`, `09bfd7e`, `6192f3c`, `353ba2a`, schema v12, backup v2): savings wallets with pots (goal or open); a pot's balance is the sum of its entries and a wallet's reserved amount is the sum of its pots. Savings screen, pot detail with reserve/release, pots in the transaction form (deposit, gain, "take from pot", split), per-pot rules (percent of income, percent of what is left, fixed monthly), suggestions with one Undo, planned savings in budgets. Old savings code paths removed.
+- **Dashboard and statistics fixes** (`37b1a37`): month list newest first, safe colour parsing, locale-safe amount parser, Home month stepper, statistics budgets use one total.
+- **Statistics foundations** (`8a95027`, schema v13, backup v3): transfers keep their destination in `toWalletId`; pure `Period`, `StatRow` and calculators (cash flow, breakdowns, percentages that add to 100, pace, safe-to-spend, net worth) with the accounting rules defined once.
+- **Computed balances** (`3174726`, schema v14, backup v4): balances are computed on read from user-asserted checkpoints plus monthly nets; nothing is written on read or on edit; differences between a checkpoint and what history explains are exposed as gaps. Migration 13->14 kept every displayed balance.
+- **Architecture** (`338ef48`): `FinanceApp` owns one `AppContainer` (database, repository, shared sessions, use cases); `FinanceViewModel` split into thin per-feature ViewModels; writes and Undo run on an app-lifetime scope; narrow repository interfaces.
+- **Balance history hub** (`bd73cd5`): per wallet add/edit/remove starting balances, review untracked differences and settle them as adjustments, enter old transactions with the month and wallet preset.
+
+## 2026-10-01 - Transaction entry, settings, performance
+
+- **Unified entry screen** (`5dbf02b`, `b7a68d8`): one screen for create, batch and edit; amount pinned above the form with the keypad docked below; collapsing batch strip; fixes for edit losing type/person, subcategory reset and transfer edit/delete balances.
+- **Faster entry** (`efed1af`): remembers last wallet and type, recent categories, `=` key, Save & new, haptics, hint for a disabled Save, discard prompt, app-wide snackbar with Undo, transfer preview with overdraft warning, inline "New person".
+- **Form structure** (`5affa04`): collapsible date/time and note, real "General" subcategory, adjustments open read-only.
+- **Transaction list** (`b154195`): day groups with daily net, filters sheet, daily chart, month arrows, long-press Duplicate / Delete.
+- **Accessibility, drafts, wide layout** (`d3ed22a`): live-region amount, drafts survive rotation and process death, keypad beside the form on wide screens.
+- **Focus and insets** (`2068766`): tapping the amount hides the system keyboard; a single `safeDrawing` inset with `adjustResize`.
+- **Settings** (`7a6264f`, `04b5ce0`): keypad size/position/haptics with live preview, landscape rail side, auto-lock timeout, biometric toggle, privacy on launch, change pattern, theme and dynamic colour, currency picker, full JSON backup/restore, CSV export, file-picker import.
+- **Performance** (`004bce6`): balance chain starting at the changed month, debounced monthly flow, aggregate SQL for recent categories, cached per-wallet balances, search index off the main thread, debug SQL counter, release-like `benchmark` build type.
+- **Savings rebuild and expense subcategories** (`4ee398b`): the first savings model (goals, saving categories, allocations), later replaced by pots.
+
+## 2026-08-15 to 2026-09-17 - Audit and remediation
+
+- Initial checkpoint (`105de35`), then the audit remediation (`b33f2f0` and two unversioned commits): data-loss and correctness fixes (real deletes, balances carried forward, writes wrapped in transactions, real Room migration replacing destructive fallback), security (salted pattern hash, `FLAG_SECURE`, `allowBackup=false`, lockout with backoff, biometrics, "Forgot pattern?" wipe, monotonic re-lock timer, minified release, `INTERNET` permission and unused libraries removed) and UX (confirmation dialogs, consistent privacy masking, shared currency formatting, accessible pattern lock). Details are in `docs/archive/AUDIT_REPORT.md` and `docs/archive/REMEDIATION_SUMMARY.md`.
