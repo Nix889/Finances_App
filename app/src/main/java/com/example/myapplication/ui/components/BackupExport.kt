@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import com.example.myapplication.ui.viewmodel.BackupViewModel
+import com.example.myapplication.util.screenLockGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -39,5 +40,8 @@ fun rememberBackupExporter(
             onResult(ok)
         }
     }
-    return { launcher.launch("finance-backup-${LocalDate.now().format(DateTimeFormatter.ISO_DATE)}.json") }
+    return {
+        screenLockGuard.armForSystemPicker()
+        launcher.launch("finance-backup-${LocalDate.now().format(DateTimeFormatter.ISO_DATE)}.json")
+    }
 }

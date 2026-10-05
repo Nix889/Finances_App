@@ -17,6 +17,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** 2026-01-15 12:00 UTC: inside the month the test data describes. */
+private const val NOW = 1_768_478_400_000L
+
 class UpdateWalletTest {
 
     private fun wallet(id: String = "w1", savings: Boolean = false) =
@@ -33,7 +36,7 @@ class UpdateWalletTest {
         val transactions = FakeTransactionRepository()
         val events = AppEvents()
         val log = EventLog(events, scope)
-        val useCase = UpdateWallet(wallets, transactions, events, now = { 1234L })
+        val useCase = UpdateWallet(wallets, transactions, events, now = { NOW }, zone = java.time.ZoneOffset.UTC)
     }
 
     @Test
@@ -54,8 +57,19 @@ class UpdateWalletTest {
         assertEquals(TransactionType.ADJUSTMENT, adjustment.type)
         assertEquals(30.5, adjustment.amount, 0.0)
         assertEquals("w1", adjustment.walletId)
-        assertEquals(1234L, adjustment.dateTimestamp)
+        assertEquals(NOW, adjustment.dateTimestamp)
         assertEquals("", adjustment.categoryId)
+    }
+
+    @Test
+    fun `an adjustment typed while viewing a past month is dated at the end of that month`() = runTest {
+        val s = Setup(backgroundScope)
+        val w = wallet()
+        val past = data(w, 100.0).copy(monthYear = "2025-11")
+        s.useCase.update(w, currentBalance = 150.0, current = past)
+        val adjustment = s.transactions.transactions.values.single()
+        assertEquals(java.time.LocalDateTime.of(2025, 11, 30, 23, 59).toInstant(java.time.ZoneOffset.UTC).toEpochMilli(), adjustment.dateTimestamp)
+        assertEquals("2025-11", java.time.Instant.ofEpochMilli(adjustment.dateTimestamp).atZone(java.time.ZoneOffset.UTC).let { java.time.YearMonth.from(it).toString() })
     }
 
     @Test

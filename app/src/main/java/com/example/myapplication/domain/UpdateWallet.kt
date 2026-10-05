@@ -7,13 +7,17 @@ import com.example.myapplication.data.model.Wallet
 import com.example.myapplication.data.repository.TransactionRepository
 import com.example.myapplication.data.repository.WalletRepository
 import com.example.myapplication.util.round
+import java.time.Instant
+import java.time.YearMonth
+import java.time.ZoneId
 
 /** Wallet edits that need a rule: pots keep a wallet a savings wallet, and a typed balance becomes an adjustment. */
 class UpdateWallet(
     private val wallets: WalletRepository,
     private val transactions: TransactionRepository,
     private val events: AppEvents,
-    private val now: () -> Long = System::currentTimeMillis
+    private val now: () -> Long = System::currentTimeMillis,
+    private val zone: ZoneId = ZoneId.systemDefault()
 ) {
 
     /**
@@ -39,7 +43,7 @@ class UpdateWallet(
                     Transaction(
                         amount = diff.round(),
                         note = "Manual Balance Adjustment",
-                        dateTimestamp = now(),
+                        dateTimestamp = adjustmentTimestamp(current.monthYear),
                         categoryId = "",
                         walletId = wallet.id,
                         type = TransactionType.ADJUSTMENT,
@@ -48,6 +52,17 @@ class UpdateWallet(
                 )
             }
         }
+    }
+
+    /**
+     * When the adjustment is dated: now for the running month, otherwise the end of the month on screen, so it lands
+     * in the month whose balance was typed (dated today it would leave that month's balance as it was).
+     */
+    private fun adjustmentTimestamp(monthYear: String): Long {
+        val shown = YearMonth.parse(monthYear)
+        val nowMillis = now()
+        if (shown == YearMonth.from(Instant.ofEpochMilli(nowMillis).atZone(zone))) return nowMillis
+        return shown.atEndOfMonth().atTime(23, 59).atZone(zone).toInstant().toEpochMilli()
     }
 
     /** Deletes a wallet unless it still hosts active pots. */

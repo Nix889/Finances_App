@@ -29,6 +29,7 @@ import com.example.myapplication.ui.components.NumericKeypad
 import com.example.myapplication.ui.viewmodel.BackupViewModel
 import com.example.myapplication.ui.viewmodel.SettingsViewModel
 import com.example.myapplication.util.isBiometricUnlockAvailable
+import com.example.myapplication.util.screenLockGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -230,7 +231,13 @@ fun SettingsScreen(
                 OutlinedButton(onClick = { showCsvScope = true }, modifier = Modifier.fillMaxWidth()) {
                     Text("Export transactions (CSV)")
                 }
-                OutlinedButton(onClick = { importLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = {
+                        screenLockGuard.armForSystemPicker()
+                        importLauncher.launch(arrayOf("*/*"))
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Text("Import / restore from file")
                 }
                 TextButton(onClick = { showPasteDialog = true }) { Text("Advanced: paste raw JSON") }
@@ -271,6 +278,7 @@ fun SettingsScreen(
                 TextButton(onClick = {
                     showCsvScope = false
                     csvScopeAllMonths = true
+                    screenLockGuard.armForSystemPicker()
                     csvLauncher.launch("transactions-all.csv")
                 }) { Text("All months") }
             },
@@ -278,6 +286,7 @@ fun SettingsScreen(
                 TextButton(onClick = {
                     showCsvScope = false
                     csvScopeAllMonths = false
+                    screenLockGuard.armForSystemPicker()
                     csvLauncher.launch("transactions-$currentMonth.csv")
                 }) { Text("This month ($currentMonth)") }
             }

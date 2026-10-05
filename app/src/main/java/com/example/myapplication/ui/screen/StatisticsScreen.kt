@@ -28,6 +28,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +52,8 @@ import java.time.YearMonth
 @Composable
 fun StatisticsScreen(
     viewModel: StatisticsViewModel,
+    /** Tab to show first, when another screen sends the user to a specific one. */
+    initialTab: StatisticsTab? = null,
     onOpenDrawer: () -> Unit = {},
     onNavigateToCategories: () -> Unit = {},
     onOpenPeriodTransactions: (Period, PeriodFilter) -> Unit = { _, _ -> }
@@ -62,6 +65,8 @@ fun StatisticsScreen(
     val monthlyData by viewModel.monthlyData.collectAsState()
     val anchorMonth by viewModel.currentMonthYear.collectAsState()
     val trendCategory by viewModel.trendCategory.collectAsState()
+
+    LaunchedEffect(initialTab) { initialTab?.let(viewModel::selectTab) }
 
     Scaffold(
         topBar = {

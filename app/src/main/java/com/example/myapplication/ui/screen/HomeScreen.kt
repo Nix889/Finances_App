@@ -99,6 +99,7 @@ fun HomeScreen(
     onNavigateToWallets: () -> Unit,
     onNavigateToTransaction: () -> Unit,
     onNavigateToStatistics: () -> Unit,
+    onOpenBudgets: () -> Unit = onNavigateToStatistics,
     onOpenDrawer: () -> Unit,
     onOpenWalletHistory: (walletId: String) -> Unit = {},
     onQuickAdd: (type: String) -> Unit = {},
@@ -195,7 +196,7 @@ fun HomeScreen(
                     items(report.alerts) { alert ->
                         AlertCard(alert) {
                             when (val action = alert.action) {
-                                AlertAction.OpenBudgets -> onNavigateToStatistics()
+                                AlertAction.OpenBudgets -> onOpenBudgets()
                                 AlertAction.OpenSavings -> onOpenSavings()
                                 AlertAction.ReserveSuggestions -> viewModel.reserveSuggested()
                                 is AlertAction.OpenWalletHistory -> onOpenWalletHistory(action.walletId)

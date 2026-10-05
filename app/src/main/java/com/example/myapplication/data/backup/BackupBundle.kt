@@ -90,25 +90,27 @@ object BackupCodec {
             rows.forEach { tx ->
                 val moment = Instant.ofEpochMilli(tx.dateTimestamp).atZone(zone)
                 val category = if (tx.type.name == "TRANSFER") wallets[tx.toWalletId].orEmpty() else categories[tx.categoryId].orEmpty()
-                append(
-                    listOf(
-                        moment.format(dateFormat),
-                        moment.format(timeFormat),
-                        tx.type.name,
-                        tx.amount.toString(),
-                        wallets[tx.walletId].orEmpty(),
-                        category,
-                        subcategories[tx.subCategoryId].orEmpty(),
-                        persons[tx.personId].orEmpty(),
-                        tx.concept,
-                        tx.note,
-                        pots[tx.savingPotId].orEmpty()
-                    ).joinToString(",") { csvEscape(it) }
+                val fields = listOf(
+                    csvEscape(moment.format(dateFormat)),
+                    csvEscape(moment.format(timeFormat)),
+                    csvEscape(tx.type.name),
+                    csvAmount(tx.amount),
+                    csvEscape(wallets[tx.walletId].orEmpty()),
+                    csvEscape(category),
+                    csvEscape(subcategories[tx.subCategoryId].orEmpty()),
+                    csvEscape(persons[tx.personId].orEmpty()),
+                    csvEscape(tx.concept),
+                    csvEscape(tx.note),
+                    csvEscape(pots[tx.savingPotId].orEmpty())
                 )
+                append(fields.joinToString(","))
                 append('\n')
             }
         }
     }
+
+    /** A plain decimal ("10000000", "-3.5"): no exponent, and no formula guard, so spreadsheets read it as a number. */
+    internal fun csvAmount(amount: Double): String = java.math.BigDecimal.valueOf(amount).toPlainString()
 
     /** RFC 4180 quoting; values starting with = + - @ get a leading apostrophe (spreadsheet formula injection). */
     internal fun csvEscape(value: String): String {

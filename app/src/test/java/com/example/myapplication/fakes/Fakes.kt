@@ -176,12 +176,15 @@ open class FakeCatalogRepository : CatalogRepository {
 class FakeMonthRepository : MonthRepository {
     val requestedMonths = mutableListOf<String>()
     var reconcileCalls = 0
+    /** False: the database never answers (a cold start before the first query returns). */
+    var answers = true
     private val data = mutableMapOf<String, MutableStateFlow<MonthlyData>>()
 
     fun dataFor(month: String): MutableStateFlow<MonthlyData> = data.getOrPut(month) { MutableStateFlow(MonthlyData(month)) }
 
     override fun getMonthlyData(monthYear: String): Flow<MonthlyData> {
         requestedMonths += monthYear
+        if (!answers) return kotlinx.coroutines.flow.flow { kotlinx.coroutines.awaitCancellation() }
         return dataFor(monthYear)
     }
 

@@ -37,10 +37,16 @@ class MonthSession(
     private val _currentMonthYear = MutableStateFlow(initialMonth)
     val currentMonthYear: StateFlow<String> = _currentMonthYear.asStateFlow()
 
+    /** What [monthlyData] holds until the database has answered; it looks like an empty app, so screens must not show it. */
+    private val placeholder = MonthlyData(initialMonth)
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val monthlyData: StateFlow<MonthlyData> = _currentMonthYear
         .flatMapLatest { repository.getMonthlyData(it) }
-        .stateIn(scope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), MonthlyData(initialMonth))
+        .stateIn(scope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), placeholder)
+
+    /** True while [data] is the empty stand-in from before the first database answer. */
+    fun isPlaceholder(data: MonthlyData): Boolean = data === placeholder
 
     init {
         // Every category needs its "General" subcategory; this used to piggy-back on month seeding.

@@ -6,6 +6,7 @@ import com.example.myapplication.data.balance.BalanceGap
 import com.example.myapplication.data.home.HomeInput
 import com.example.myapplication.data.home.HomeReport
 import com.example.myapplication.data.home.buildHomeReport
+import com.example.myapplication.data.model.MonthlyData
 import com.example.myapplication.data.model.SavingEntry
 import com.example.myapplication.data.model.SavingPot
 import com.example.myapplication.data.repository.TransactionRepository
@@ -20,6 +21,11 @@ import com.example.myapplication.domain.PotActions
 import com.example.myapplication.domain.SavingsSession
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +40,8 @@ sealed interface HomeUiState {
     data object Loading : HomeUiState
     data class Ready(val report: HomeReport) : HomeUiState
 }
+
+private const val DATE_CHECK_INTERVAL_MS = 60_000L
 
 private data class SavingsSnapshot(
     val pots: List<SavingPot>,
@@ -59,7 +67,9 @@ class HomeViewModel(
     private val appScope: AppScope,
     private val today: () -> LocalDate = { LocalDate.now() },
     /** Where the report is computed; tests pass a test dispatcher. */
-    workDispatcher: CoroutineDispatcher = Dispatchers.Default
+    workDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    /** Fires now and then so the report notices that the date changed while the app stayed open; tests pass a single tick. */
+    dateTicks: Flow<Unit> = flow { while (true) { emit(Unit); delay(DATE_CHECK_INTERVAL_MS) } }
 ) : ViewModel() {
 
     val currentMonthYear: StateFlow<String> = month.currentMonthYear
@@ -70,14 +80,26 @@ class HomeViewModel(
 
     private val recurringSnapshot = combine(recurring.rules, recurring.handled) { rules, handled -> rules to handled }
 
+    /** The current date, re-read every so often, so "days left" and due items move on at midnight. */
+    private val currentDate: Flow<LocalDate> = dateTicks.map { today() }.distinctUntilChanged()
+
+    @Suppress("UNCHECKED_CAST")
     val state: StateFlow<HomeUiState> = combine(
-        month.monthlyData, savingsSnapshot, balance.gaps, transactions.getAllLoanTransactions(), recurringSnapshot
-    ) { data, snapshot, gaps: List<BalanceGap>, loans, (rules, handled) ->
+        month.monthlyData, savingsSnapshot, balance.gaps, transactions.getAllLoanTransactions(), recurringSnapshot, currentDate
+    ) { values: Array<Any?> ->
+        val data = values[0] as MonthlyData
+        val snapshot = values[1] as SavingsSnapshot
+        val gaps = values[2] as List<BalanceGap>
+        val loans = values[3] as List<com.example.myapplication.data.model.Transaction>
+        val (rules, handled) = values[4] as Pair<List<com.example.myapplication.data.model.RecurringRule>, Set<String>>
+        val date = values[5] as LocalDate
+        // Until the database answers, the month holds an empty stand-in that would flash "Add a wallet to start".
+        if (month.isPlaceholder(data)) return@combine HomeUiState.Loading
         HomeUiState.Ready(
             buildHomeReport(
                 HomeInput(
                     month = YearMonth.parse(data.monthYear),
-                    today = today(),
+                    today = date,
                     data = data,
                     reservedByWallet = snapshot.reserved,
                     loans = loans,
@@ -90,7 +112,7 @@ class HomeViewModel(
                     handledRecurring = handled
                 )
             )
-        ) as HomeUiState
+        )
     }
         .flowOn(workDispatcher)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeUiState.Loading)

@@ -19,7 +19,12 @@ sealed class Screen(val route: String) {
         /** Creates a new transaction preset to a type name (`EXPENSE`, `INCOME`, `TRANSFER`). */
         fun quickAdd(type: String) = "transaction_entry?type=$type"
     }
-    object Statistics : Screen("statistics")
+    object Statistics : Screen("statistics") {
+        const val ARG_TAB = "tab"
+        /** NavHost pattern: [tab] is the name of a `StatisticsTab` to open first (for example `BUDGETS`). */
+        const val PATTERN = "statistics?tab={tab}"
+        fun withTab(tab: String) = "statistics?tab=$tab"
+    }
     /** The transactions behind a Statistics number: a period (token) plus optional filters. */
     object PeriodTransactions : Screen("period_transactions") {
         const val ARG_PERIOD = "period"

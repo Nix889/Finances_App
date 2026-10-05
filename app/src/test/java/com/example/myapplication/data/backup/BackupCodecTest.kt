@@ -176,6 +176,25 @@ class BackupCodecTest {
     }
 
     @Test
+    fun `csv amounts are plain decimals and stay numbers`() {
+        assertEquals("12.5", BackupCodec.csvAmount(12.5))
+        assertEquals("10000000", BackupCodec.csvAmount(10_000_000.0).substringBefore('.'))
+        assertTrue("no exponent", !BackupCodec.csvAmount(123_456_789.25).contains('E'))
+        assertEquals("-60.0", BackupCodec.csvAmount(-60.0))
+    }
+
+    @Test
+    fun `a negative adjustment is exported as a number not as text`() {
+        val adjustment = com.example.myapplication.data.model.Transaction(
+            id = "adj", amount = -60.0, note = "", dateTimestamp = 1_767_225_600_000L, categoryId = "",
+            walletId = "w1", type = com.example.myapplication.data.model.TransactionType.ADJUSTMENT, monthYear = "2026-01"
+        )
+        val base = sample()
+        val line = BackupCodec.toCsv(base.copy(transactions = listOf(adjustment)), null, zone).trim().lines()[1]
+        assertTrue(line, line.contains(",ADJUSTMENT,-60.0,"))
+    }
+
+    @Test
     fun `v2 backup carries wallet flag, pots and entries`() {
         val base = sample()
         val savingsWallet = com.example.myapplication.data.model.Wallet("w3", "Vault", "#000", "Wallet", 1_000L, 0.0, true)

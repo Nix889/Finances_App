@@ -11,6 +11,7 @@ import com.example.myapplication.data.settings.SettingsRepository
 import com.example.myapplication.util.DbStats
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -45,7 +46,10 @@ class FinanceApp : Application() {
             repository = repository,
             settingsRepository = SettingsRepository(applicationContext),
             rolloverStore = PrefsBudgetRolloverStore(applicationContext),
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            // Background work (saves, undo, the shared flows) must not take the whole app down: log and carry on.
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, error ->
+                Log.e("FinanceApp", "Unhandled error in background work", error)
+            }),
             logError = { message, error -> Log.e("FinanceApp", message, error) },
             safetyBackupDir = java.io.File(filesDir, "safety-backups")
         )

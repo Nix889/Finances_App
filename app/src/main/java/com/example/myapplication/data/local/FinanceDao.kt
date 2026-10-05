@@ -142,7 +142,14 @@ interface FinanceDao {
     @Query("SELECT id FROM recurring_rules WHERE walletId = :walletId OR toWalletId = :walletId")
     suspend fun getRecurringRuleIdsForWallet(walletId: String): List<String>
 
-    @Query("SELECT * FROM recurring_occurrences")
+    /**
+     * What was done with each month's occurrence. An added occurrence only counts while the transaction it recorded
+     * still exists: delete that transaction and the suggestion is pending again (Undo brings both back).
+     */
+    @Query(
+        "SELECT * FROM recurring_occurrences WHERE status != 'ADDED' OR transactionId IS NULL " +
+            "OR transactionId IN (SELECT id FROM transactions)"
+    )
     fun getRecurringOccurrences(): Flow<List<RecurringOccurrence>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

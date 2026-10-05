@@ -45,10 +45,12 @@ import com.example.myapplication.data.stats.PeriodFilter
 import com.example.myapplication.data.stats.parsePeriodToken
 import com.example.myapplication.data.stats.toToken
 import com.example.myapplication.ui.viewmodel.SavingsViewModel
+import com.example.myapplication.ui.viewmodel.StatisticsTab
 import com.example.myapplication.domain.AppEvents
 import com.example.myapplication.util.PatternSecurity
 import com.example.myapplication.util.isBiometricUnlockAvailable
 import com.example.myapplication.util.performFullAppReset
+import com.example.myapplication.util.screenLockGuard
 import com.example.myapplication.util.showBiometricUnlockPrompt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -260,7 +262,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
-        lastBackgroundTimeElapsed = SystemClock.elapsedRealtime()
+        // Zero means "do not auto-lock on return": the app only went behind a system file picker.
+        lastBackgroundTimeElapsed = if (screenLockGuard.consumeStop()) 0L else SystemClock.elapsedRealtime()
         getSharedPreferences("finance_prefs", Context.MODE_PRIVATE).edit()
             .putLong("last_background_time_elapsed", lastBackgroundTimeElapsed)
             .apply()
@@ -362,15 +365,16 @@ fun MainApp(
                 composable(Screen.Home.route) {
                     HomeScreen(
                         viewModel = viewModel(factory = viewModelFactory),
-                        onNavigateToWallets = { navController.navigate(Screen.WalletManagement.route) },
-                        onNavigateToTransaction = { navController.navigate(Screen.TransactionEntry.route) },
-                        onNavigateToStatistics = { navController.navigate(Screen.Statistics.route) },
-                        onOpenWalletHistory = { id -> navController.navigate(Screen.WalletHistory.forWallet(id)) },
-                        onQuickAdd = { type -> navController.navigate(Screen.TransactionEntry.quickAdd(type)) },
-                        onOpenSavings = { navController.navigate("saving_goals") },
-                        onOpenCategories = { navController.navigate(Screen.CategoryManagement.route) },
-                        onOpenTransactions = { navController.navigate(Screen.TransactionList.route) },
-                        onOpenRecurring = { navController.navigate(Screen.Recurring.route) },
+                        onNavigateToWallets = { navController.navigateSingleTop(Screen.WalletManagement.route) },
+                        onNavigateToTransaction = { navController.navigateSingleTop(Screen.TransactionEntry.route) },
+                        onNavigateToStatistics = { navController.navigateSingleTop(Screen.Statistics.route) },
+                        onOpenBudgets = { navController.navigateSingleTop(Screen.Statistics.withTab(StatisticsTab.BUDGETS.name)) },
+                        onOpenWalletHistory = { id -> navController.navigateSingleTop(Screen.WalletHistory.forWallet(id)) },
+                        onQuickAdd = { type -> navController.navigateSingleTop(Screen.TransactionEntry.quickAdd(type)) },
+                        onOpenSavings = { navController.navigateSingleTop("saving_goals") },
+                        onOpenCategories = { navController.navigateSingleTop(Screen.CategoryManagement.route) },
+                        onOpenTransactions = { navController.navigateSingleTop(Screen.TransactionList.route) },
+                        onOpenRecurring = { navController.navigateSingleTop(Screen.Recurring.route) },
                         onOpenDrawer = { scope.launch { drawerState.open() } }
                     )
                 }
@@ -414,15 +418,25 @@ fun MainApp(
                         onNavigateBack = { navController.popBackStack() }
                     )
                 }
-                composable(Screen.Statistics.route) {
+                composable(
+                    route = Screen.Statistics.PATTERN,
+                    arguments = listOf(
+                        navArgument(Screen.Statistics.ARG_TAB) {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        }
+                    )
+                ) { backStackEntry ->
                     StatisticsScreen(
                         viewModel = viewModel(factory = viewModelFactory),
+                        initialTab = StatisticsTab.entries.firstOrNull { it.name == backStackEntry.arguments?.getString(Screen.Statistics.ARG_TAB) },
                         onOpenDrawer = { scope.launch { drawerState.open() } },
                         onNavigateToCategories = {
                             navController.navigate(Screen.CategoryManagement.route) { launchSingleTop = true }
                         },
                         onOpenPeriodTransactions = { period, filter ->
-                            navController.navigate(
+                            navController.navigateSingleTop(
                                 Screen.PeriodTransactions.route(
                                     token = period.toToken(),
                                     categoryId = filter.categoryId,
@@ -465,7 +479,7 @@ fun MainApp(
                             ),
                             viewModel = viewModel(factory = viewModelFactory),
                             onNavigateBack = { navController.popBackStack() },
-                            onEditTransaction = { id -> navController.navigate(Screen.TransactionEntry.edit(id)) }
+                            onEditTransaction = { id -> navController.navigateSingleTop(Screen.TransactionEntry.edit(id)) }
                         )
                     }
                 }
@@ -473,7 +487,7 @@ fun MainApp(
                     WalletManagementScreen(
                         viewModel = viewModel(factory = viewModelFactory),
                         onOpenDrawer = { scope.launch { drawerState.open() } },
-                        onOpenHistory = { id -> navController.navigate(Screen.WalletHistory.forWallet(id)) }
+                        onOpenHistory = { id -> navController.navigateSingleTop(Screen.WalletHistory.forWallet(id)) }
                     )
                 }
                 composable(
@@ -484,7 +498,7 @@ fun MainApp(
                         walletId = backStackEntry.arguments?.getString(Screen.WalletHistory.ARG_WALLET_ID).orEmpty(),
                         viewModel = viewModel(factory = viewModelFactory),
                         onNavigateBack = { navController.popBackStack() },
-                        onAddTransactions = { id, month -> navController.navigate(Screen.TransactionEntry.history(id, month)) }
+                        onAddTransactions = { id, month -> navController.navigateSingleTop(Screen.TransactionEntry.history(id, month)) }
                     )
                 }
                 composable(Screen.CategoryManagement.route) {
@@ -503,10 +517,10 @@ fun MainApp(
                     TransactionListScreen(
                         viewModel = viewModel(factory = viewModelFactory),
                         onOpenDrawer = { scope.launch { drawerState.open() } },
-                        onNavigateToTransactionEntry = { navController.navigate(Screen.TransactionEntry.route) },
-                        onNavigateToEditTransaction = { id -> navController.navigate(Screen.TransactionEntry.edit(id)) },
-                        onNavigateToDuplicateTransaction = { id -> navController.navigate(Screen.TransactionEntry.duplicate(id)) },
-                        onMakeRecurring = { id -> navController.navigate(Screen.Recurring.fromTransaction(id)) }
+                        onNavigateToTransactionEntry = { navController.navigateSingleTop(Screen.TransactionEntry.route) },
+                        onNavigateToEditTransaction = { id -> navController.navigateSingleTop(Screen.TransactionEntry.edit(id)) },
+                        onNavigateToDuplicateTransaction = { id -> navController.navigateSingleTop(Screen.TransactionEntry.duplicate(id)) },
+                        onMakeRecurring = { id -> navController.navigateSingleTop(Screen.Recurring.fromTransaction(id)) }
                     )
                 }
                 composable(
@@ -537,7 +551,7 @@ fun MainApp(
                     SavingGoalsScreen(
                         viewModel = viewModel(factory = viewModelFactory),
                         onOpenDrawer = { scope.launch { drawerState.open() } },
-                        onNavigateToWallets = { navController.navigate(Screen.WalletManagement.route) }
+                        onNavigateToWallets = { navController.navigateSingleTop(Screen.WalletManagement.route) }
                     )
                 }
             }
@@ -565,13 +579,18 @@ private val navTargets = listOf(
     NavTarget("Dashboard", "Home", Icons.Default.Dashboard, Screen.Home.route) { it == Screen.Home.route },
     NavTarget("Manage Wallets", "Wallets", Icons.Default.AccountBalanceWallet, Screen.WalletManagement.route) { it == Screen.WalletManagement.route },
     NavTarget("Manage Categories", "Categories", Icons.Default.Category, Screen.CategoryManagement.route) { it == Screen.CategoryManagement.route },
-    NavTarget("Statistics", "Stats", Icons.Default.PieChart, Screen.Statistics.route) { it == Screen.Statistics.route },
+    NavTarget("Statistics", "Stats", Icons.Default.PieChart, Screen.Statistics.route) { it?.startsWith(Screen.Statistics.route) == true },
     NavTarget("Recurring", "Recurring", Icons.Default.Repeat, Screen.Recurring.route) { it?.startsWith(Screen.Recurring.route) == true },
     NavTarget("Loans & Debts", "Loans", Icons.Default.People, Screen.LoanManagement.route) { it == Screen.LoanManagement.route },
     NavTarget("Transactions", "Activity", Icons.AutoMirrored.Filled.List, Screen.TransactionList.route) { it == Screen.TransactionList.route },
     NavTarget("Saving Goals", "Savings", Icons.Default.Star, "saving_goals") { it == "saving_goals" },
     NavTarget("Settings", "Settings", Icons.Default.Settings, Screen.Settings.route) { it == Screen.Settings.route }
 )
+
+/** Opens [route] unless it is already the screen on top, so a double tap does not stack two copies. */
+private fun androidx.navigation.NavHostController.navigateSingleTop(route: String) {
+    navigate(route) { launchSingleTop = true }
+}
 
 private fun androidx.navigation.NavHostController.navigateTopLevel(route: String) {
     navigate(route) {

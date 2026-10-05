@@ -57,8 +57,14 @@ class HomeViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private class Setup(scope: TestScope, today: LocalDate) {
-        val months = FakeMonthRepository()
+    private class Setup(
+        scope: TestScope,
+        today: LocalDate,
+        databaseAnswers: Boolean = true,
+        dateTicks: kotlinx.coroutines.flow.Flow<Unit> = kotlinx.coroutines.flow.flowOf(Unit),
+        todayNow: () -> LocalDate = { today }
+    ) {
+        val months = FakeMonthRepository().also { it.answers = databaseAnswers }
         val savings = FakeSavingsRepository()
         val store = FakeRolloverStore()
         val transactionRepo = FakeTransactionRepository()
@@ -76,8 +82,9 @@ class HomeViewModelTest {
             recurring = RecurringSession(recurringRepo, scope.backgroundScope),
             confirmRecurring = ConfirmRecurring(transactionRepo, recurringRepo, events, AppScope(scope), zone = ZoneOffset.UTC),
             appScope = AppScope(scope),
-            today = { today },
-            workDispatcher = UnconfinedTestDispatcher(scope.testScheduler)
+            today = todayNow,
+            workDispatcher = UnconfinedTestDispatcher(scope.testScheduler),
+            dateTicks = dateTicks
         )
 
         init {
@@ -106,6 +113,29 @@ class HomeViewModelTest {
         val report = s.vm.state.first { it is HomeUiState.Ready && it.report.hero is Hero.Daily }.let { (it as HomeUiState.Ready).report }
         assertEquals(YearMonth.of(2026, 3), report.month)
         assertEquals(1, report.wallets.size)
+    }
+
+    @Test
+    fun `the dashboard stays loading until the database has answered`() = runTest {
+        val s = Setup(this, today, databaseAnswers = false)
+        advanceUntilIdle()
+        assertEquals(HomeUiState.Loading, s.vm.state.value)
+    }
+
+    @Test
+    fun `the days left move on when the date changes while the app stays open`() = runTest {
+        var date = LocalDate.of(2026, 3, 15)
+        val ticks = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(replay = 1)
+        val s = Setup(this, date, dateTicks = ticks, todayNow = { date })
+        s.months.dataFor("2026-03").value = marchData()
+        ticks.emit(Unit)
+        val before = (s.vm.state.first { it is HomeUiState.Ready && it.report.hero is Hero.Daily } as HomeUiState.Ready).report.hero as Hero.Daily
+
+        date = LocalDate.of(2026, 3, 16)
+        ticks.emit(Unit)
+        val after = (s.vm.state.first { it is HomeUiState.Ready && (it.report.hero as? Hero.Daily)?.value?.daysLeft != before.value.daysLeft } as HomeUiState.Ready).report.hero as Hero.Daily
+
+        assertEquals(before.value.daysLeft - 1, after.value.daysLeft)
     }
 
     @Test
