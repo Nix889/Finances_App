@@ -1,7 +1,9 @@
 package com.example.myapplication.domain
 
 import com.example.myapplication.data.backup.BACKUP_FORMAT_VERSION
+import com.example.myapplication.data.backup.BackupBundle
 import com.example.myapplication.data.backup.BackupCodec
+import com.example.myapplication.data.model.Subcategory
 import com.example.myapplication.data.model.MonthlyData
 import com.example.myapplication.data.model.PotRuleType
 import com.example.myapplication.data.model.SavingEntry
@@ -26,8 +28,12 @@ import org.junit.Test
 
 class BackupServiceTest {
 
-    private fun service(repo: FakeBackupRepository, scheduler: kotlinx.coroutines.test.TestCoroutineScheduler, errors: MutableList<String> = mutableListOf()) =
-        BackupService(repo, StandardTestDispatcher(scheduler)) { message, _ -> errors += message }
+    private fun service(
+        repo: FakeBackupRepository,
+        scheduler: kotlinx.coroutines.test.TestCoroutineScheduler,
+        errors: MutableList<String> = mutableListOf(),
+        saveSafetyCopy: (String) -> Unit = {}
+    ) = BackupService(repo, StandardTestDispatcher(scheduler), saveSafetyCopy) { message, _ -> errors += message }
 
     private fun expense(id: String, month: String) = Transaction(
         id = id, amount = 5.0, note = "", dateTimestamp = 1_767_225_600_000L, categoryId = "c", walletId = "w1",
@@ -40,7 +46,7 @@ class BackupServiceTest {
         val svc = service(repo, testScheduler)
         val json = svc.createBackupJson("EUR")
         val message = svc.restoreFromText(json)
-        assertEquals("Backup restored (1 transactions).", message)
+        assertTrue(message.startsWith("Backup restored (1 transactions)."))
         assertEquals("EUR", BackupCodec.fromJson(json)!!.currencyCode)
         assertEquals(1, repo.restored!!.transactions.size)
     }
@@ -64,19 +70,67 @@ class BackupServiceTest {
     }
 
     @Test
-    fun `a legacy single month file is imported as that month`() = runTest {
+    fun `a single month file is no longer imported`() = runTest {
         val repo = FakeBackupRepository()
         val legacy = "{\"monthYear\":\"2026-02\",\"wallets\":[],\"transactions\":[]}"
-        assertEquals("Imported 2026-02.", service(repo, testScheduler).restoreFromText(legacy))
-        assertEquals("2026-02", repo.savedMonth!!.monthYear)
+        assertEquals("That file is not a valid backup.", service(repo, testScheduler).restoreFromText(legacy))
+        assertNull(repo.savedMonth)
+        assertNull(repo.restored)
     }
 
     @Test
-    fun `garbage is not a valid export`() = runTest {
+    fun `garbage is not a valid backup`() = runTest {
+        val repo = FakeBackupRepository()
+        assertEquals("That file is not a valid backup.", service(repo, testScheduler).restoreFromText("not json"))
+        assertNull(repo.restored)
+    }
+
+    @Test
+    fun `current data is saved before a restore replaces it`() = runTest {
+        val repo = FakeBackupRepository().apply { bundle = bundle.copy(transactions = listOf(expense("old", "2026-01"))) }
+        val saved = mutableListOf<String>()
+        var restoredWhenSaved: Any? = "unset"
+        val svc = service(repo, testScheduler) { json -> saved += json; restoredWhenSaved = repo.restored }
+        val incoming = BackupCodec.toJson(BackupBundle(transactions = listOf(expense("new", "2026-02"))))
+
+        val message = svc.restoreFromText(incoming)
+
+        assertEquals(1, saved.size)
+        assertNull(restoredWhenSaved)
+        assertEquals(listOf("old"), BackupCodec.fromJson(saved.single())!!.transactions.map { it.id })
+        assertEquals(listOf("new"), repo.restored!!.transactions.map { it.id })
+        assertTrue(message.contains("previous data was kept"))
+    }
+
+    @Test
+    fun `nothing is restored when the safety copy cannot be written`() = runTest {
+        val repo = FakeBackupRepository()
         val errors = mutableListOf<String>()
-        val message = service(FakeBackupRepository(), testScheduler, errors).restoreFromText("not json")
-        assertEquals("That file is not a valid export.", message)
+        val svc = service(repo, testScheduler, errors) { throw java.io.IOException("disk full") }
+        val message = svc.restoreFromText(BackupCodec.toJson(repo.bundle))
+        assertEquals("Could not save a safety copy of your current data, so nothing was changed.", message)
+        assertNull(repo.restored)
         assertEquals(1, errors.size)
+    }
+
+    @Test
+    fun `an inconsistent backup is refused before anything is touched`() = runTest {
+        val repo = FakeBackupRepository()
+        val saved = mutableListOf<String>()
+        val broken = BackupBundle(subcategories = listOf(Subcategory(id = "s", categoryId = "missing", name = "x", iconName = "i")))
+        val message = service(repo, testScheduler) { saved += it }.restoreFromText(BackupCodec.toJson(broken))
+        assertTrue(message.startsWith("This backup is inconsistent"))
+        assertTrue(saved.isEmpty())
+        assertNull(repo.restored)
+    }
+
+    @Test
+    fun `transactions of a missing wallet are restored and reported`() = runTest {
+        val repo = FakeBackupRepository()
+        val bundle = BackupBundle(transactions = listOf(expense("a", "2026-01")))
+        val message = service(repo, testScheduler).restoreFromText(BackupCodec.toJson(bundle))
+        assertTrue(message.contains("1 transactions refer to a wallet that is not in the backup"))
+        assertEquals(1, repo.restored!!.transactions.size)
     }
 
     @Test

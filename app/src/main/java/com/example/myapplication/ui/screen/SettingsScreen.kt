@@ -288,7 +288,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { pendingRestoreText = null },
             title = { Text("Restore from file?") },
-            text = { Text("A full backup REPLACES all current data. An older single-month export is merged into that month. This cannot be undone.") },
+            text = { Text("This REPLACES all current data with the file's. A copy of your current data is saved in the app's storage first.") },
             confirmButton = {
                 TextButton(onClick = {
                     pendingRestoreText = null
@@ -306,7 +306,7 @@ fun SettingsScreen(
             title = { Text("Paste raw JSON") },
             text = {
                 Column {
-                    Text("Paste a backup or a single-month export:")
+                    Text("Paste a backup:")
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = pasted,

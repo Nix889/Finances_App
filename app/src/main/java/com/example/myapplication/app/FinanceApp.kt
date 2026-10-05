@@ -46,7 +46,8 @@ class FinanceApp : Application() {
             settingsRepository = SettingsRepository(applicationContext),
             rolloverStore = PrefsBudgetRolloverStore(applicationContext),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-            logError = { message, error -> Log.e("FinanceApp", message, error) }
+            logError = { message, error -> Log.e("FinanceApp", message, error) },
+            safetyBackupDir = java.io.File(filesDir, "safety-backups")
         )
     }
 }

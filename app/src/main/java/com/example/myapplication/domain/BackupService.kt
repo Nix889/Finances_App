@@ -2,10 +2,8 @@ package com.example.myapplication.domain
 
 import com.example.myapplication.data.backup.BACKUP_FORMAT_VERSION
 import com.example.myapplication.data.backup.BackupCodec
-import com.example.myapplication.data.model.MonthlyData
+import com.example.myapplication.data.backup.checkIntegrity
 import com.example.myapplication.data.repository.BackupRepository
-import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -14,6 +12,8 @@ import kotlinx.coroutines.withContext
 class BackupService(
     private val repository: BackupRepository,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    /** Stores a copy of the current data (backup JSON) before a restore replaces it; throws when it cannot. */
+    private val saveSafetyCopy: (json: String) -> Unit = {},
     private val logError: (message: String, error: Throwable) -> Unit = { _, _ -> }
 ) {
 
@@ -28,31 +28,35 @@ class BackupService(
     }
 
     /**
-     * Restores a backup file (replaces ALL data) or, for older exports, imports a single month.
+     * Restores a backup file, replacing ALL data. A copy of the current data is saved first; when that or
+     * the restore fails, nothing is changed.
      * @return a message describing the result, suitable for a snackbar.
      */
     suspend fun restoreFromText(text: String): String = withContext(dispatcher) {
-        val bundle = BackupCodec.fromJson(text)
-        when {
-            bundle != null && bundle.backupVersion > BACKUP_FORMAT_VERSION ->
-                "This backup was made by a newer version of the app."
-            bundle != null -> try {
-                repository.restoreBackup(bundle)
-                "Backup restored (${bundle.transactions.size} transactions)."
-            } catch (e: Exception) {
-                logError("Backup restore failed", e)
-                "Restore failed; your existing data was not changed."
-            }
-            else -> try {
-                val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
-                val data = moshi.adapter(MonthlyData::class.java).fromJson(text)
-                if (data != null) {
-                    repository.saveMonthlyData(data)
-                    "Imported ${data.monthYear}."
-                } else "That file is not a valid export."
-            } catch (e: Exception) {
-                logError("Failed to import JSON data", e)
-                "That file is not a valid export."
+        val bundle = BackupCodec.fromJson(text) ?: return@withContext "That file is not a valid backup."
+        if (bundle.backupVersion > BACKUP_FORMAT_VERSION) {
+            return@withContext "This backup was made by a newer version of the app."
+        }
+        val integrity = bundle.checkIntegrity()
+        integrity.blocking?.let {
+            return@withContext "This backup is inconsistent ($it); your existing data was not changed."
+        }
+        try {
+            saveSafetyCopy(BackupCodec.toJson(repository.readBackup(bundle.currencyCode)))
+        } catch (e: Exception) {
+            logError("Could not save a safety copy before restoring", e)
+            return@withContext "Could not save a safety copy of your current data, so nothing was changed."
+        }
+        try {
+            repository.restoreBackup(bundle)
+        } catch (e: Exception) {
+            logError("Backup restore failed", e)
+            return@withContext "Restore failed; your existing data was not changed."
+        }
+        buildString {
+            append("Backup restored (${bundle.transactions.size} transactions). A copy of your previous data was kept in the app's storage.")
+            if (integrity.orphanTransactions > 0) {
+                append(" ${integrity.orphanTransactions} transactions refer to a wallet that is not in the backup.")
             }
         }
     }

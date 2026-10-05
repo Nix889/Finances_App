@@ -361,4 +361,27 @@ class StatsCalculatorsTest {
         val nw = netWorth(listOf(wallet("ghost")), emptyMap(), emptyMap(), emptyList())
         assertEquals(0.0, nw.total, 0.0)
     }
+
+    // ---- loan balance per person --------------------------------------------------------------
+
+    private fun loan(person: String?, type: TransactionType, amount: Double) = Transaction(
+        amount = amount, note = "", dateTimestamp = 0L, categoryId = "", walletId = "w1", type = type, personId = person
+    )
+
+    @Test
+    fun `a persons loan balance is given minus taken rounded to cents`() {
+        val loans = listOf(
+            loan("p1", TransactionType.LOAN_GIVEN, 100.10),
+            loan("p1", TransactionType.LOAN_TAKEN, 40.05),
+            loan("p2", TransactionType.LOAN_GIVEN, 999.0)
+        )
+        assertEquals(60.05, personLoanBalance("p1", loans), 0.0)
+        assertEquals(0.0, personLoanBalance("nobody", loans), 0.0)
+    }
+
+    @Test
+    fun `a repaid loan has a zero balance`() {
+        val loans = listOf(loan("p1", TransactionType.LOAN_GIVEN, 0.1), loan("p1", TransactionType.LOAN_GIVEN, 0.2), loan("p1", TransactionType.LOAN_TAKEN, 0.3))
+        assertEquals(0.0, personLoanBalance("p1", loans), 0.0)
+    }
 }

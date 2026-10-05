@@ -26,6 +26,7 @@ import com.example.myapplication.ui.components.IncomeColor
 import com.example.myapplication.ui.components.SectionHeader
 import com.example.myapplication.data.model.Person
 import com.example.myapplication.data.model.TransactionType
+import com.example.myapplication.data.stats.personLoanBalance
 import com.example.myapplication.ui.viewmodel.LoansViewModel
 import com.example.myapplication.LocalPrivacyMode
 import com.example.myapplication.util.formatCurrency
@@ -82,14 +83,7 @@ fun LoanManagementScreen(
                     }
                 }
                 items(monthlyData.persons) { person ->
-                    val transactions = allLoanTransactions.filter { it.personId == person.id }
-                    val balance = transactions.sumOf {
-                        when (it.type) {
-                            TransactionType.LOAN_GIVEN -> it.amount
-                            TransactionType.LOAN_TAKEN -> -it.amount
-                            else -> 0.0
-                        }
-                    }
+                    val balance = personLoanBalance(person.id, allLoanTransactions)
 
                     PersonItem(
                         person = person,
@@ -113,12 +107,31 @@ fun LoanManagementScreen(
     }
 
     deletingPerson?.let { person ->
-        ConfirmDeleteDialog(
-            title = "Delete ${person.name}?",
-            message = "This removes ${person.name} from your people list. Any loan transactions already recorded with them will stay in your history. This cannot be undone.",
-            onConfirm = { viewModel.deletePerson(person.id) },
-            onDismiss = { deletingPerson = null }
-        )
+        val outstanding = personLoanBalance(person.id, allLoanTransactions)
+        if (outstanding != 0.0) {
+            val privacy = LocalPrivacyMode.current
+            val amount = formatCurrencyOrMask(kotlin.math.abs(outstanding), privacy)
+            AlertDialog(
+                onDismissRequest = { deletingPerson = null },
+                title = { Text("${person.name} still has a balance") },
+                text = {
+                    Text(
+                        (if (outstanding > 0) "${person.name} owes you $amount." else "You owe ${person.name} $amount.") +
+                            " Record the repayment as a loan of the opposite kind (" +
+                            (if (outstanding > 0) "Loan received" else "Loan given") +
+                            ") so the balance reaches zero, then delete the person."
+                    )
+                },
+                confirmButton = { TextButton(onClick = { deletingPerson = null }) { Text("OK") } }
+            )
+        } else {
+            ConfirmDeleteDialog(
+                title = "Delete ${person.name}?",
+                message = "This removes ${person.name} from your people list. Their settled loan transactions stay in your history. This cannot be undone.",
+                onConfirm = { viewModel.deletePerson(person.id) },
+                onDismiss = { deletingPerson = null }
+            )
+        }
     }
 
     viewingPersonHistory?.let { person ->

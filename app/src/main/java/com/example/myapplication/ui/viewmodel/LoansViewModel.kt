@@ -7,6 +7,7 @@ import com.example.myapplication.data.model.Person
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.repository.CatalogRepository
 import com.example.myapplication.data.repository.TransactionRepository
+import com.example.myapplication.data.stats.personLoanBalance
 import com.example.myapplication.domain.AppScope
 import com.example.myapplication.domain.MonthSession
 import kotlinx.coroutines.flow.SharingStarted
@@ -33,7 +34,10 @@ class LoansViewModel(
         return person.id
     }
 
-    fun deletePerson(personId: String) {
+    /** @return false (nothing deleted) while the person still owes you or you owe them: deleting would hide that money. */
+    fun deletePerson(personId: String): Boolean {
+        if (personLoanBalance(personId, allLoanTransactions.value) != 0.0) return false
         appScope.launch { catalog.deletePerson(personId) }
+        return true
     }
 }

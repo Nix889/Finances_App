@@ -377,6 +377,10 @@ class RoomFinanceRepository(
 
     override suspend fun deleteCategory(categoryId: String) {
         db.withTransaction {
+            // Transactions keep the category id and show as "Uncategorized"; recurring rules lose it and keep running.
+            dao.deleteSubcategoryBudgetsOfCategory(categoryId)
+            dao.clearSubcategoriesOfCategoryFromTransactions(categoryId)
+            dao.clearCategoryFromRecurringRules(categoryId)
             dao.deleteBudgetsByCategory(categoryId)
             dao.deleteCategoryById(categoryId)
         }

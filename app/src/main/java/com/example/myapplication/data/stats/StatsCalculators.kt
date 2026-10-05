@@ -222,6 +222,17 @@ data class NetWorth(
  * not cancel what you owe person B). [balances] is walletId -> balance and [reservedByWallet] is
  * walletId -> amount reserved by pots, so any balance source can be plugged in.
  */
+/** What [personId] owes you (positive) or what you owe them (negative), rounded to cents; 0 when settled. */
+fun personLoanBalance(personId: String, loanTransactions: List<Transaction>): Double =
+    loanTransactions.filter { it.personId == personId }
+        .sumOf {
+            when (it.type) {
+                TransactionType.LOAN_GIVEN -> it.amount
+                TransactionType.LOAN_TAKEN -> -it.amount
+                else -> 0.0
+            }
+        }.round()
+
 fun netWorth(
     wallets: List<Wallet>,
     balances: Map<String, Double>,

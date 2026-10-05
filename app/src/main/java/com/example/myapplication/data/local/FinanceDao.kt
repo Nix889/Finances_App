@@ -260,6 +260,16 @@ interface FinanceDao {
     @Query("DELETE FROM categories WHERE id = :id")
     suspend fun deleteCategoryById(id: String)
 
+    // What still points at a category's subcategories (they are removed with it by a foreign key cascade).
+    @Query("DELETE FROM subcategory_budgets WHERE subCategoryId IN (SELECT id FROM subcategories WHERE categoryId = :categoryId)")
+    suspend fun deleteSubcategoryBudgetsOfCategory(categoryId: String)
+
+    @Query("UPDATE transactions SET subCategoryId = NULL WHERE subCategoryId IN (SELECT id FROM subcategories WHERE categoryId = :categoryId)")
+    suspend fun clearSubcategoriesOfCategoryFromTransactions(categoryId: String)
+
+    @Query("UPDATE recurring_rules SET categoryId = '', subCategoryId = NULL WHERE categoryId = :categoryId")
+    suspend fun clearCategoryFromRecurringRules(categoryId: String)
+
     // Subcategories
     @Query("SELECT * FROM subcategories")
     fun getAllSubcategories(): Flow<List<Subcategory>>

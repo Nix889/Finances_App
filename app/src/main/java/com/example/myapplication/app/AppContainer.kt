@@ -18,6 +18,7 @@ import com.example.myapplication.domain.RecurringSession
 import com.example.myapplication.domain.RecordTransactions
 import com.example.myapplication.domain.SavingsSession
 import com.example.myapplication.domain.UpdateWallet
+import com.example.myapplication.data.backup.SafetyBackups
 import kotlinx.coroutines.CoroutineScope
 
 /**
@@ -34,7 +35,9 @@ class AppContainer(
     val settingsRepository: SettingsRepository,
     rolloverStore: BudgetRolloverStore,
     scope: CoroutineScope,
-    logError: (message: String, error: Throwable) -> Unit = { _, _ -> }
+    logError: (message: String, error: Throwable) -> Unit = { _, _ -> },
+    /** Where a copy of the data is kept before a restore replaces it; null (tests) keeps none. */
+    safetyBackupDir: java.io.File? = null
 ) {
     val appScope = AppScope(scope)
     val events = AppEvents()
@@ -46,7 +49,8 @@ class AppContainer(
     val updateWallet = UpdateWallet(repository, repository, events)
     val budgetRollover = BudgetRollover(repository, rolloverStore)
     val potActions = PotActions(repository, events, appScope)
-    val backupService = BackupService(repository, logError = logError)
+    private val safetyBackups = safetyBackupDir?.let { SafetyBackups(it) }
+    val backupService = BackupService(repository, saveSafetyCopy = { json -> safetyBackups?.save(json) }, logError = logError)
 
     val balanceSession = BalanceSession(repository, scope)
     val manageBalanceHistory = ManageBalanceHistory(repository, repository, events, appScope)

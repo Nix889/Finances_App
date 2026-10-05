@@ -73,7 +73,9 @@ class FakeTransactionRepository : TransactionRepository {
 
     override fun getRecentCategoryIds(type: TransactionType, cutoff: Long, limit: Int): Flow<List<String>> = flowOf(emptyList())
 
-    override fun getAllLoanTransactions(): Flow<List<Transaction>> = flowOf(emptyList())
+    val loans = kotlinx.coroutines.flow.MutableStateFlow<List<Transaction>>(emptyList())
+
+    override fun getAllLoanTransactions(): Flow<List<Transaction>> = loans
 }
 
 class FakeSavingsRepository : SavingsRepository {
@@ -152,6 +154,7 @@ class FakeWalletRepository : WalletRepository {
 
 open class FakeCatalogRepository : CatalogRepository {
     val copied = mutableListOf<Pair<String, String>>()
+    val deletedPersons = mutableListOf<String>()
 
     override suspend fun addCategory(category: Category) = Unit
     override suspend fun updateCategory(category: Category) = Unit
@@ -160,7 +163,9 @@ open class FakeCatalogRepository : CatalogRepository {
     override suspend fun updateSubcategory(subcategory: Subcategory) = Unit
     override suspend fun deleteSubcategory(subCategoryId: String) = Unit
     override suspend fun addPerson(person: Person) = Unit
-    override suspend fun deletePerson(personId: String) = Unit
+    override suspend fun deletePerson(personId: String) {
+        deletedPersons += personId
+    }
     override suspend fun updateCategoryBudget(categoryId: String, monthYear: String, amount: Double) = Unit
     override suspend fun updateSubcategoryBudget(subCategoryId: String, monthYear: String, amount: Double, percentage: Double?) = Unit
     override suspend fun copyBudgetsFromPreviousMonth(fromMonthYear: String, toMonthYear: String) {

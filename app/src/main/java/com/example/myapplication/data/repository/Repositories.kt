@@ -132,7 +132,7 @@ interface BackupRepository {
     /** Replaces ALL data with [bundle] in a single transaction (all-or-nothing). */
     suspend fun restoreBackup(bundle: BackupBundle)
 
-    /** Full-month replace, used only by the raw-JSON import/restore feature. */
+    /** Full-month replace, used only by the one-time import of per-month JSON files left by the pre-Room app. */
     suspend fun saveMonthlyData(monthlyData: MonthlyData)
 }
 
