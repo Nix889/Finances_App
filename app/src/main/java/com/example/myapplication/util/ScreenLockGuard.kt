@@ -5,8 +5,9 @@ import android.os.SystemClock
 /**
  * Opening a system file picker (export, import) sends the app to the background, which would count as leaving
  * the app and lock it on return when the auto-lock is "Immediately". Arm the guard right before launching a
- * picker; the activity's next stop is then not treated as backgrounding. Only a stop within [windowMillis] of
- * arming is forgiven, so a picker that never opened cannot silence a later real backgrounding.
+ * picker; the activity's next stop is then recorded as a picker visit, which gets a short grace period before
+ * locking (see `LockManager.consumeShouldLock`). Only a stop within [windowMillis] of arming counts, so a
+ * picker that never opened cannot soften a later real backgrounding.
  */
 class ScreenLockGuard(
     private val windowMillis: Long = 10_000L,

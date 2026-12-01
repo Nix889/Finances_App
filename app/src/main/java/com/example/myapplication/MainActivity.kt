@@ -3,9 +3,7 @@ package com.example.myapplication
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Context
 import android.os.Bundle
-import android.os.SystemClock
 import android.view.WindowManager
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
@@ -15,19 +13,16 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import androidx.navigation.compose.*
-import com.example.myapplication.data.local.AppDatabase
 import com.example.myapplication.data.settings.LocalAppSettings
 import com.example.myapplication.data.settings.ThemeMode
 import com.example.myapplication.ui.components.CenteredContent
@@ -48,21 +43,20 @@ import com.example.myapplication.data.stats.toToken
 import com.example.myapplication.ui.viewmodel.SavingsViewModel
 import com.example.myapplication.ui.viewmodel.StatisticsTab
 import com.example.myapplication.domain.AppEvents
-import com.example.myapplication.util.PatternSecurity
+import com.example.myapplication.domain.LockManager
+import com.example.myapplication.util.createLockManager
 import com.example.myapplication.util.isBiometricUnlockAvailable
 import com.example.myapplication.util.performFullAppReset
 import com.example.myapplication.util.screenLockGuard
 import com.example.myapplication.util.showBiometricUnlockPrompt
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private const val ATTEMPTS_BEFORE_LOCKOUT = 5
-private const val BASE_LOCKOUT_SECONDS = 30
-private const val MAX_LOCKOUT_SECONDS = 300
+private const val STATE_UNLOCKED = "unlocked"
+private const val MAIN_STATE_KEY = "main"
 
 class MainActivity : FragmentActivity() {
-    private var lastBackgroundTimeElapsed: Long = 0
-    private lateinit var db: AppDatabase
+    private var isUnlocked by mutableStateOf(false)
+    private lateinit var lockManager: LockManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -75,15 +69,16 @@ class MainActivity : FragmentActivity() {
         // The database, repository and shared state live in the Application's container, so they
         // are built once per process and survive rotation.
         val app = application as FinanceApp
-        db = app.database
+        val db = app.database
         val container = app.container
         val viewModelFactory = AppViewModelFactory(container)
         val settingsRepository = container.settingsRepository
 
         val prefs = getSharedPreferences("finance_prefs", Context.MODE_PRIVATE)
-        migrateLegacyPlaintextPatternIfPresent(prefs)
-
-        lastBackgroundTimeElapsed = prefs.getLong("last_background_time_elapsed", 0)
+        lockManager = createLockManager(this)
+        lockManager.migrateLegacyPlaintextPattern()
+        // Restored after rotation or process death; onStart still locks if the app was away too long.
+        isUnlocked = savedInstanceState?.getBoolean(STATE_UNLOCKED) ?: false
 
         setContent {
             val settings by settingsRepository.settings.collectAsStateWithLifecycle()
@@ -98,176 +93,108 @@ class MainActivity : FragmentActivity() {
                 dynamicColor = settings.dynamicColor
             ) {
                 val context = LocalContext.current
-                val scope = rememberCoroutineScope()
                 val isSetupComplete = remember { mutableStateOf(prefs.getBoolean("is_setup_complete", false)) }
 
-                var isUnlocked by rememberSaveable { mutableStateOf(false) }
                 var isPrivacyMode by rememberSaveable { mutableStateOf(settings.privacyOnLaunch) }
-                // 0 = not changing the pattern, 1 = verify the current one, 2 = draw the new one
-                var changePatternStage by rememberSaveable { mutableIntStateOf(0) }
-                var savedHash by remember { mutableStateOf(prefs.getString("app_pattern_hash", null)) }
-                var savedSalt by remember { mutableStateOf(prefs.getString("app_pattern_salt", null)) }
-                var failedAttempts by remember { mutableIntStateOf(prefs.getInt("failed_attempts", 0)) }
-                var lockoutUntilElapsed by remember { mutableLongStateOf(prefs.getLong("lockout_until_elapsed", 0L)) }
-                var nowTick by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-
-                val isLockedOut = lockoutUntilElapsed > nowTick
-                val lockoutSecondsRemaining = if (isLockedOut) ((lockoutUntilElapsed - nowTick) / 1000 + 1).toInt() else 0
-
-                LaunchedEffect(isLockedOut) {
-                    while (isLockedOut && lockoutUntilElapsed > SystemClock.elapsedRealtime()) {
-                        delay(1000)
-                        nowTick = SystemClock.elapsedRealtime()
-                    }
-                }
-
+                var securityAction by rememberSaveable { mutableStateOf<SecurityAction?>(null) }
+                // Bumped after the lock configuration changes, to read it again.
+                var lockRevision by remember { mutableIntStateOf(0) }
+                val lock = remember(lockRevision) { lockManager.status() }
                 val biometricAvailable = remember { isBiometricUnlockAvailable(this@MainActivity) }
+                // Keeps the screen stack and unsaved drafts while a lock or security screen covers the app.
+                val mainState = rememberSaveableStateHolder()
 
-                // Check auto-lock on start and resume
-                val lifecycleOwner = LocalLifecycleOwner.current
-                val latestSettings by rememberUpdatedState(settings)
-                DisposableEffect(lifecycleOwner) {
-                    val observer = LifecycleEventObserver { _, event ->
-                        if (event == Lifecycle.Event.ON_RESUME) {
-                            if (isUnlocked && lastBackgroundTimeElapsed > 0) {
-                                val elapsed = SystemClock.elapsedRealtime() - lastBackgroundTimeElapsed
-                                if (elapsed > latestSettings.autoLockMinutes * 60_000L) {
-                                    isUnlocked = false
-                                }
-                            }
-                        }
-                    }
-                    lifecycleOwner.lifecycle.addObserver(observer)
-                    onDispose {
-                        lifecycleOwner.lifecycle.removeObserver(observer)
-                    }
+                LaunchedEffect(lock.enabled, isUnlocked) {
+                    if (lock.enabled && !isUnlocked) securityAction = null
                 }
 
-                val handleFailedAttempt: () -> Unit = {
-                    failedAttempts += 1
-                    prefs.edit().putInt("failed_attempts", failedAttempts).apply()
-                    if (failedAttempts >= ATTEMPTS_BEFORE_LOCKOUT) {
-                        val overBy = failedAttempts - ATTEMPTS_BEFORE_LOCKOUT
-                        val durationSeconds = (BASE_LOCKOUT_SECONDS * (1 shl overBy)).coerceAtMost(MAX_LOCKOUT_SECONDS)
-                        lockoutUntilElapsed = SystemClock.elapsedRealtime() + durationSeconds * 1000L
-                        prefs.edit().putLong("lockout_until_elapsed", lockoutUntilElapsed).apply()
+                val action = securityAction
+                if (lock.enabled && !lock.hasPattern) {
+                    NewPatternScreen(title = "Set your 9-dot pattern") { pattern ->
+                        lockManager.setPattern(pattern)
+                        isUnlocked = true
+                        lockRevision++
                     }
-                }
-                val handleSuccessfulUnlock: () -> Unit = {
-                    failedAttempts = 0
-                    lockoutUntilElapsed = 0
-                    prefs.edit().putInt("failed_attempts", 0).putLong("lockout_until_elapsed", 0).apply()
-                }
-
-                if (!isUnlocked) {
-                    PatternLockScreen(
-                        correctHash = savedHash,
-                        correctSalt = savedSalt,
-                        onPatternSet = { hash, salt ->
-                            prefs.edit().putString("app_pattern_hash", hash).putString("app_pattern_salt", salt).apply()
-                            savedHash = hash
-                            savedSalt = salt
-                        },
-                        onUnlocked = { isUnlocked = true },
-                        failedAttempts = failedAttempts,
-                        isLockedOut = isLockedOut,
-                        lockoutSecondsRemaining = lockoutSecondsRemaining,
-                        onFailedAttempt = handleFailedAttempt,
-                        onSuccessfulUnlock = handleSuccessfulUnlock,
-                        biometricAvailable = biometricAvailable && settings.biometricEnabled && savedHash != null,
+                } else if (lock.enabled && !isUnlocked) {
+                    LockScreen(
+                        manager = lockManager,
+                        biometricAllowed = biometricAvailable && settings.biometricEnabled,
                         onRequestBiometric = {
                             showBiometricUnlockPrompt(
                                 activity = this@MainActivity,
-                                onSuccess = { isUnlocked = true },
+                                onSuccess = {
+                                    lockManager.onBiometricSuccess()
+                                    isUnlocked = true
+                                },
                                 onError = { /* user cancelled or biometric failed - stay on lock screen */ }
                             )
                         },
-                        onResetApp = { performFullAppReset(context, db) }
+                        onUnlocked = {
+                            isUnlocked = true
+                            lockRevision++
+                        }
                     )
+                } else if (lock.enabled && !lock.hasPassword) {
+                    CreatePasswordScreen { password ->
+                        lockManager.setRecoveryPassword(password)
+                        lockRevision++
+                    }
                 } else if (!isSetupComplete.value) {
                     SetupWizardScreen(
                         viewModel = viewModel(factory = viewModelFactory),
                         onSetupComplete = { isSetupComplete.value = true }
                     )
-                } else if (changePatternStage == 1) {
-                    // Settings > Change pattern, step 1: prove it is you with the current pattern.
-                    BackHandler { changePatternStage = 0 }
-                    PatternLockScreen(
-                        correctHash = savedHash,
-                        correctSalt = savedSalt,
-                        onPatternSet = { _, _ -> },
-                        onUnlocked = { changePatternStage = 2 },
-                        failedAttempts = failedAttempts,
-                        isLockedOut = isLockedOut,
-                        lockoutSecondsRemaining = lockoutSecondsRemaining,
-                        onFailedAttempt = handleFailedAttempt,
-                        onSuccessfulUnlock = handleSuccessfulUnlock,
-                        biometricAvailable = false,
-                        onRequestBiometric = {},
-                        onResetApp = { performFullAppReset(context, db) },
-                        titleOverride = "Enter your current pattern"
-                    )
-                } else if (changePatternStage == 2) {
-                    // Step 2: draw and store the new pattern (salted hash, same as first setup).
-                    BackHandler { changePatternStage = 0 }
-                    PatternLockScreen(
-                        correctHash = null,
-                        correctSalt = null,
-                        onPatternSet = { hash, salt ->
-                            prefs.edit().putString("app_pattern_hash", hash).putString("app_pattern_salt", salt).apply()
-                            savedHash = hash
-                            savedSalt = salt
+                } else if (action != null) {
+                    SecurityFlowScreen(
+                        action = action,
+                        manager = lockManager,
+                        onErase = {
+                            val saved = container.backupService.saveCopyBeforeReset(settings.currencyCode)
+                            if (saved) performFullAppReset(context, db)
+                            saved
                         },
-                        onUnlocked = { changePatternStage = 0 },
-                        failedAttempts = 0,
-                        isLockedOut = false,
-                        lockoutSecondsRemaining = 0,
-                        onFailedAttempt = {},
-                        onSuccessfulUnlock = {},
-                        biometricAvailable = false,
-                        onRequestBiometric = {},
-                        onResetApp = { performFullAppReset(context, db) },
-                        titleOverride = "Draw your new pattern"
+                        onFinished = {
+                            isUnlocked = true
+                            securityAction = null
+                            lockRevision++
+                        }
                     )
                 } else {
-                    CompositionLocalProvider(
-                        LocalPrivacyMode provides isPrivacyMode,
-                        LocalAppSettings provides settings
-                    ) {
-                        MainApp(
-                            viewModelFactory = viewModelFactory,
-                            events = container.events,
-                            onChangePattern = { changePatternStage = 1 },
-                            onTogglePrivacyMode = { isPrivacyMode = !isPrivacyMode }
-                        )
+                    mainState.SaveableStateProvider(MAIN_STATE_KEY) {
+                        CompositionLocalProvider(
+                            LocalPrivacyMode provides isPrivacyMode,
+                            LocalAppSettings provides settings
+                        ) {
+                            MainApp(
+                                viewModelFactory = viewModelFactory,
+                                events = container.events,
+                                lockEnabled = lock.enabled,
+                                onSecurityAction = { securityAction = it },
+                                onTogglePrivacyMode = { isPrivacyMode = !isPrivacyMode }
+                            )
+                        }
                     }
                 }
             }
         }
     }
 
-    private fun migrateLegacyPlaintextPatternIfPresent(prefs: android.content.SharedPreferences) {
-        val legacyPattern = prefs.getString("app_pattern", null) ?: return
-        if (prefs.contains("app_pattern_hash")) {
-            prefs.edit().remove("app_pattern").apply()
-            return
-        }
-        val salt = PatternSecurity.generateSalt()
-        val hash = PatternSecurity.hash(legacyPattern, salt)
-        prefs.edit()
-            .putString("app_pattern_hash", hash)
-            .putString("app_pattern_salt", salt)
-            .remove("app_pattern")
-            .apply()
+    override fun onStart() {
+        super.onStart()
+        val settings = (application as FinanceApp).container.settingsRepository.settings.value
+        if (lockManager.consumeShouldLock(settings.autoLockMinutes)) isUnlocked = false
     }
 
     override fun onStop() {
         super.onStop()
-        // Zero means "do not auto-lock on return": the app only went behind a system file picker.
-        lastBackgroundTimeElapsed = if (screenLockGuard.consumeStop()) 0L else SystemClock.elapsedRealtime()
-        getSharedPreferences("finance_prefs", Context.MODE_PRIVATE).edit()
-            .putLong("last_background_time_elapsed", lastBackgroundTimeElapsed)
-            .apply()
+        val forPicker = screenLockGuard.consumeStop()
+        // A rotation stops the activity too, but the user never left the app.
+        if (isUnlocked && !isChangingConfigurations) lockManager.recordBackground(forPicker)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_UNLOCKED, isUnlocked)
     }
 }
 
@@ -277,7 +204,8 @@ val LocalPrivacyMode = staticCompositionLocalOf { false }
 fun MainApp(
     viewModelFactory: AppViewModelFactory,
     events: AppEvents,
-    onChangePattern: () -> Unit,
+    lockEnabled: Boolean,
+    onSecurityAction: (SecurityAction) -> Unit,
     onTogglePrivacyMode: () -> Unit
 ) {
     val navController = rememberNavController()
@@ -544,7 +472,8 @@ fun MainApp(
                     SettingsScreen(
                         viewModel = viewModel(factory = viewModelFactory),
                         backupViewModel = viewModel(factory = viewModelFactory),
-                        onChangePattern = onChangePattern,
+                        lockEnabled = lockEnabled,
+                        onSecurityAction = onSecurityAction,
                         onOpenDrawer = { scope.launch { drawerState.open() } }
                     )
                 }

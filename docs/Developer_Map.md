@@ -21,7 +21,7 @@ Use this map to find the specific files that control the features you want to mo
 | **Savings (pots)** | `ui/screen/SavingsScreen.kt`, pot controls in `ui/screen/TransactionFormContent.kt` (`PotLinkSection`) | `SavingsViewModel` (`savePot`, `allocateToPot`, `withdrawFromPot`, `archivePot`, `applySuggestions`, `plannedSavings`) via `domain/PotActions.kt`; rules in `data/savings/SavingsMath.kt` |
 | **Settings** | `ui/screen/SettingsScreen.kt` | `SettingsViewModel`, `data/settings/*` |
 | **Backup / export / import** | `ui/screen/SettingsScreen.kt` (Data section), `ui/components/BackupExport.kt` | `data/backup/BackupBundle.kt`, `BackupIntegrity.kt`, `SafetyBackups.kt`, `BackupViewModel` -> `domain/BackupService.kt` (`createBackupJson`, `createCsv`, `restoreFromText`) |
-| **App lock** | `ui/screen/PatternLockScreen.kt`, `MainActivity.kt` | `util/PatternSecurity.kt`, `util/BiometricAuth.kt`, `util/ScreenLockGuard.kt` (picker exemption) |
+| **App lock** | `ui/screen/LockScreens.kt`, `ui/screen/PatternLockScreen.kt`, `MainActivity.kt` | `domain/AppLock.kt` (rules), `util/AndroidLockManager.kt`, `util/PatternSecurity.kt`, `util/BiometricAuth.kt`, `util/ScreenLockGuard.kt` (picker grace) |
 
 ---
 
@@ -43,13 +43,13 @@ These files provide "helper" functions used across the whole app:
 - **Balances**: `data/balance/WalletBalances.kt` - checkpoints, computed openings, gaps and the migration/backup pruning; no chain, no writes on read.
 - **Expression Evaluator**: `util/MathEvaluator.kt` parses `+ - * /` for the keypad; `ui/components/NumericKeypad.kt` is its UI.
 - **Category Icons**: `util/CategoryIcons.kt` maps icon names to vector icons.
-- **App Reset**: `util/AppReset.kt` does the full local wipe (used by "Forgot pattern?").
+- **App Reset**: `util/AppReset.kt` does the full local wipe (used only by Settings > "Erase all data").
 - **Money Math**: `util/Money.kt` — Contains the `.round()` extension used for all math.
 - **Amount input**: `util/AmountParser.kt` (`parseAmountOrNull`, `formatAmountInput`) is the single rule for typed amounts (accepts `12.5` and `12,5`; junk returns null so Save stays disabled). Never use `toDoubleOrNull()` on an amount field.
 - **Colours from hex**: `util/ColorUtils.kt` (`colorFromHex`, `parseHexColorOrNull`); never call `android.graphics.Color.parseColor` on stored data.
 - **Shared UI Parts**: `ui/components/SharedComponents.kt` — Reusable buttons, cards, and headers.
 - **Navigation**: `ui/navigation/Screen.kt` — Defines the "routes" between different screens (`Screen.Savings`, `Screen.Statistics` with an optional `tab`).
-- **Screen lock guard**: `util/ScreenLockGuard.kt` - arm it before launching a system file picker so the app does not auto-lock on return.
+- **Screen lock guard**: `util/ScreenLockGuard.kt` - arm it before launching a system file picker so the visit gets a grace period before auto-lock.
 
 ---
 

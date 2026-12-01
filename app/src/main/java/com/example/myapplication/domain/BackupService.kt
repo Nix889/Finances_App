@@ -14,6 +14,8 @@ class BackupService(
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     /** Stores a copy of the current data (backup JSON) before a restore replaces it; throws when it cannot. */
     private val saveSafetyCopy: (json: String) -> Unit = {},
+    /** Same, before the user erases all data. */
+    private val saveResetCopy: (json: String) -> Unit = {},
     private val logError: (message: String, error: Throwable) -> Unit = { _, _ -> }
 ) {
 
@@ -25,6 +27,17 @@ class BackupService(
     /** CSV of one month's transactions ("yyyy-MM") or of all when [monthYear] is null. */
     suspend fun createCsv(monthYear: String?, currencyCode: String): String = withContext(dispatcher) {
         BackupCodec.toCsv(repository.readBackup(currencyCode), monthYear)
+    }
+
+    /** @return false when the copy could not be saved, in which case the data must not be erased. */
+    suspend fun saveCopyBeforeReset(currencyCode: String): Boolean = withContext(dispatcher) {
+        try {
+            saveResetCopy(BackupCodec.toJson(repository.readBackup(currencyCode)))
+            true
+        } catch (e: Exception) {
+            logError("Could not save a safety copy before erasing", e)
+            false
+        }
     }
 
     /**

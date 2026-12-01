@@ -50,7 +50,13 @@ class AppContainer(
     val budgetRollover = BudgetRollover(repository, rolloverStore)
     val potActions = PotActions(repository, events, appScope)
     private val safetyBackups = safetyBackupDir?.let { SafetyBackups(it) }
-    val backupService = BackupService(repository, saveSafetyCopy = { json -> safetyBackups?.save(json) }, logError = logError)
+    private val resetBackups = safetyBackupDir?.let { SafetyBackups(it, prefix = "before-reset-") }
+    val backupService = BackupService(
+        repository,
+        saveSafetyCopy = { json -> safetyBackups?.save(json) },
+        saveResetCopy = { json -> resetBackups?.save(json) },
+        logError = logError
+    )
 
     val balanceSession = BalanceSession(repository, scope)
     val manageBalanceHistory = ManageBalanceHistory(repository, repository, events, appScope)

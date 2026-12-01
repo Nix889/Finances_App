@@ -4,8 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,74 +19,56 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.example.myapplication.util.PatternSecurity
+import com.example.myapplication.domain.MIN_PATTERN_DOTS
 import kotlin.math.pow
 import kotlin.math.sqrt
 
-private const val MIN_DOTS = 4
-private const val ATTEMPTS_BEFORE_LOCKOUT = 5
-
+/**
+ * The 9-dot pattern pad with its title. It only collects a pattern; what the pattern is for
+ * (unlock, verify, create) is decided by the caller.
+ *
+ * @param onSubmit receives patterns of at least [MIN_PATTERN_DOTS] dots. Shorter strokes, such as an
+ *   accidental touch, are ignored and never count as an attempt.
+ * @param errorMessage replaces the title in the error colour.
+ * @param footer extra actions below the pad.
+ */
 @Composable
-fun PatternLockScreen(
-    correctHash: String?,
-    correctSalt: String?,
-    onPatternSet: (hash: String, salt: String) -> Unit,
-    onUnlocked: () -> Unit,
-    failedAttempts: Int,
-    isLockedOut: Boolean,
-    lockoutSecondsRemaining: Int,
-    onFailedAttempt: () -> Unit,
-    onSuccessfulUnlock: () -> Unit,
-    biometricAvailable: Boolean,
-    onRequestBiometric: () -> Unit,
-    onResetApp: () -> Unit,
-    /** Replaces the default prompt ("Enter pattern to unlock" / "Set your 9-dot pattern"). */
-    titleOverride: String? = null
+fun PatternScreen(
+    title: String,
+    submitLabel: String,
+    onSubmit: (String) -> Unit,
+    errorMessage: String? = null,
+    enabled: Boolean = true,
+    footer: @Composable ColumnScope.() -> Unit = {}
 ) {
-    val isSettingUpNewPattern = correctHash == null
     var currentPattern by remember { mutableStateOf(listOf<Int>()) }
     var touchPosition by remember { mutableStateOf<Offset?>(null) }
-    var isError by remember { mutableStateOf(false) }
-    var showResetConfirm by remember { mutableStateOf(false) }
-    var canvasSizePx by remember { mutableStateOf(0f) }
+    var tooShort by remember { mutableStateOf(false) }
+    var canvasSizePx by remember { mutableFloatStateOf(0f) }
+    // The gesture handler outlives recompositions, so it must call the latest callback.
+    val latestOnSubmit by rememberUpdatedState(onSubmit)
 
-    val message = when {
-        isLockedOut -> "Too many attempts. Try again in ${lockoutSecondsRemaining}s"
-        isError && !isSettingUpNewPattern -> "Wrong pattern, try again"
-        titleOverride != null -> titleOverride
-        isSettingUpNewPattern -> "Set your 9-dot pattern"
-        else -> "Enter pattern to unlock"
-    }
+    val message = errorMessage ?: if (tooShort) "Connect at least $MIN_PATTERN_DOTS dots" else title
 
     fun submitPattern() {
-        val patternString = currentPattern.joinToString("")
-        if (isSettingUpNewPattern) {
-            if (currentPattern.size < MIN_DOTS) {
-                isError = true
-            } else {
-                val salt = PatternSecurity.generateSalt()
-                val hash = PatternSecurity.hash(patternString, salt)
-                onPatternSet(hash, salt)
-                onUnlocked()
-            }
-        } else if (!isLockedOut) {
-            val correct = correctHash != null && correctSalt != null &&
-                PatternSecurity.verify(patternString, correctSalt, correctHash)
-            if (correct) {
-                onSuccessfulUnlock()
-                onUnlocked()
-            } else {
-                isError = true
-                onFailedAttempt()
-            }
-        }
+        val dots = currentPattern
         currentPattern = listOf()
+        if (dots.size >= MIN_PATTERN_DOTS) {
+            tooShort = false
+            latestOnSubmit(dots.joinToString(""))
+        } else {
+            tooShort = dots.size > 1
+        }
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -94,21 +76,22 @@ fun PatternLockScreen(
             text = message,
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
-            color = if (isError || isLockedOut) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            color = if (errorMessage != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.semantics { contentDescription = message }
         )
 
-        Spacer(modifier = Modifier.height(48.dp))
+        Spacer(modifier = Modifier.height(32.dp))
 
         Box(
             modifier = Modifier
                 .size(300.dp)
                 .onSizeChanged { canvasSizePx = it.width.toFloat() }
-                .pointerInput(isLockedOut) {
-                    if (isLockedOut) return@pointerInput
+                .pointerInput(enabled) {
+                    if (!enabled) return@pointerInput
                     detectDragGestures(
                         onDragStart = { offset ->
-                            isError = false
+                            tooShort = false
                             currentPattern = listOf()
                             val dot = getDotAt(offset, size.width.toFloat())
                             if (dot != -1) currentPattern = listOf(dot)
@@ -124,6 +107,10 @@ fun PatternLockScreen(
                         onDragEnd = {
                             touchPosition = null
                             submitPattern()
+                        },
+                        onDragCancel = {
+                            touchPosition = null
+                            currentPattern = listOf()
                         }
                     )
                 }
@@ -143,7 +130,7 @@ fun PatternLockScreen(
                     }
                 }
 
-                val color = if (isError) Color.Red else Color(0xFF2196F3)
+                val color = Color(0xFF2196F3)
 
                 if (currentPattern.isNotEmpty()) {
                     for (i in 0 until currentPattern.size - 1) {
@@ -173,7 +160,7 @@ fun PatternLockScreen(
             // Accessible alternative to the drag gesture: each dot is independently
             // focusable/tappable with a screen-reader label, since a Canvas drag gesture
             // has no semantics of its own and would otherwise be unusable with TalkBack.
-            if (canvasSizePx > 0f && !isLockedOut) {
+            if (canvasSizePx > 0f && enabled) {
                 val density = LocalDensity.current
                 val spacingDp = with(density) { (canvasSizePx / 3).toDp() }
                 val marginDp = spacingDp / 2
@@ -185,7 +172,7 @@ fun PatternLockScreen(
                             .offset(x = marginDp + spacingDp * col - 24.dp, y = marginDp + spacingDp * row - 24.dp)
                             .size(48.dp)
                             .clickable {
-                                isError = false
+                                tooShort = false
                                 if (index !in currentPattern) currentPattern = currentPattern + index
                             }
                             .semantics {
@@ -202,57 +189,19 @@ fun PatternLockScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        if (isSettingUpNewPattern) {
-            Text("Minimum 4 dots", style = MaterialTheme.typography.bodySmall)
-        }
-
         // Accessible submit/clear controls - also usable by anyone who prefers tapping
         // dots over dragging.
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(onClick = { currentPattern = listOf(); isError = false }, enabled = !isLockedOut) {
+            TextButton(onClick = { currentPattern = listOf(); tooShort = false }, enabled = enabled) {
                 Text("Clear")
             }
-            Button(onClick = { submitPattern() }, enabled = !isLockedOut && currentPattern.size >= MIN_DOTS) {
-                Text(if (isSettingUpNewPattern) "Set Pattern" else "Unlock")
+            Button(onClick = { submitPattern() }, enabled = enabled && currentPattern.size >= MIN_PATTERN_DOTS) {
+                Text(submitLabel)
             }
         }
 
-        if (!isSettingUpNewPattern) {
-            Spacer(modifier = Modifier.height(24.dp))
-            if (biometricAvailable && !isLockedOut) {
-                OutlinedButton(onClick = onRequestBiometric) {
-                    Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Use biometrics instead")
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-            TextButton(onClick = { showResetConfirm = true }) {
-                Text("Forgot pattern?")
-            }
-        }
-    }
-
-    if (showResetConfirm) {
-        AlertDialog(
-            onDismissRequest = { showResetConfirm = false },
-            title = { Text("Reset app data?") },
-            text = {
-                Text(
-                    "There is no way to recover a forgotten pattern. The only option is to " +
-                        "permanently erase all wallets, transactions, and settings on this device " +
-                        "and start over. This cannot be undone."
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { showResetConfirm = false; onResetApp() }) {
-                    Text("Erase everything", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showResetConfirm = false }) { Text("Cancel") }
-            }
-        )
+        Spacer(modifier = Modifier.height(16.dp))
+        footer()
     }
 }
 

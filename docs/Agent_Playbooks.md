@@ -32,7 +32,7 @@ If you want an AI agent to help you modify the app, copy-paste the relevant inst
 ## Playbook 4: Security or Auth Changes
 > "I want to modify the [Login/Security] flow.
 > **Context:**
-> 1. Authentication logic is handled in `MainActivity.kt` (using Pattern/Biometric).
+> 1. The lock rules are in `domain/AppLock.kt` (tests: `AppLockTest`); `MainActivity.kt` gates the UI and `ui/screen/LockScreens.kt` holds the screens.
 > 2. Pattern hashing logic is in `util/PatternSecurity.kt`.
 > 3. Biometric wrappers are in `util/BiometricAuth.kt`."
 

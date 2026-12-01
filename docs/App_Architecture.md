@@ -114,8 +114,8 @@ The original UX review is archived in `docs/archive/Transaction_UX_Review.md`.
 
 CSV (`BackupCodec.toCsv`) is formula-injection safe for text columns; amounts are plain decimals (`csvAmount`, no exponent, negatives stay numbers). Backups are **not encrypted**.
 
-### Change pattern
-`MainActivity` runs `PatternLockScreen` twice (stage 1 verify the current pattern with the same lockout counters, stage 2 `correctHash = null` to store a new salted hash).
+### App lock
+The rules are in `domain/AppLock.kt` (`LockManager` over a `LockStore`; `util/AndroidLockManager.kt` wires it to the `finance_prefs` preferences, the clocks and the boot count). `MainActivity` is the gate: set pattern -> `LockScreen` -> create recovery password -> setup wizard -> security flow -> `MainApp`. It records the time away in `onStop` (not on configuration changes) and asks `consumeShouldLock` in `onStart`. `MainApp` sits inside a `SaveableStateProvider`, so locking or running a security flow keeps the navigation stack and drafts. Settings actions (`SecurityAction`: change pattern or password, turn the lock on or off, erase all data) run in `SecurityFlowScreen`. Work started before a system file picker (export, CSV, restore) runs through `BackupViewModel.runDetached`, so a lock does not cancel it.
 
 ## 7. Savings (pots)
 - **Model** (`data/model/SavingPot.kt`, `SavingEntry.kt`, `Wallet.isSavings`, Room v12): a savings wallet's balance is split into **reserved** (sum of its pots) and **unreserved** (spendable). A pot's balance is the sum of its `SavingEntry` rows (positive = reserved, negative = released/taken); entries linked to a transaction carry `transactionId`.
@@ -154,7 +154,7 @@ Pure, unit-tested statistics rules; nothing here touches Android or the database
 - **Recurring occurrences follow their transaction.** `FinanceDao.getRecurringOccurrences` only returns an ADDED occurrence while its transaction exists, so deleting that transaction makes the suggestion pending again and Undo brings both back.
 - **Deleting things:** a person with an open loan balance cannot be deleted (`LoansViewModel.deletePerson` returns false; net worth would still count the loans). Deleting a category also deletes its subcategory budgets and clears it from transactions' subcategories and recurring rules (`RoomFinanceRepository.deleteCategory`).
 - **Balance adjustments** typed while viewing another month are dated at the end of that month (`UpdateWallet`), so that month's balance is the one that changes.
-- **Auto-lock and file pickers.** Launching a system picker arms `screenLockGuard` (`util/ScreenLockGuard.kt`); the next `onStop` within 10 s is not counted as backgrounding, so "Immediately" does not lock the app while a picker is open.
+- **Auto-lock and file pickers.** Launching a system picker arms `screenLockGuard` (`util/ScreenLockGuard.kt`); the next `onStop` within 10 s is recorded as a picker visit, which gets at least 2 minutes before locking, even with "Immediately".
 - **Navigation** from Home and lists uses `navigateSingleTop`; drawer/rail destinations use `navigateTopLevel`.
 - **State collection** in screens uses `collectAsStateWithLifecycle`, so flows stop while the app is in the background.
 - **Background errors**: the app-wide scope has a `CoroutineExceptionHandler` that logs instead of crashing; a flow that fails stays stopped until the app restarts.

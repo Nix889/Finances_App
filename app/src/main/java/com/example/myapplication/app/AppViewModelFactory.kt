@@ -40,7 +40,7 @@ class AppViewModelFactory(private val c: AppContainer) : ViewModelProvider.Facto
         modelClass.isAssignableFrom(WalletHistoryViewModel::class.java) ->
             WalletHistoryViewModel(c.monthSession, c.balanceSession, c.manageBalanceHistory, c.appScope)
         modelClass.isAssignableFrom(BackupViewModel::class.java) ->
-            BackupViewModel(c.monthSession, c.backupService, c.events)
+            BackupViewModel(c.monthSession, c.backupService, c.events, c.appScope)
         modelClass.isAssignableFrom(SettingsViewModel::class.java) ->
             SettingsViewModel(c.settingsRepository)
         else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

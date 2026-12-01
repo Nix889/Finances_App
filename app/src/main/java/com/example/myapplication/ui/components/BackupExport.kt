@@ -3,12 +3,10 @@ package com.example.myapplication.ui.components
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import com.example.myapplication.ui.viewmodel.BackupViewModel
 import com.example.myapplication.util.screenLockGuard
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -24,12 +22,11 @@ fun rememberBackupExporter(
     currencyCode: String,
     onResult: (Boolean) -> Unit = {}
 ): () -> Unit {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val context = LocalContext.current.applicationContext
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri == null) {
             onResult(false)
-        } else scope.launch {
+        } else backupViewModel.runDetached {
             val ok = runCatching {
                 val json = backupViewModel.createBackupJson(currencyCode)
                 withContext(Dispatchers.IO) {
@@ -37,7 +34,7 @@ fun rememberBackupExporter(
                 }
             }.isSuccess
             backupViewModel.postMessage(if (ok) "Backup saved." else "Could not save the backup.")
-            onResult(ok)
+            withContext(Dispatchers.Main) { onResult(ok) }
         }
     }
     return {

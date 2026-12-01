@@ -45,7 +45,8 @@ import java.util.Locale
 fun SettingsScreen(
     viewModel: SettingsViewModel,
     backupViewModel: BackupViewModel,
-    onChangePattern: () -> Unit,
+    lockEnabled: Boolean,
+    onSecurityAction: (SecurityAction) -> Unit,
     onOpenDrawer: () -> Unit
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -62,11 +63,12 @@ fun SettingsScreen(
     // ---- file pickers (system document UI; no storage permission needed) -------------------
     val exportBackup = com.example.myapplication.ui.components.rememberBackupExporter(backupViewModel, settings.currencyCode)
     val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-        if (uri != null) scope.launch {
+        // Detached from the screen: the app may lock while the picker is open, which removes this screen.
+        if (uri != null) backupViewModel.runDetached {
             val ok = runCatching {
                 val csv = backupViewModel.createCsv(if (csvScopeAllMonths) null else currentMonth, settings.currencyCode)
                 withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(csv.toByteArray()) }
+                    context.applicationContext.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(csv.toByteArray()) }
                 }
             }.isSuccess
             backupViewModel.postMessage(if (ok) "CSV exported." else "Could not export the CSV.")
@@ -161,30 +163,51 @@ fun SettingsScreen(
 
             // ------------------------------------------------------------- Security & privacy
             SettingsSection("Security & privacy") {
-                Text("Lock the app after being in the background for", style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AUTO_LOCK_CHOICES_MINUTES.forEach { minutes ->
-                        FilterChip(
-                            selected = settings.autoLockMinutes == minutes,
-                            onClick = { viewModel.update { it.copy(autoLockMinutes = minutes) } },
-                            label = { Text(if (minutes == 0) "Immediately" else "$minutes min") }
-                        )
-                    }
-                }
                 SettingsSwitchRow(
-                    title = "Biometric unlock",
-                    subtitle = if (biometricHardware) "Use fingerprint or face instead of the pattern" else "Not available on this device",
-                    checked = settings.biometricEnabled && biometricHardware,
-                    onCheckedChange = { checked -> viewModel.update { it.copy(biometricEnabled = checked) } },
-                    enabled = biometricHardware
+                    title = "App lock",
+                    subtitle = "Ask for a pattern to open the app",
+                    checked = lockEnabled,
+                    onCheckedChange = { checked ->
+                        onSecurityAction(if (checked) SecurityAction.ENABLE_LOCK else SecurityAction.DISABLE_LOCK)
+                    }
                 )
+                if (lockEnabled) {
+                    Text("Lock the app after being in the background for", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AUTO_LOCK_CHOICES_MINUTES.forEach { minutes ->
+                            FilterChip(
+                                selected = settings.autoLockMinutes == minutes,
+                                onClick = { viewModel.update { it.copy(autoLockMinutes = minutes) } },
+                                label = { Text(if (minutes == 0) "Immediately" else "$minutes min") }
+                            )
+                        }
+                    }
+                    SettingsSwitchRow(
+                        title = "Biometric unlock",
+                        subtitle = if (biometricHardware) {
+                            "Use fingerprint or face; the pattern is still asked every 3 days"
+                        } else "Not available on this device",
+                        checked = settings.biometricEnabled && biometricHardware,
+                        onCheckedChange = { checked -> viewModel.update { it.copy(biometricEnabled = checked) } },
+                        enabled = biometricHardware
+                    )
+                }
                 SettingsSwitchRow(
                     title = "Start in Privacy mode",
                     subtitle = "Amounts are masked each time the app opens (toggle anytime from the menu)",
                     checked = settings.privacyOnLaunch,
                     onCheckedChange = { checked -> viewModel.update { it.copy(privacyOnLaunch = checked) } }
                 )
-                OutlinedButton(onClick = onChangePattern, modifier = Modifier.fillMaxWidth()) { Text("Change pattern") }
+                if (lockEnabled) {
+                    OutlinedButton(
+                        onClick = { onSecurityAction(SecurityAction.CHANGE_PATTERN) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Change pattern") }
+                    OutlinedButton(
+                        onClick = { onSecurityAction(SecurityAction.CHANGE_PASSWORD) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Change recovery password") }
+                }
             }
 
             // -------------------------------------------------------- Appearance & format
@@ -242,6 +265,9 @@ fun SettingsScreen(
                     Text("Import / restore from file")
                 }
                 TextButton(onClick = { showPasteDialog = true }) { Text("Advanced: paste raw JSON") }
+                TextButton(onClick = { onSecurityAction(SecurityAction.ERASE_DATA) }) {
+                    Text("Erase all data", color = MaterialTheme.colorScheme.error)
+                }
             }
 
             // ----------------------------------------------------------------------- About
@@ -302,7 +328,7 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(onClick = {
                     pendingRestoreText = null
-                    scope.launch { backupViewModel.postMessage(backupViewModel.restoreFromText(text)) }
+                    backupViewModel.runDetached { backupViewModel.postMessage(backupViewModel.restoreFromText(text)) }
                 }) { Text("Restore", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { pendingRestoreText = null }) { Text("Cancel") } }

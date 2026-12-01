@@ -3,19 +3,23 @@ package com.example.myapplication.util
 import android.content.Context
 import android.content.Intent
 import androidx.room.RoomDatabase
+import java.io.File
 
 /**
- * Recovery path for a forgotten pattern: since the pattern is now a one-way hash (see
- * [PatternSecurity]), there is no way to recover or reset it in place. The only honest
- * escape hatch is a full local wipe - clears every SharedPreferences file this app owns and
- * deletes the Room database, then restarts the app into a clean first-run state. Callers must
- * get explicit, unambiguous user confirmation before invoking this: it is irreversible.
+ * Erases everything the user entered: the Room database, the legacy JSON files (which would otherwise be
+ * imported again), the lock and the setup state; then restarts into a first-run state. Safety copies in
+ * `filesDir/safety-backups` and the display settings are kept. Reachable only from Settings; callers must
+ * verify the user, get explicit confirmation and save a safety copy first.
  */
 fun performFullAppReset(context: Context, db: RoomDatabase) {
     db.close()
     context.deleteDatabase("finance-db")
-    context.getSharedPreferences("finance_prefs", Context.MODE_PRIVATE).edit().clear().apply()
-    context.getSharedPreferences("migration_prefs", Context.MODE_PRIVATE).edit().clear().apply()
+    listOf(File(context.filesDir, "finance_data"), context.filesDir).forEach { dir ->
+        dir.listFiles { file -> file.isFile && file.name.endsWith(".json") }?.forEach { it.delete() }
+    }
+    // commit, not apply: the process exits right below and a pending write would be lost.
+    context.getSharedPreferences("finance_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+    context.getSharedPreferences("migration_prefs", Context.MODE_PRIVATE).edit().clear().commit()
     restartApp(context)
 }
 

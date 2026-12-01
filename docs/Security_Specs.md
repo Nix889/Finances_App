@@ -3,16 +3,17 @@
 This document describes how your financial data is kept safe within the app.
 
 ## 1. App Lockdown System
-The app uses a dual-lock system (Pattern + Biometric) implemented in `MainActivity.kt`.
+A privacy lock (pattern, recovery password, biometrics). All rules live in `domain/AppLock.kt` (`LockManager`, pure and unit-tested); the screens are in `ui/screen/LockScreens.kt` and `PatternLockScreen.kt`. It is a gate in front of the UI: the data is **not** encrypted with it.
 
 ### Security Features:
-- **Hashing**: The unlock pattern is never stored as an image or a list of dots. It is "Hashed" using a "Salt" (random string) in `PatternSecurity.kt`. This means even if someone gets the database, they cannot reverse-engineer your pattern.
-- **Auto-lock**: configurable in Settings (immediately / 1 / 5 default / 15 / 30 minutes in the background). Opening a system file picker (export, import) is not counted as leaving the app (`util/ScreenLockGuard.kt`, 10-second window).
-- **Change pattern**: Settings re-verifies the current pattern (same lockout counters) before accepting a new one.
-- **Lockout Timer**: After 5 failed attempts, the app locks the user out for a period (starting at 30 seconds and increasing up to 5 minutes). This prevents "brute force" attacks.
-- **Recovery**: "Forgot pattern?" performs a full local wipe (`util/AppReset.kt`) after double confirmation, since the hash cannot be reversed.
-- **Re-lock timer**: uses `SystemClock.elapsedRealtime()`, so changing the device clock does not bypass it.
-- **Biometrics**: Uses standard Android BiometricPrompt (Fingerprint/Face) as a shortcut if the user has a pattern set; can be switched off in Settings.
+- **Optional**: on by default; Settings > "App lock" turns it off (after verification) or on again (new pattern and password).
+- **Hashing**: the pattern and the recovery password are stored only as salted hashes (`util/PatternSecurity.kt`). A new pattern is drawn twice and a new password typed twice.
+- **Recovery**: "Forgot pattern?" asks for the recovery password (at least 6 characters, available even during a wait) and lets the user draw a new pattern. **No data is erased from the lock screen.** If both are forgotten, the only way out is clearing the app's storage in Android settings, which also removes the safety copies. Installs that predate the password are asked to create one after unlocking.
+- **Wait after wrong attempts**: from the 5th failure, 30 s doubling up to 5 minutes, never more. A reboot restarts the current wait instead of stretching or skipping it. The pattern and the password count separately. Strokes shorter than 4 dots are ignored.
+- **Auto-lock**: immediately / 1 / 5 (default) / 15 / 30 minutes in the background. Rotating the screen does not count. A visit to a system file picker gets at least 2 minutes before locking. After unlocking, the user is back on the same screen with unsaved drafts intact.
+- **Re-lock timer**: uses `SystemClock.elapsedRealtime()`, so changing the device clock does not bypass it; a reboot while away locks.
+- **Biometrics**: Android BiometricPrompt (fingerprint, face or the device credential) as a shortcut; can be switched off. Once 3 days pass without using the pattern, the pattern is required again.
+- **Erase all data**: only in Settings: verification (when the lock is on), typing `ERASE`, and a safety copy (`filesDir/safety-backups/before-reset-*.json`) that must succeed first (`util/AppReset.kt`).
 
 ---
 
