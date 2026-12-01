@@ -124,6 +124,8 @@ class RoomFinanceRepository(
     override fun getRecentCategoryIds(type: TransactionType, cutoff: Long, limit: Int): Flow<List<String>> =
         dao.getRecentCategoryIds(type, cutoff, limit)
 
+    override fun getFrequentCombos(cutoff: Long, limit: Int): Flow<List<FrequentCombo>> = dao.getFrequentCombos(cutoff, limit)
+
     override fun getMonthlyData(monthYear: String): Flow<MonthlyData> {
         return combine(
             dao.getAllWallets(),

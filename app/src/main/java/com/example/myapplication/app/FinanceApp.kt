@@ -69,7 +69,8 @@ class FinanceApp : Application() {
             }),
             logError = { message, error -> Log.e("FinanceApp", message, error) },
             safetyBackupDir = safetyBackupDir,
-            autoBackup = autoBackup
+            autoBackup = autoBackup,
+            quickPickStore = PrefsKeyValueStore(applicationContext, "quick_picks")
         )
     }
 }

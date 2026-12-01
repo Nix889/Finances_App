@@ -16,9 +16,12 @@ import com.example.myapplication.domain.AppScope
 import com.example.myapplication.domain.BalanceSession
 import com.example.myapplication.domain.MonthSession
 import com.example.myapplication.domain.PotActions
+import com.example.myapplication.domain.QuickPick
+import com.example.myapplication.domain.QuickPicks
 import com.example.myapplication.domain.RecordTransactions
 import com.example.myapplication.domain.SavingsSession
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emitAll
@@ -37,8 +40,16 @@ class TransactionsViewModel(
     private val pots: PotActions,
     private val transactions: TransactionRepository,
     private val catalog: CatalogRepository,
-    private val appScope: AppScope
+    private val appScope: AppScope,
+    private val pickStore: QuickPicks? = null
 ) : ViewModel() {
+
+    /** Shortcuts that fill in type, category, subcategory and wallet (pinned first, then the most used). */
+    val quickPicks: StateFlow<List<QuickPick>> = pickStore?.picks ?: MutableStateFlow(emptyList())
+
+    fun togglePin(pick: QuickPick) {
+        pickStore?.togglePin(pick)
+    }
 
     val currentMonthYear: StateFlow<String> = month.currentMonthYear
     val monthlyData: StateFlow<MonthlyData> = month.monthlyData

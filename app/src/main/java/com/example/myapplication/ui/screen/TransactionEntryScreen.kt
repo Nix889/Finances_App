@@ -100,6 +100,9 @@ fun TransactionEntryScreen(
     presetMonth: String? = null,
     /** New drafts start with this transaction type (`EXPENSE`, `INCOME`, `TRANSFER`), e.g. from Home quick add. */
     presetType: String? = null,
+    /** ... and, from a shortcut, this category and subcategory. */
+    presetCategoryId: String? = null,
+    presetSubCategoryId: String? = null,
     onNavigateBack: () -> Unit
 ) {
     val isEditing = transactionId != null
@@ -122,6 +125,20 @@ fun TransactionEntryScreen(
     // Only an edit keeps the original (to update/undo it); a duplicate saves as a brand-new row.
     val original = if (isEditing) seed else null
 
+    // The form shows balances (wallet chips, transfer preview, pot limits) of the month on screen. A new transaction
+    // is dated now, so it must see the current month's data whichever month was being browsed; an edit sees the
+    // month its transaction belongs to.
+    LaunchedEffect(isEditing, presetMonth) {
+        if (!isEditing && presetMonth == null) viewModel.changeMonth(YearMonth.now().toString())
+    }
+    LaunchedEffect(seed) {
+        val source = seed
+        if (isEditing && source != null) {
+            val month = YearMonth.from(java.time.Instant.ofEpochMilli(source.dateTimestamp).atZone(java.time.ZoneId.systemDefault()))
+            viewModel.changeMonth(month.toString())
+        }
+    }
+
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -138,6 +155,8 @@ fun TransactionEntryScreen(
     fun newDraft(dateFrom: Long? = null) = TransactionDraft(
         initialType = presetType?.let { name -> runCatching { TransactionType.valueOf(name) }.getOrNull() } ?: defaults.lastType,
         initialWalletId = presetWalletId ?: defaults.lastWalletId,
+        initialCategoryId = presetCategoryId.orEmpty(),
+        initialSubCategoryId = presetSubCategoryId,
         initialTimestamp = dateFrom ?: presetTimestamp ?: System.currentTimeMillis()
     )
 

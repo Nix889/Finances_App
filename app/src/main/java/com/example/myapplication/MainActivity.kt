@@ -329,6 +329,11 @@ fun MainApp(
                         onOpenBudgets = { navController.navigateSingleTop(Screen.Statistics.withTab(StatisticsTab.BUDGETS.name)) },
                         onOpenWalletHistory = { id -> navController.navigateSingleTop(Screen.WalletHistory.forWallet(id)) },
                         onQuickAdd = { type -> navController.navigateSingleTop(Screen.TransactionEntry.quickAdd(type)) },
+                        onQuickPick = { pick ->
+                            navController.navigateSingleTop(
+                                Screen.TransactionEntry.quickPick(pick.type.name, pick.walletId, pick.categoryId, pick.subCategoryId)
+                            )
+                        },
                         onOpenSavings = { navController.navigateSingleTop(Screen.Savings.route) },
                         onOpenCategories = { navController.navigateSingleTop(Screen.CategoryManagement.route) },
                         onOpenTransactions = { navController.navigateSingleTop(Screen.TransactionList.route) },
@@ -365,6 +370,16 @@ fun MainApp(
                             type = NavType.StringType
                             nullable = true
                             defaultValue = null
+                        },
+                        navArgument(Screen.TransactionEntry.ARG_CATEGORY_ID) {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        },
+                        navArgument(Screen.TransactionEntry.ARG_SUBCATEGORY_ID) {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
                         }
                     )
                 ) { backStackEntry ->
@@ -375,6 +390,8 @@ fun MainApp(
                         presetWalletId = backStackEntry.arguments?.getString(Screen.TransactionEntry.ARG_WALLET_ID),
                         presetMonth = backStackEntry.arguments?.getString(Screen.TransactionEntry.ARG_MONTH),
                         presetType = backStackEntry.arguments?.getString(Screen.TransactionEntry.ARG_TYPE),
+                        presetCategoryId = backStackEntry.arguments?.getString(Screen.TransactionEntry.ARG_CATEGORY_ID),
+                        presetSubCategoryId = backStackEntry.arguments?.getString(Screen.TransactionEntry.ARG_SUBCATEGORY_ID),
                         onNavigateBack = { navController.popBackStack() }
                     )
                 }

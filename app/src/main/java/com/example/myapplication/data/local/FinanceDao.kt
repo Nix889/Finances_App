@@ -68,6 +68,14 @@ interface FinanceDao {
     )
     fun getRecentCategoryIds(type: TransactionType, cutoff: Long, limit: Int): Flow<List<String>>
 
+    /** The most used (type, category, subcategory, wallet) combinations of expenses and income since [cutoff]. */
+    @Query(
+        "SELECT type, categoryId, subCategoryId, walletId, COUNT(*) AS uses FROM transactions " +
+            "WHERE type IN ('EXPENSE', 'INCOME') AND categoryId != '' AND dateTimestamp >= :cutoff " +
+            "GROUP BY type, categoryId, subCategoryId, walletId ORDER BY uses DESC, MAX(dateTimestamp) DESC LIMIT :limit"
+    )
+    fun getFrequentCombos(cutoff: Long, limit: Int): Flow<List<FrequentCombo>>
+
     // ---- Saving pots & entries ----------------------------------------------------------------
     @Query("SELECT * FROM saving_pots ORDER BY sortOrder, name")
     fun getAllSavingPots(): Flow<List<SavingPot>>

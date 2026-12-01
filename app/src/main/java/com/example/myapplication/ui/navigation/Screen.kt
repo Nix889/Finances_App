@@ -8,16 +8,24 @@ sealed class Screen(val route: String) {
         const val ARG_WALLET_ID = "walletId"
         const val ARG_MONTH = "month"
         const val ARG_TYPE = "type"
+        const val ARG_CATEGORY_ID = "categoryId"
+        const val ARG_SUBCATEGORY_ID = "subCategoryId"
         /**
          * NavHost pattern: every argument is optional, so plain `route` creates, [edit] edits, [duplicate]
-         * copies and [history] creates preset to a wallet and month ("yyyy-MM") for entering old transactions.
+         * copies, [history] creates preset to a wallet and month ("yyyy-MM") for entering old transactions and
+         * [quickPick] creates preset to a type, wallet, category and subcategory.
          */
-        const val PATTERN = "transaction_entry?transactionId={transactionId}&duplicateId={duplicateId}&walletId={walletId}&month={month}&type={type}"
+        const val PATTERN = "transaction_entry?transactionId={transactionId}&duplicateId={duplicateId}&walletId={walletId}&month={month}&type={type}" +
+            "&categoryId={categoryId}&subCategoryId={subCategoryId}"
         fun edit(transactionId: String) = "transaction_entry?transactionId=$transactionId"
         fun duplicate(transactionId: String) = "transaction_entry?duplicateId=$transactionId"
         fun history(walletId: String, month: String) = "transaction_entry?walletId=$walletId&month=$month"
         /** Creates a new transaction preset to a type name (`EXPENSE`, `INCOME`, `TRANSFER`). */
         fun quickAdd(type: String) = "transaction_entry?type=$type"
+        fun quickPick(type: String, walletId: String, categoryId: String, subCategoryId: String?) = buildString {
+            append("transaction_entry?type=$type&walletId=$walletId&categoryId=$categoryId")
+            subCategoryId?.let { append("&subCategoryId=$it") }
+        }
     }
     object Statistics : Screen("statistics") {
         const val ARG_TAB = "tab"

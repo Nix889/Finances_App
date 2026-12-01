@@ -6,6 +6,9 @@ import com.example.myapplication.data.settings.SettingsRepository
 import com.example.myapplication.domain.AppEvents
 import com.example.myapplication.domain.AppScope
 import com.example.myapplication.domain.AutoBackup
+import com.example.myapplication.domain.KeyValueStore
+import com.example.myapplication.domain.MemoryKeyValueStore
+import com.example.myapplication.domain.QuickPicks
 import com.example.myapplication.domain.BackupService
 import com.example.myapplication.domain.BalanceSession
 import com.example.myapplication.domain.ManageBalanceHistory
@@ -21,6 +24,8 @@ import com.example.myapplication.domain.SavingsSession
 import com.example.myapplication.domain.UpdateWallet
 import com.example.myapplication.data.backup.SafetyBackups
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 
 /**
  * Hand-written dependency container: one per process (owned by [FinanceApp]), so the database, the
@@ -40,7 +45,9 @@ class AppContainer(
     /** Where a copy of the data is kept before a restore replaces it; null (tests) keeps none. */
     safetyBackupDir: java.io.File? = null,
     /** Automatic copies; null (tests) makes none. */
-    val autoBackup: AutoBackup? = null
+    val autoBackup: AutoBackup? = null,
+    /** Where the pinned shortcuts are kept. */
+    quickPickStore: KeyValueStore = MemoryKeyValueStore()
 ) {
     val appScope = AppScope(scope)
     val events = AppEvents()
@@ -59,6 +66,16 @@ class AppContainer(
         saveSafetyCopy = { json -> safetyBackups?.save(json) },
         saveResetCopy = { json -> resetBackups?.save(json) },
         logError = logError
+    )
+
+    /** Shortcuts for the combinations used most over the last 90 days, plus the pinned ones. */
+    val quickPicks = QuickPicks(
+        frequent = flow {
+            val cutoff = System.currentTimeMillis() - 90L * 24 * 60 * 60 * 1000
+            emitAll(repository.getFrequentCombos(cutoff, 12))
+        },
+        store = quickPickStore,
+        scope = scope
     )
 
     val balanceSession = BalanceSession(repository, scope)

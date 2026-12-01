@@ -3,6 +3,7 @@ package com.example.myapplication.data.repository
 import com.example.myapplication.data.backup.BackupBundle
 import com.example.myapplication.data.balance.BalanceTimeline
 import com.example.myapplication.data.model.Category
+import com.example.myapplication.data.model.FrequentCombo
 import com.example.myapplication.data.model.CategoryBudget
 import com.example.myapplication.data.model.MonthlyData
 import com.example.myapplication.data.model.Person
@@ -77,6 +78,9 @@ interface TransactionRepository {
 
     /** Most-used category ids for [type] since [cutoff] (epoch millis), most frequent first. */
     fun getRecentCategoryIds(type: TransactionType, cutoff: Long, limit: Int): Flow<List<String>>
+
+    /** The most used ways of recording an expense or income since [cutoff], most used first. */
+    fun getFrequentCombos(cutoff: Long, limit: Int): Flow<List<FrequentCombo>>
     fun getAllLoanTransactions(): Flow<List<Transaction>>
 }
 

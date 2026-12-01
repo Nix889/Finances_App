@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -209,7 +210,9 @@ fun TransactionFormContent(
 ) {
     val monthlyData by viewModel.monthlyData.collectAsStateWithLifecycle()
     var showDatePicker by remember { mutableStateOf(false) }
+    var showTimePicker by remember { mutableStateOf(false) }
     var showAddPerson by remember { mutableStateOf(false) }
+    val quickPicks by viewModel.quickPicks.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
     val recentCategoryIds by remember(draft.type) { viewModel.recentCategoryIds(draft.type) }
         .collectAsStateWithLifecycle(initialValue = emptyList())
@@ -272,9 +275,13 @@ fun TransactionFormContent(
         }
     }
 
-    val formattedDate = remember(draft.dateTimestamp) {
+    val dateLabel = remember(draft.dateTimestamp) {
         LocalDateTime.ofInstant(Instant.ofEpochMilli(draft.dateTimestamp), ZoneId.systemDefault())
-            .format(DateTimeFormatter.ofPattern("MMM dd, yyyy HH:mm"))
+            .format(DateTimeFormatter.ofPattern("MMM dd, yyyy"))
+    }
+    val timeLabel = remember(draft.dateTimestamp) {
+        LocalDateTime.ofInstant(Instant.ofEpochMilli(draft.dateTimestamp), ZoneId.systemDefault())
+            .format(DateTimeFormatter.ofPattern("HH:mm"))
     }
 
     val dateSummary = remember(draft.dateTimestamp) {
@@ -392,6 +399,25 @@ fun TransactionFormContent(
                 Text("Select Wallet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 WalletSelectorRow(monthlyData, monthlyData.wallets, draft.walletId) { draft.walletId = it }
             } else {
+                // One tap for the combinations used most (category, subcategory and wallet together).
+                if (original == null) {
+                    val shortcuts = quickPicks.filter { it.type == draft.type }
+                    if (shortcuts.isNotEmpty()) {
+                        Text("Frequent", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        QuickPickRow(
+                            picks = shortcuts,
+                            categories = monthlyData.categories,
+                            subcategories = monthlyData.subcategories,
+                            wallets = monthlyData.wallets,
+                            onPick = { pick ->
+                                draft.categoryId = pick.categoryId
+                                draft.subCategoryId = pick.subCategoryId
+                                draft.walletId = pick.walletId
+                            },
+                            onTogglePin = viewModel::togglePin
+                        )
+                    }
+                }
                 Text("Select Category", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 val filteredCategories = monthlyData.categories.filter { it.type == draft.type }
                 val recentCategories = recentCategoryIds.mapNotNull { id -> filteredCategories.find { it.id == id } }
@@ -452,7 +478,11 @@ fun TransactionFormContent(
                 summary = dateSummary,
                 icon = Icons.Default.CalendarToday
             ) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                 SuggestionChip(
                     onClick = { draft.dateTimestamp = System.currentTimeMillis() },
                     label = { Text("Now") }
@@ -467,8 +497,13 @@ fun TransactionFormContent(
                 )
                 SuggestionChip(
                     onClick = { showDatePicker = true },
-                    label = { Text(formattedDate) },
+                    label = { Text(dateLabel) },
                     icon = { Icon(Icons.Default.CalendarToday, null, Modifier.size(16.dp)) }
+                )
+                SuggestionChip(
+                    onClick = { showTimePicker = true },
+                    label = { Text(timeLabel) },
+                    icon = { Icon(Icons.Default.Schedule, null, Modifier.size(16.dp)) }
                 )
                 }
             }
@@ -518,6 +553,28 @@ fun TransactionFormContent(
         )
     }
 
+    if (showTimePicker) {
+        val current = LocalDateTime.ofInstant(Instant.ofEpochMilli(draft.dateTimestamp), ZoneId.systemDefault())
+        val timeState = rememberTimePickerState(
+            initialHour = current.hour,
+            initialMinute = current.minute,
+            is24Hour = android.text.format.DateFormat.is24HourFormat(LocalContext.current)
+        )
+        AlertDialog(
+            onDismissRequest = { showTimePicker = false },
+            title = { Text("Time") },
+            text = { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { TimePicker(state = timeState) } },
+            confirmButton = {
+                TextButton(onClick = {
+                    val chosen = current.withHour(timeState.hour).withMinute(timeState.minute).withSecond(0).withNano(0)
+                    draft.dateTimestamp = chosen.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    showTimePicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text("Keep current time") } }
+        )
+    }
+
     if (showDatePicker) {
         // The picker works in UTC days: hand it the local date as that day's UTC midnight, or an evening
         // in a timezone behind UTC would open on tomorrow.
@@ -537,6 +594,8 @@ fun TransactionFormContent(
                         draft.dateTimestamp = newDateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
                     }
                     showDatePicker = false
+                    // The day is chosen; the time of day follows.
+                    showTimePicker = true
                 }) { Text("OK") }
             },
             dismissButton = {

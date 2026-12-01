@@ -17,6 +17,17 @@ For how the app works today see `docs/App_Architecture.md`; closed plans and old
 
 ---
 
+## 2026-12-01 - Faster transaction entry
+
+- **Frequent shortcuts** on Home and in the form: one tap fills category, subcategory and wallet (and the type on Home); the amount and note are still typed, so amounts that vary are not a problem. Hold one to pin it. Suggestions come from the last 90 days.
+- **Date and time**: after picking a day in the calendar the time picker opens; a separate chip edits only the time.
+- **Today's data**: opening the form for a new transaction switches to the current month, so balances, transfer previews and pot limits are today's even after browsing a past month (the month also no longer stays on the old one across a month change). An edit shows the month of its transaction.
+
+**Not done / limits**
+- 437 unit tests pass and the debug build compiles; nothing here was run on a device. Pinned shortcuts are not part of backups.
+
+---
+
 ## 2026-12-01 - Banner, loans and data fixes
 
 **Banner.** The "Saved - Undo" message no longer hides the buttons to register another transaction: it sits above the keypad, action bar or side panel the screen reports (above the floating button elsewhere), lasts 5 seconds, can be swiped away, and a new message replaces the old one instead of queueing behind it (before, Save & new could pile them up for minutes).

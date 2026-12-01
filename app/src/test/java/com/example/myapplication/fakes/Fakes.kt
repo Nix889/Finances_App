@@ -73,6 +73,10 @@ class FakeTransactionRepository : TransactionRepository {
 
     override fun getRecentCategoryIds(type: TransactionType, cutoff: Long, limit: Int): Flow<List<String>> = flowOf(emptyList())
 
+    val frequent = MutableStateFlow<List<com.example.myapplication.data.model.FrequentCombo>>(emptyList())
+
+    override fun getFrequentCombos(cutoff: Long, limit: Int): Flow<List<com.example.myapplication.data.model.FrequentCombo>> = frequent
+
     val loans = kotlinx.coroutines.flow.MutableStateFlow<List<Transaction>>(emptyList())
 
     override fun getAllLoanTransactions(): Flow<List<Transaction>> = loans

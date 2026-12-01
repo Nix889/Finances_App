@@ -72,6 +72,7 @@ import com.example.myapplication.data.home.WalletCard
 import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.TransactionType
+import com.example.myapplication.domain.QuickPick
 import com.example.myapplication.ui.components.EmptyState
 import com.example.myapplication.ui.components.HeroCardCornerRadius
 import com.example.myapplication.ui.components.IconCornerRadius
@@ -103,6 +104,7 @@ fun HomeScreen(
     onOpenDrawer: () -> Unit,
     onOpenWalletHistory: (walletId: String) -> Unit = {},
     onQuickAdd: (type: String) -> Unit = {},
+    onQuickPick: (QuickPick) -> Unit = {},
     onOpenSavings: () -> Unit = {},
     onOpenCategories: () -> Unit = {},
     onOpenTransactions: () -> Unit = {},
@@ -122,6 +124,7 @@ fun HomeScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val showBudgetConfirmation by viewModel.showBudgetConfirmation.collectAsStateWithLifecycle()
     val monthYear by viewModel.currentMonthYear.collectAsStateWithLifecycle()
+    val quickPicks by viewModel.quickPicks.collectAsStateWithLifecycle()
 
     LaunchedEffect(monthYear) {
         viewModel.checkMonthlyBudgetConfirmation()
@@ -210,6 +213,26 @@ fun HomeScreen(
                         }
                     }
                     if (report.wallets.isNotEmpty()) item { QuickAddRow(onQuickAdd) }
+                    if (report.wallets.isNotEmpty() && quickPicks.isNotEmpty()) {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Frequent", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                QuickPickRow(
+                                    picks = quickPicks,
+                                    categories = report.categories,
+                                    subcategories = report.subcategories,
+                                    wallets = report.wallets.map { it.wallet },
+                                    onPick = onQuickPick,
+                                    onTogglePin = viewModel::togglePin
+                                )
+                                Text(
+                                    "Tap to record one, hold to pin it.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                 }
                 val bottom: LazyListScope.() -> Unit = {
                     if (report.pots.isNotEmpty()) {

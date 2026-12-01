@@ -20,11 +20,11 @@ class AppViewModelFactory(private val c: AppContainer) : ViewModelProvider.Facto
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T = when {
         modelClass.isAssignableFrom(HomeViewModel::class.java) ->
-            HomeViewModel(c.monthSession, c.savingsSession, c.balanceSession, c.repository, c.potActions, c.budgetRollover, c.recurringSession, c.confirmRecurring, c.appScope)
+            HomeViewModel(c.monthSession, c.savingsSession, c.balanceSession, c.repository, c.potActions, c.budgetRollover, c.recurringSession, c.confirmRecurring, c.appScope, quickPicks = c.quickPicks)
         modelClass.isAssignableFrom(RecurringViewModel::class.java) ->
             RecurringViewModel(c.monthSession, c.recurringSession, c.confirmRecurring, c.manageRecurring, c.repository, c.appScope)
         modelClass.isAssignableFrom(TransactionsViewModel::class.java) ->
-            TransactionsViewModel(c.monthSession, c.savingsSession, c.balanceSession, c.recordTransactions, c.potActions, c.repository, c.repository, c.appScope)
+            TransactionsViewModel(c.monthSession, c.savingsSession, c.balanceSession, c.recordTransactions, c.potActions, c.repository, c.repository, c.appScope, c.quickPicks)
         modelClass.isAssignableFrom(WalletsViewModel::class.java) ->
             WalletsViewModel(c.monthSession, c.savingsSession, c.balanceSession, c.repository, c.updateWallet, c.appScope)
         modelClass.isAssignableFrom(CategoriesViewModel::class.java) ->

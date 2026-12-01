@@ -18,6 +18,8 @@ import com.example.myapplication.domain.RecurringSession
 import com.example.myapplication.data.recurring.DueOccurrence
 import com.example.myapplication.domain.MonthSession
 import com.example.myapplication.domain.PotActions
+import com.example.myapplication.domain.QuickPick
+import com.example.myapplication.domain.QuickPicks
 import com.example.myapplication.domain.SavingsSession
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -69,10 +71,20 @@ class HomeViewModel(
     /** Where the report is computed; tests pass a test dispatcher. */
     workDispatcher: CoroutineDispatcher = Dispatchers.Default,
     /** Fires now and then so the report notices that the date changed while the app stayed open; tests pass a single tick. */
-    dateTicks: Flow<Unit> = flow { while (true) { emit(Unit); delay(DATE_CHECK_INTERVAL_MS) } }
+    dateTicks: Flow<Unit> = flow { while (true) { emit(Unit); delay(DATE_CHECK_INTERVAL_MS) } },
+    quickPicks: QuickPicks? = null
 ) : ViewModel() {
 
     val currentMonthYear: StateFlow<String> = month.currentMonthYear
+
+    /** Shortcuts to register a transaction in one tap (pinned first, then the most used). */
+    val quickPicks: StateFlow<List<QuickPick>> = quickPicks?.picks ?: MutableStateFlow(emptyList())
+
+    private val pickStore = quickPicks
+
+    fun togglePin(pick: QuickPick) {
+        pickStore?.togglePin(pick)
+    }
 
     private val savingsSnapshot = combine(savings.pots, savings.entries, savings.potBalances, savings.walletReserved, savings.plannedSavings) { p, e, b, r, planned ->
         SavingsSnapshot(p, e, b, r, planned)
