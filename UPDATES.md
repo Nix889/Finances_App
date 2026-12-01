@@ -27,6 +27,7 @@ For how the app works today see `docs/App_Architecture.md`; closed plans and old
 
 **Not done / limits**
 - 463 unit tests pass and the debug build compiles; the migration test was only compiled and nothing ran on a device. The wallet card now has five icon buttons, which may be tight on a narrow screen.
+- **Spanish / English (not done).** About 600 texts are written directly in the code and have to move to string resources, with a Spanish translation and a language choice in Settings, before the app can follow the phone's language. Until then the interface is in English; dates and numbers already follow the phone's locale.
 
 ---
 
