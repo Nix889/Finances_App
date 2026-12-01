@@ -20,7 +20,7 @@ import com.example.myapplication.data.model.*
         RecurringRule::class,
         RecurringOccurrence::class
     ],
-    version = 17,
+    version = 18,
     exportSchema = true
 )
 @TypeConverters(Converters::class)

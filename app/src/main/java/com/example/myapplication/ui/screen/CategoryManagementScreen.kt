@@ -220,7 +220,6 @@ fun CategoryItem(
     onSetSubcategoryBudget: (String) -> Unit
 ) {
     val color = colorFromHex(category.colorHex)
-    val isPrivacyMode = LocalPrivacyMode.current
     var expanded by remember { mutableStateOf(false) }
 
     Card(
@@ -284,8 +283,9 @@ fun CategoryItem(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    val spentText = if (isPrivacyMode) "••••" else formatCurrency(spent)
-                    val budgetText = if (isPrivacyMode) "••••" else formatCurrency(budget)
+                    // Budgets and what was spent against them stay visible in Privacy Mode.
+                    val spentText = formatCurrency(spent)
+                    val budgetText = formatCurrency(budget)
                     Text("$spentText of $budgetText", style = MaterialTheme.typography.bodySmall)
                     Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
                 }
@@ -323,8 +323,8 @@ fun CategoryItem(
                                 Column {
                                     Text(sub.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                                     if (subBudget > 0) {
-                                        val spentStr = if (isPrivacyMode) "••••" else formatCurrency(subSpent)
-                                        val subBudStr = if (isPrivacyMode) "••••" else formatCurrency(subBudget)
+                                        val spentStr = formatCurrency(subSpent)
+                                        val subBudStr = formatCurrency(subBudget)
                                         Text("$spentStr of $subBudStr", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }

@@ -19,11 +19,13 @@ data class Wallet(
     val initialBalance: Double = 0.0,
     /** A savings wallet can hold saving pots; part of its balance is then "reserved" for them. */
     val isSavings: Boolean = false,
+    /** Hidden from the lists where money is moved; its history stays. Only an empty wallet can be archived. */
+    val archived: Boolean = false,
     @Ignore
     @Json(name = "balance")
     val legacyBalance: Double = 0.0
 ) {
     // Secondary constructor for Room to exclude legacyBalance
-    constructor(id: String, name: String, colorHex: String, iconName: String, creationTimestamp: Long, initialBalance: Double, isSavings: Boolean) :
-        this(id, name, colorHex, iconName, creationTimestamp, initialBalance, isSavings, 0.0)
+    constructor(id: String, name: String, colorHex: String, iconName: String, creationTimestamp: Long, initialBalance: Double, isSavings: Boolean, archived: Boolean) :
+        this(id, name, colorHex, iconName, creationTimestamp, initialBalance, isSavings, archived, 0.0)
 }

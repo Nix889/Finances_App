@@ -50,6 +50,7 @@ class RoomFinanceRepository(
     override suspend fun getSavingPotBalance(potId: String): Double = dao.getSavingPotBalance(potId)
     override suspend fun getSavingPotsForWallet(walletId: String): List<SavingPot> = dao.getSavingPotsForWallet(walletId)
     override suspend fun setWalletSavings(walletId: String, isSavings: Boolean) = dao.setWalletSavings(walletId, isSavings)
+    override suspend fun setWalletArchived(walletId: String, archived: Boolean) = dao.setWalletArchived(walletId, archived)
 
     override fun getRecurringRules(): Flow<List<RecurringRule>> = dao.getRecurringRules()
     override fun getRecurringOccurrences(): Flow<List<RecurringOccurrence>> = dao.getRecurringOccurrences()

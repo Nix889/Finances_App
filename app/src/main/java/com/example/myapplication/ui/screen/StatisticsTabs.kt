@@ -516,7 +516,9 @@ private fun ChangeCell(change: Delta) {
 @Composable
 private fun BudgetInsightCard(insight: BudgetInsight) {
     val privacy = LocalPrivacyMode.current
-    fun money(v: Double) = formatCurrencyOrMask(v, privacy)
+    fun money(v: Double) = formatCurrencyOrMask(v, false)
+    // The real saving depends on income and pots, which Privacy Mode hides.
+    fun hidden(v: Double) = formatCurrencyOrMask(v, privacy)
     val under = insight.difference >= 0.0
     val percent = (insight.differenceShare * 100).roundToInt()
     SectionCard("What this means") {
@@ -528,12 +530,12 @@ private fun BudgetInsightCard(insight: BudgetInsight) {
         }
         Text(headline, color = if (under) IncomeColor else ExpenseColor, fontWeight = FontWeight.SemiBold)
         Text(
-            if (insight.netSaved >= 0.0) "Income minus expenses: ${money(insight.netSaved)} saved."
-            else "You spent ${money(-insight.netSaved)} more than you earned.",
+            if (insight.netSaved >= 0.0) "Income minus expenses: ${hidden(insight.netSaved)} saved."
+            else "You spent ${hidden(-insight.netSaved)} more than you earned.",
             style = MaterialTheme.typography.bodyMedium
         )
         if (insight.reservedInPots != 0.0) {
-            Text("Reserved in saving pots: ${money(insight.reservedInPots)}.", style = MaterialTheme.typography.bodyMedium)
+            Text("Reserved in saving pots: ${hidden(insight.reservedInPots)}.", style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -544,9 +546,9 @@ fun BudgetsTab(
     onOpenPeriodTransactions: (Period, PeriodFilter) -> Unit,
     onNavigateToCategories: () -> Unit
 ) {
-    val privacy = LocalPrivacyMode.current
+    // Budgets, and what was spent against them, stay visible in Privacy Mode.
     val b = report.budgets
-    fun money(v: Double) = formatCurrencyOrMask(v, privacy)
+    fun money(v: Double) = formatCurrencyOrMask(v, false)
 
     LazyColumn(contentPadding = TAB_PADDING, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!b.hasAnyBudget) {

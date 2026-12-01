@@ -19,6 +19,7 @@ import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.model.Wallet
 import com.example.myapplication.LocalPrivacyMode
+import com.example.myapplication.data.settings.LocalAppSettings
 import com.example.myapplication.util.formatCurrency
 import com.example.myapplication.util.formatCurrencyOrMask
 import kotlin.math.abs
@@ -69,12 +70,20 @@ val TransferColor = Color(0xFF2196F3)
 val LoanColor = Color(0xFF9C27B0)
 val NeutralColor = Color.Gray
 
+/**
+ * Whether Privacy Mode hides this transaction's amount: an expense of up to [smallAmountLimit] stays visible, every
+ * other expense and every income, transfer, loan or balance adjustment is hidden.
+ */
+fun hiddenInPrivacyMode(transaction: Transaction, smallAmountLimit: Double): Boolean =
+    transaction.type != TransactionType.EXPENSE || transaction.amount > smallAmountLimit
+
 @Composable
 fun StandardTransactionAmount(
     transaction: Transaction,
     style: TextStyle = MaterialTheme.typography.titleMedium
 ) {
-    val isPrivacyMode = LocalPrivacyMode.current
+    val isPrivacyMode = LocalPrivacyMode.current &&
+        hiddenInPrivacyMode(transaction, LocalAppSettings.current.privacySmallAmount)
     val isPositive = transaction.amount >= 0
     val color = when (transaction.type) {
         TransactionType.INCOME -> IncomeColor

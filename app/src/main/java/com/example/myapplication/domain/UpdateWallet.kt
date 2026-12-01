@@ -65,6 +65,28 @@ class UpdateWallet(
         return shown.atEndOfMonth().atTime(23, 59).atZone(zone).toInstant().toEpochMilli()
     }
 
+    /**
+     * Archives a wallet: it disappears from the places where money is moved and its history stays. Only a wallet
+     * with nothing in it (balance 0 in [current]) and no active pots can be archived.
+     *
+     * @return false (with a message) when it was refused
+     */
+    suspend fun archive(walletId: String, current: MonthlyData): Boolean {
+        if (current.getWalletBalance(walletId).round() != 0.0) {
+            events.post("Move the money out of this wallet first: only an empty wallet can be archived.")
+            return false
+        }
+        if (wallets.getSavingPotsForWallet(walletId).any { !it.archived }) {
+            events.post("This wallet has savings pots. Archive or withdraw them before archiving it.")
+            return false
+        }
+        wallets.setWalletArchived(walletId, true)
+        events.post("Wallet archived. You can bring it back from the Archived list in Wallets.")
+        return true
+    }
+
+    suspend fun unarchive(walletId: String) = wallets.setWalletArchived(walletId, false)
+
     /** Deletes a wallet unless it still hosts active pots. */
     suspend fun delete(walletId: String, alsoDeleteTransactions: Boolean) {
         if (wallets.getSavingPotsForWallet(walletId).any { !it.archived }) {

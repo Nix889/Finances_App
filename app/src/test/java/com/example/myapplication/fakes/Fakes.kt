@@ -153,6 +153,10 @@ class FakeWalletRepository : WalletRepository {
     }
 
     override suspend fun setWalletSavings(walletId: String, isSavings: Boolean) = Unit
+    val archivedCalls = mutableListOf<Pair<String, Boolean>>()
+    override suspend fun setWalletArchived(walletId: String, archived: Boolean) {
+        archivedCalls += walletId to archived
+    }
     override suspend fun getSavingPotsForWallet(walletId: String): List<SavingPot> = potsByWallet[walletId].orEmpty()
 }
 

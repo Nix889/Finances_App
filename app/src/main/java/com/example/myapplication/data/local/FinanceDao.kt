@@ -43,6 +43,9 @@ interface FinanceDao {
     @Update
     suspend fun updateWallet(wallet: Wallet)
 
+    @Query("UPDATE wallets SET archived = :archived WHERE id = :walletId")
+    suspend fun setWalletArchived(walletId: String, archived: Boolean)
+
     @Delete
     suspend fun deleteWallet(wallet: Wallet)
 

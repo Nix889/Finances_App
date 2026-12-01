@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import com.example.myapplication.data.settings.AUTO_LOCK_CHOICES_MINUTES
+import com.example.myapplication.data.settings.PRIVACY_SMALL_AMOUNT_CHOICES
 import com.example.myapplication.data.settings.KeypadAlignment
 import com.example.myapplication.data.settings.KeypadSize
 import com.example.myapplication.data.settings.RailSide
@@ -194,10 +195,20 @@ fun SettingsScreen(
                 }
                 SettingsSwitchRow(
                     title = "Start in Privacy mode",
-                    subtitle = "Amounts are masked each time the app opens (toggle anytime from the menu)",
+                    subtitle = "Hides balances, income, loans and bigger expenses each time the app opens; budgets and small expenses stay visible (toggle anytime from the menu)",
                     checked = settings.privacyOnLaunch,
                     onCheckedChange = { checked -> viewModel.update { it.copy(privacyOnLaunch = checked) } }
                 )
+                Text("In Privacy mode, still show expenses up to", style = MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PRIVACY_SMALL_AMOUNT_CHOICES.forEach { limit ->
+                        FilterChip(
+                            selected = settings.privacySmallAmount == limit,
+                            onClick = { viewModel.update { it.copy(privacySmallAmount = limit) } },
+                            label = { Text(if (limit == 0.0) "None" else com.example.myapplication.util.formatCurrency(limit)) }
+                        )
+                    }
+                }
                 if (lockEnabled) {
                     OutlinedButton(
                         onClick = { onSecurityAction(SecurityAction.CHANGE_PATTERN) },

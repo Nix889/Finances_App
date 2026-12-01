@@ -85,6 +85,7 @@ import com.example.myapplication.ui.viewmodel.HomeUiState
 import com.example.myapplication.ui.viewmodel.HomeViewModel
 import com.example.myapplication.util.CategoryIcons
 import com.example.myapplication.util.colorFromHex
+import com.example.myapplication.util.formatCurrency
 import com.example.myapplication.util.formatCurrencyOrMask
 import kotlin.math.abs
 
@@ -221,7 +222,7 @@ fun HomeScreen(
                                     picks = quickPicks,
                                     categories = report.categories,
                                     subcategories = report.subcategories,
-                                    wallets = report.wallets.map { it.wallet },
+                                    wallets = report.wallets.map { it.wallet }.filter { !it.archived },
                                     onPick = onQuickPick,
                                     onTogglePin = viewModel::togglePin
                                 )
@@ -247,7 +248,7 @@ fun HomeScreen(
                         }
                         item {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                items(report.wallets, key = { it.wallet.id }) { card ->
+                                items(report.wallets.filter { !it.wallet.archived }, key = { it.wallet.id }) { card ->
                                     WalletCarouselCard(card, onClick = onNavigateToWallets, onOpenHistory = { onOpenWalletHistory(card.wallet.id) })
                                 }
                             }
@@ -309,7 +310,9 @@ private fun BackupWarningCard(message: String, onOpenSettings: () -> Unit) {
 @Composable
 private fun HeroCard(hero: Hero, onNavigateToWallets: () -> Unit, onOpenCategories: () -> Unit) {
     val privacy = LocalPrivacyMode.current
+    // What the money in the wallets or earned is stays hidden in Privacy Mode; budgets and spending stay visible.
     fun money(v: Double) = formatCurrencyOrMask(v, privacy)
+    fun budgetMoney(v: Double) = formatCurrency(v)
     val onPrimary = MaterialTheme.colorScheme.onPrimary
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -326,7 +329,7 @@ private fun HeroCard(hero: Hero, onNavigateToWallets: () -> Unit, onOpenCategori
                 is Hero.Daily -> {
                     Text("Safe to spend today", style = MaterialTheme.typography.labelLarge, color = onPrimary.copy(alpha = 0.7f))
                     Text(
-                        money(hero.value.perDay),
+                        budgetMoney(hero.value.perDay),
                         style = MaterialTheme.typography.displayMedium,
                         fontWeight = FontWeight.ExtraBold,
                         color = onPrimary
@@ -334,7 +337,7 @@ private fun HeroCard(hero: Hero, onNavigateToWallets: () -> Unit, onOpenCategori
                     Text(
                         when {
                             hero.value.overspent -> "This month's budget is used up."
-                            else -> "${money(hero.value.remaining)} left of ${money(hero.budget)} · ${hero.value.daysLeft} days to go"
+                            else -> "${budgetMoney(hero.value.remaining)} left of ${budgetMoney(hero.budget)} · ${hero.value.daysLeft} days to go"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = onPrimary
@@ -352,10 +355,10 @@ private fun HeroCard(hero: Hero, onNavigateToWallets: () -> Unit, onOpenCategori
                 }
                 is Hero.MonthSummary -> {
                     Text("Month summary", style = MaterialTheme.typography.labelLarge, color = onPrimary.copy(alpha = 0.7f))
-                    Text("Spent ${money(hero.spent)}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = onPrimary)
+                    Text("Spent ${budgetMoney(hero.spent)}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = onPrimary)
                     Text(
                         listOfNotNull(
-                            hero.budget?.let { "Budget ${money(it)}" },
+                            hero.budget?.let { "Budget ${budgetMoney(it)}" },
                             "Income ${money(hero.income)}",
                             "Net ${money(hero.net)}"
                         ).joinToString(" · "),
@@ -429,10 +432,12 @@ private fun StripTile(label: String, value: String, modifier: Modifier = Modifie
 private fun AlertCard(alert: Alert, onClick: () -> Unit) {
     val privacy = LocalPrivacyMode.current
     fun money(v: Double) = formatCurrencyOrMask(v, privacy)
+    // Budget alerts only talk about spending against a budget, which Privacy Mode leaves visible.
+    fun budgetMoney(v: Double) = formatCurrency(v)
     val (title, detail) = when (alert.kind) {
-        AlertKind.OVER_BUDGET -> "${alert.subject} is over budget" to "Spent ${money(alert.amount)} of ${money(alert.limit ?: 0.0)}"
-        AlertKind.NEAR_BUDGET -> "${alert.subject} is at ${alert.percent}% of its budget" to "Spent ${money(alert.amount)} of ${money(alert.limit ?: 0.0)}"
-        AlertKind.PACE -> "Spending is ahead of pace" to "At this rate you will spend ${money(alert.amount)} against a budget of ${money(alert.limit ?: 0.0)}"
+        AlertKind.OVER_BUDGET -> "${alert.subject} is over budget" to "Spent ${budgetMoney(alert.amount)} of ${budgetMoney(alert.limit ?: 0.0)}"
+        AlertKind.NEAR_BUDGET -> "${alert.subject} is at ${alert.percent}% of its budget" to "Spent ${budgetMoney(alert.amount)} of ${budgetMoney(alert.limit ?: 0.0)}"
+        AlertKind.PACE -> "Spending is ahead of pace" to "At this rate you will spend ${budgetMoney(alert.amount)} against a budget of ${budgetMoney(alert.limit ?: 0.0)}"
         AlertKind.SUGGESTIONS -> "Savings waiting" to "Reserve ${money(alert.amount)} across ${alert.subject} pot(s)"
         AlertKind.GOAL_REACHED -> "${alert.subject} reached its goal" to "${money(alert.amount)} saved"
         AlertKind.GAP -> "Untracked difference in ${alert.subject}" to "${money(alert.amount)} is not explained by your transactions"
@@ -588,8 +593,6 @@ private fun TransactionRow(transaction: Transaction, report: HomeReport) {
 
 @Composable
 fun TransactionItem(transaction: Transaction, categoryName: String, walletName: String, categories: List<Category>) {
-    val isPrivacyMode = LocalPrivacyMode.current
-
     val category = categories.find { it.id == transaction.categoryId }
     val icon = if (category != null) {
         CategoryIcons.getIconByName(category.iconName)
@@ -619,11 +622,7 @@ fun TransactionItem(transaction: Transaction, categoryName: String, walletName: 
             Text(subtext)
         },
         trailingContent = {
-            if (isPrivacyMode) {
-                Text("••••", fontWeight = FontWeight.Bold)
-            } else {
-                StandardTransactionAmount(transaction)
-            }
+            StandardTransactionAmount(transaction)
         },
         leadingContent = {
             Surface(

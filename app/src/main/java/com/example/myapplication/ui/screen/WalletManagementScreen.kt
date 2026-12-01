@@ -90,7 +90,7 @@ fun WalletManagementScreen(
                     EmptyState("No wallets yet. Tap + to add your first wallet.")
                 }
             }
-            items(monthlyData.wallets) { wallet ->
+            items(monthlyData.activeWallets) { wallet ->
                 WalletItem(
                     wallet = wallet,
                     currentBalance = monthlyData.getWalletBalance(wallet.id),
@@ -105,8 +105,46 @@ fun WalletManagementScreen(
                     },
                     gapAmount = gapByWallet[wallet.id],
                     onOpenHistory = { onOpenHistory(wallet.id) },
-                    onViewTransactions = { viewingTransactionsWalletId = wallet.id }
+                    onViewTransactions = { viewingTransactionsWalletId = wallet.id },
+                    onArchive = { viewModel.archiveWallet(wallet.id) }
                 )
+            }
+            val archivedWallets = monthlyData.wallets.filter { it.archived }
+            if (archivedWallets.isNotEmpty()) {
+                item {
+                    Text(
+                        "Archived",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+                items(archivedWallets) { wallet ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth().clickable { viewingTransactionsWalletId = wallet.id },
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(wallet.name, fontWeight = FontWeight.Medium)
+                                Text("History kept; hidden from new transactions", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            IconButton(onClick = { viewModel.unarchiveWallet(wallet.id) }) {
+                                Icon(Icons.Default.Unarchive, contentDescription = "Bring ${wallet.name} back")
+                            }
+                            IconButton(onClick = {
+                                scope.launch {
+                                    deletingWalletTxCount = viewModel.getWalletTransactionCount(wallet.id)
+                                    deletingWallet = wallet
+                                }
+                            }) { Icon(Icons.Default.Delete, contentDescription = "Delete ${wallet.name}") }
+                        }
+                    }
+                }
             }
         }
 
@@ -114,7 +152,8 @@ fun WalletManagementScreen(
             ConfirmDeleteDialog(
                 title = "Delete ${wallet.name}?",
                 message = if (deletingWalletTxCount > 0) {
-                    "This wallet has $deletingWalletTxCount transaction(s). Deleting it will also permanently delete those transactions. This cannot be undone."
+                    "This wallet has $deletingWalletTxCount transaction(s). Deleting it will also permanently delete those transactions, including transfers and loans, which changes other wallets' balances and debts. " +
+                        "To keep the history, archive it instead (it must be empty). This cannot be undone."
                 } else {
                     "This will permanently delete this wallet. This cannot be undone."
                 },
@@ -172,7 +211,9 @@ fun WalletItem(
     onViewTransactions: () -> Unit,
     /** Sum of the wallet's unsettled untracked differences, null when there are none. */
     gapAmount: Double? = null,
-    onOpenHistory: () -> Unit = {}
+    onOpenHistory: () -> Unit = {},
+    /** Hides the wallet keeping its history; null hides the button. */
+    onArchive: (() -> Unit)? = null
 ) {
     val color = colorFromHex(wallet.colorHex, MaterialTheme.colorScheme.primary)
     val isPrivacyMode = LocalPrivacyMode.current
@@ -249,6 +290,9 @@ fun WalletItem(
                 IconButton(onClick = onOpenHistory) { Icon(Icons.Default.History, contentDescription = "Balance history") }
                 IconButton(onClick = onViewTransactions) { Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Transactions") }
                 IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, contentDescription = "Edit") }
+                if (onArchive != null) {
+                    IconButton(onClick = onArchive) { Icon(Icons.Default.Archive, contentDescription = "Archive") }
+                }
                 IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "Delete") }
             }
         }

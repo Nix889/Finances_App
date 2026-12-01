@@ -44,6 +44,15 @@ class WalletsViewModel(
 
     suspend fun getWalletTransactionCount(walletId: String): Int = walletRepository.getWalletTransactionCount(walletId)
 
+    /** Hides an empty wallet, keeping its history (see [UpdateWallet.archive]). */
+    fun archiveWallet(walletId: String) {
+        appScope.launch { updateWalletUseCase.archive(walletId, month.monthlyData.value) }
+    }
+
+    fun unarchiveWallet(walletId: String) {
+        appScope.launch { updateWalletUseCase.unarchive(walletId) }
+    }
+
     fun deleteWallet(walletId: String, alsoDeleteTransactions: Boolean) {
         appScope.launch { updateWalletUseCase.delete(walletId, alsoDeleteTransactions) }
     }

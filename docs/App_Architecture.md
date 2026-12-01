@@ -23,7 +23,7 @@ Unlike a simple list of transactions, this app organizes data **by month**.
 
 > [!IMPORTANT]
 > Editing or deleting a transaction needs no re-sync: only the transaction changes. A later checkpoint pins every balance after it, so entering older history never moves today's balance; if a later checkpoint disagrees with what the history explains, the difference is an *untracked difference* (gap), exposed as `MonthlyData.walletGaps` (UI planned) instead of being hidden.
-### Data entities (Room schema v17)
+### Data entities (Room schema v18)
 `Wallet`, `WalletMonthlyConfig`, `Transaction`, `Category`, `Subcategory` (FK to Category, cascade delete), `Person`, `CategoryBudget`, `SubcategoryBudget`, `SavingPot`, `SavingEntry` (FK to pot, cascade delete), `RecurringRule`, `RecurringOccurrence`.
 
 - **Transfers** keep their source in `walletId` and their destination in `Transaction.toWalletId` (null for every other type); `categoryId` is `""` for transfers and loans. Before schema v13 the destination lived in `categoryId`; migration 12->13 moved it. Never read a transfer destination from `categoryId`.
@@ -32,7 +32,7 @@ Unlike a simple list of transactions, this app organizes data **by month**.
 - **Budgets are per month and per subcategory**: a category's budget is the sum of its subcategories' (the "General" one stands for the category itself); amounts are typed with the calculator keypad (`BudgetAmountDialog`). `category_budgets` is a dead table since schema v17 (kept empty; `MIGRATION_16_17` and `BackupBundle.withCategoryBudgetsFolded` move old category budgets to General), and percentage budgets were dropped. Planned savings come from the pots' monthly rules, not from budget rows. A new month starts without budgets: while it is the real current month and not handled, Home offers last month's budgets in a list (`BudgetRolloverDialog`: keep, change or drop each) through `BudgetRollover.offer/confirm`; nothing is offered when the month already has budgets or the previous one had none. The Budgets tab of Statistics shows an insight (`BudgetInsight`): what was left of the budget or overspent, the real saving (income minus expenses) and what went into pots.
 - **Savings** are saving pots on savings wallets (section 7).
 - **Writes are targeted**: ViewModel mutators call single-entity repository/DAO methods inside `db.withTransaction`. Do not reintroduce the old "snapshot -> wipe month -> reinsert" pattern (it caused lost updates).
-- **Migrations**: explicit `Migration`s 4->5 ... 16->17 in `Migrations.kt` (`ALL_MIGRATIONS`); schema JSONs live in `app/schemas/`. `fallbackToDestructiveMigration()` is not used.
+- **Migrations**: explicit `Migration`s 4->5 ... 17->18 in `Migrations.kt` (`ALL_MIGRATIONS`); schema JSONs live in `app/schemas/`. `fallbackToDestructiveMigration()` is not used.
 - **`reconcileGeneralSubcategories()`** runs once when `MonthSession` is created, to keep the default "General" subcategories consistent.
 
 ---
@@ -59,7 +59,8 @@ Analysis-only (budgets are edited in Categories). `StatisticsViewModel` keeps th
 
 ## 4. Key Logic Concepts
 - **Rounding**: All financial calculations MUST use the `.round()` extension (found in `Money.kt`). This prevents floating-point errors (e.g., getting `10.0000000004` instead of `10.00`).
-- **Privacy Mode**: Controlled via `LocalPrivacyMode`. When enabled, it masks amounts (e.g., `$1,200` becomes `••••`) in the UI, but doesn't change the underlying data.
+- **Privacy Mode**: Controlled via `LocalPrivacyMode`. When enabled it masks wallet and pot balances, net worth, income, loans, transfers, adjustments and every expense above the limit chosen in Settings (default 50, `AppSettings.privacySmallAmount`, rule in `hiddenInPrivacyMode`); budgets, what was spent against them and small expenses stay visible. It doesn't change the underlying data.
+- **Archived wallets** (`Wallet.archived`, schema v18): only an empty wallet without active pots can be archived (`UpdateWallet.archive`). It leaves the wallet pickers, the Home carousel and the shortcuts (`MonthlyData.activeWallets`), keeps its history and statistics, and is listed under "Archived" in Wallets, where it can be brought back or deleted.
 - **Math input**: the transaction keypad (`ui/components/NumericKeypad.kt`) accepts expressions (`+ - * /`) evaluated by `util/MathEvaluator.kt`; a malformed expression falls back to the plain number or 0.
 - **Security Flag**: The app uses `FLAG_SECURE` in `MainActivity`, which prevents the Android system from taking screenshots or showing the app's content in the "Recents" screen.
 

@@ -43,6 +43,9 @@ data class MonthlyData(
 
     fun getWalletBalance(walletId: String): Double = walletBalances[walletId] ?: 0.0
 
+    /** The wallets money can be moved in and out of; archived ones only keep their history. */
+    val activeWallets: List<Wallet> get() = wallets.filter { !it.archived }
+
     /**
      * Category Total Budget = Sum of all subcategory budgets under this category (including General).
      */

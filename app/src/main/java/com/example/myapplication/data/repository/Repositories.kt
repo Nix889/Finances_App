@@ -57,6 +57,7 @@ interface WalletRepository {
     suspend fun getWalletTransactionCount(walletId: String): Int
     suspend fun deleteWallet(walletId: String, alsoDeleteTransactions: Boolean)
     suspend fun setWalletSavings(walletId: String, isSavings: Boolean)
+    suspend fun setWalletArchived(walletId: String, archived: Boolean)
     suspend fun getSavingPotsForWallet(walletId: String): List<SavingPot>
 
     /** Every wallet's balance checkpoints and monthly nets, for the balance-history screens (re-emits on any change). */

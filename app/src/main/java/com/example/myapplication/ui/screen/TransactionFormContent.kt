@@ -219,11 +219,15 @@ fun TransactionFormContent(
 
     // Initialize defaults
     LaunchedEffect(monthlyData.wallets) {
-        // Also covers a remembered default wallet that has since been deleted.
-        if (monthlyData.wallets.isNotEmpty() && monthlyData.wallets.none { it.id == draft.walletId }) {
-            draft.walletId = monthlyData.wallets.first().id
+        // Also covers a remembered default wallet that has since been deleted or archived (an edit keeps its own).
+        val current = monthlyData.wallets.find { it.id == draft.walletId }
+        val unusable = current == null || (current.archived && original == null)
+        if (unusable && monthlyData.activeWallets.isNotEmpty()) {
+            draft.walletId = monthlyData.activeWallets.first().id
         }
     }
+    // Archived wallets are not offered, except the one this transaction already uses.
+    val selectableWallets = monthlyData.wallets.filter { !it.archived || it.id == draft.walletId || it.id == draft.toWalletId }
 
     LaunchedEffect(monthlyData.categories, draft.type) {
         val filtered = monthlyData.categories.filter { it.type == draft.type }
@@ -369,10 +373,10 @@ fun TransactionFormContent(
             // 2. Category / person / wallet selection
             if (draft.type == TransactionType.TRANSFER) {
                 Text("From Wallet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                WalletSelectorRow(monthlyData, monthlyData.wallets, draft.walletId) { draft.walletId = it }
+                WalletSelectorRow(monthlyData, selectableWallets, draft.walletId) { draft.walletId = it }
 
                 Text("To Wallet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                WalletSelectorRow(monthlyData, monthlyData.wallets.filter { it.id != draft.walletId }, draft.toWalletId) { draft.toWalletId = it }
+                WalletSelectorRow(monthlyData, selectableWallets.filter { it.id != draft.walletId }, draft.toWalletId) { draft.toWalletId = it }
 
                 TransferPreview(draft, monthlyData, original)
             } else if (draft.type == TransactionType.LOAN_GIVEN || draft.type == TransactionType.LOAN_TAKEN) {
@@ -397,7 +401,7 @@ fun TransactionFormContent(
                 }
 
                 Text("Select Wallet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                WalletSelectorRow(monthlyData, monthlyData.wallets, draft.walletId) { draft.walletId = it }
+                WalletSelectorRow(monthlyData, selectableWallets, draft.walletId) { draft.walletId = it }
             } else {
                 // One tap for the combinations used most (category, subcategory and wallet together).
                 if (original == null) {
@@ -408,7 +412,7 @@ fun TransactionFormContent(
                             picks = shortcuts,
                             categories = monthlyData.categories,
                             subcategories = monthlyData.subcategories,
-                            wallets = monthlyData.wallets,
+                            wallets = monthlyData.activeWallets,
                             onPick = { pick ->
                                 draft.categoryId = pick.categoryId
                                 draft.subCategoryId = pick.subCategoryId
@@ -466,7 +470,7 @@ fun TransactionFormContent(
                 }
 
                 Text("Select Wallet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                WalletSelectorRow(monthlyData, monthlyData.wallets, draft.walletId) { draft.walletId = it }
+                WalletSelectorRow(monthlyData, selectableWallets, draft.walletId) { draft.walletId = it }
             }
 
             // 2b. Saving pots: reserve a deposit for a pot, or say which pot a withdrawal comes from

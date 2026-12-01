@@ -17,6 +17,19 @@ For how the app works today see `docs/App_Architecture.md`; closed plans and old
 
 ---
 
+## 2026-12-01 - Archived wallets and a smarter Privacy Mode
+
+**Database v18** ("Archive wallets")
+- A wallet can be archived instead of deleted: only when it is empty (balance 0) and has no active pots. It leaves the wallet pickers, the Home carousel and the shortcuts but keeps its history; the Wallets screen has an "Archived" list to bring it back or delete it for good. The delete warning now says that transfers and loans of the wallet go too, changing other balances and debts.
+
+**Privacy Mode**
+- It hides wallet and pot balances, net worth, income, loans, transfers and adjustments, and every expense above a limit (default 50, choosable in Settings). Budgets, what was spent against them (Home, Categories, Statistics > Budgets) and small expenses stay visible.
+
+**Not done / limits**
+- 463 unit tests pass and the debug build compiles; the migration test was only compiled and nothing ran on a device. The wallet card now has five icon buttons, which may be tight on a narrow screen.
+
+---
+
 ## 2026-12-01 - Subcategory comparison
 
 New **Compare** tab in Statistics: every category and subcategory's spending for the last 6 months side by side (up to the month on screen, whatever the period chosen), with the last month against the one before in the error or good colour. Names stay in place while the months scroll sideways; a category folds, and tapping a subcategory opens its transactions of the last month. Spending without a subcategory is shown as General.

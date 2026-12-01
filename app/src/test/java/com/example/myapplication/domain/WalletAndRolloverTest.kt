@@ -110,6 +110,40 @@ class UpdateWalletTest {
     }
 
     @Test
+    fun `an empty wallet can be archived and brought back`() = runTest {
+        val s = Setup(backgroundScope)
+        val w = wallet()
+        assertTrue(s.useCase.archive("w1", data(w, 0.0)))
+        s.useCase.unarchive("w1")
+        assertEquals(listOf("w1" to true, "w1" to false), s.wallets.archivedCalls)
+    }
+
+    @Test
+    fun `a wallet holding money cannot be archived`() = runTest {
+        val s = Setup(backgroundScope)
+        val w = wallet()
+        assertFalse(s.useCase.archive("w1", data(w, 25.0)))
+        assertTrue(s.wallets.archivedCalls.isEmpty())
+        assertEquals(1, s.log.messages.size)
+    }
+
+    @Test
+    fun `a wallet with active pots cannot be archived`() = runTest {
+        val s = Setup(backgroundScope)
+        val w = wallet(savings = true)
+        s.wallets.potsByWallet["w1"] = listOf(SavingPot(id = "p", name = "Trip", walletId = "w1"))
+        assertFalse(s.useCase.archive("w1", data(w, 0.0)))
+        assertTrue(s.wallets.archivedCalls.isEmpty())
+    }
+
+    @Test
+    fun `archived wallets are left out of the active ones`() {
+        val w = wallet()
+        val data = data(w, 0.0).copy(wallets = listOf(w, wallet("w2").copy(archived = true)))
+        assertEquals(listOf("w1"), data.activeWallets.map { it.id })
+    }
+
+    @Test
     fun `delete is refused while pots are active`() = runTest {
         val s = Setup(backgroundScope)
         s.wallets.potsByWallet["w1"] = listOf(SavingPot(id = "p", name = "Trip", walletId = "w1"))

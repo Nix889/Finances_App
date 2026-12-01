@@ -31,6 +31,7 @@ class SettingsRepository(context: Context) {
             autoLockMinutes = prefs.getInt(KEY_AUTO_LOCK, d.autoLockMinutes),
             biometricEnabled = prefs.getBoolean(KEY_BIOMETRIC, d.biometricEnabled),
             privacyOnLaunch = prefs.getBoolean(KEY_PRIVACY_LAUNCH, d.privacyOnLaunch),
+            privacySmallAmount = prefs.getFloat(KEY_PRIVACY_SMALL, d.privacySmallAmount.toFloat()).toDouble(),
             themeMode = enumOf(KEY_THEME, d.themeMode),
             dynamicColor = prefs.getBoolean(KEY_DYNAMIC, d.dynamicColor),
             currencyCode = prefs.getString(KEY_CURRENCY, d.currencyCode) ?: d.currencyCode
@@ -46,6 +47,7 @@ class SettingsRepository(context: Context) {
             .putInt(KEY_AUTO_LOCK, s.autoLockMinutes)
             .putBoolean(KEY_BIOMETRIC, s.biometricEnabled)
             .putBoolean(KEY_PRIVACY_LAUNCH, s.privacyOnLaunch)
+            .putFloat(KEY_PRIVACY_SMALL, s.privacySmallAmount.toFloat())
             .putString(KEY_THEME, s.themeMode.name)
             .putBoolean(KEY_DYNAMIC, s.dynamicColor)
             .putString(KEY_CURRENCY, s.currencyCode)
@@ -64,6 +66,7 @@ class SettingsRepository(context: Context) {
         const val KEY_AUTO_LOCK = "auto_lock_minutes"
         const val KEY_BIOMETRIC = "biometric_enabled"
         const val KEY_PRIVACY_LAUNCH = "privacy_on_launch"
+        const val KEY_PRIVACY_SMALL = "privacy_small_amount"
         const val KEY_THEME = "theme_mode"
         const val KEY_DYNAMIC = "dynamic_color"
         const val KEY_CURRENCY = "currency_code"

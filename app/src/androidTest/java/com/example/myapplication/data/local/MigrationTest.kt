@@ -164,6 +164,18 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate17To18_addsTheArchivedFlagOffForEveryWallet() {
+        helper.createDatabase(dbName, 17).apply {
+            execSQL("INSERT INTO wallets (id, name, colorHex, iconName, creationTimestamp, initialBalance, isSavings) VALUES ('A', 'A', '#fff', 'Wallet', 0, 0.0, 0)")
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(dbName, 18, true, MIGRATION_17_18)
+
+        db.query("SELECT archived FROM wallets WHERE id = 'A'").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+    }
+
+    @Test
     fun migrate14To15_addsEmptyRecurringTablesAndKeepsExistingData() {
         helper.createDatabase(dbName, 14).apply {
             execSQL("INSERT INTO wallets (id, name, colorHex, iconName, creationTimestamp, initialBalance, isSavings) VALUES ('A', 'A', '#fff', 'Wallet', 0, 0.0, 0)")
