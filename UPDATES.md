@@ -17,6 +17,40 @@ For how the app works today see `docs/App_Architecture.md`; closed plans and old
 
 ---
 
+## 2026-12-01 - Automatic backups
+
+There was only manual export, so losing the phone or the data meant losing everything.
+
+**Backups** ("Add automatic backups")
+- When the app is left after a change, a full backup is written to the app's storage and to a folder the user chooses (Settings > Backups). Each copy is read back to check it; one copy per day is kept for 5 days, and a much larger older copy is kept while recent ones are less than half its size. Empty data is never backed up.
+- Settings lists every copy (app, folder, saved before a restore or erase) for restoring; the setup wizard offers "Restore from a backup". Home warns when there is no folder or the last copy failed.
+- `BackupBundle` has a generated Moshi adapter, so backups keep their JSON keys in minified builds. An empty backup is refused, and an empty database no longer rotates out safety copies.
+
+**Not done / limits**
+- 416 unit tests pass and the release build compiles; the folder picker, saving on exit and restoring from the list were not run on a device.
+- Copies are not encrypted. Data changed after the last time the app was left is not copied until the next exit.
+
+---
+
+## 2026-12-01 - App lock rework
+
+A forgotten pattern, or a very long wait after a reboot, could end with all data erased from the lock screen.
+
+**App lock** ("Rework the app lock")
+- "Forgot pattern?" asks for a recovery password and sets a new pattern; nothing is erased from the lock screen. Existing installs create the password after the next unlock.
+- The wait after wrong attempts (30 s to 5 min) restarts on reboot instead of stretching to days, no longer overflows, and strokes shorter than 4 dots do not count.
+- A new pattern is drawn twice. Biometrics give way to the pattern after 3 days without using it. The lock is optional.
+- Locking keeps the screen stack and unsaved drafts; rotating no longer locks; a file picker visit gets 2 minutes.
+- "Erase all data" moved to Settings: verification, typing `ERASE` and a safety copy first. It also removes the legacy JSON files.
+
+**Build**
+- Android Gradle Plugin 9.4.1 -> 9.5.3.
+
+**Not done / limits**
+- 401 unit tests and the debug build pass; instrumented tests were not run. On-device results (state kept after locking, file pickers, wait after reboot) are not recorded.
+
+---
+
 ## 2026-10-05 - Stabilisation after the first device test
 
 The build installed on the phone crashed in Settings, the transaction form, both exports and when the statistics period was stepped quickly. All of it was traced from `adb logcat` and fixed; the user confirmed everything works on the phone.
