@@ -34,14 +34,6 @@ enum class LockSecret(val prefix: String, val hashKey: String, val saltKey: Stri
 
 data class LockStatus(val enabled: Boolean, val hasPattern: Boolean, val hasPassword: Boolean)
 
-/** String key-value storage for the lock; backed by SharedPreferences in the app. */
-interface LockStore {
-    fun read(key: String): String?
-
-    /** Writes every entry at once; a null value removes the key. */
-    fun write(values: Map<String, String?>)
-}
-
 /**
  * All the rules of the app lock: credentials, wait after wrong attempts, the periodic pattern reminder
  * and re-locking after the app was in the background. No Android dependencies, so it is unit tested.
@@ -51,7 +43,7 @@ interface LockStore {
  * @param bootCount changes on every reboot, which tells whether a stored [elapsed] value is still comparable
  */
 class LockManager(
-    private val store: LockStore,
+    private val store: KeyValueStore,
     private val elapsed: () -> Long,
     private val wall: () -> Long,
     private val bootCount: () -> Int

@@ -323,8 +323,8 @@ private fun EraseDataScreen(onErase: suspend () -> Boolean, onCancel: () -> Unit
     SecurityForm("Erase all data") {
         Text(
             "This permanently erases every wallet, transaction, budget and your lock on this device. " +
-                "A safety copy is saved in the app's private storage first, but it is lost if you uninstall " +
-                "the app or clear its storage. Export a backup from Settings if you want to keep your data.",
+                "A safety copy is saved first and your backups are kept. Copies inside the app are lost if you " +
+                "uninstall it or clear its storage; the ones in your backup folder are not.",
             textAlign = TextAlign.Center
         )
         OutlinedTextField(

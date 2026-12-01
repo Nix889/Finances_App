@@ -106,7 +106,10 @@ fun HomeScreen(
     onOpenSavings: () -> Unit = {},
     onOpenCategories: () -> Unit = {},
     onOpenTransactions: () -> Unit = {},
-    onOpenRecurring: () -> Unit = {}
+    onOpenRecurring: () -> Unit = {},
+    /** Something to tell the user about backups, shown until it is solved. */
+    backupWarning: String? = null,
+    onOpenSettings: () -> Unit = {}
 ) {
     var adjusting by remember { mutableStateOf<DueOccurrence?>(null) }
     adjusting?.let { occurrence ->
@@ -170,6 +173,9 @@ fun HomeScreen(
                         )
                     }
                     item { HeroCard(report.hero, onNavigateToWallets, onOpenCategories) }
+                    if (backupWarning != null && report.wallets.isNotEmpty()) {
+                        item { BackupWarningCard(backupWarning, onOpenSettings) }
+                    }
                     if (report.wallets.isNotEmpty()) item { StripRow(report) }
                     if (report.due.isNotEmpty()) {
                         item {
@@ -257,6 +263,21 @@ fun HomeScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun BackupWarningCard(message: String, onOpenSettings: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenSettings),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+    ) {
+        Text(
+            message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.padding(16.dp)
+        )
     }
 }
 

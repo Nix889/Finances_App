@@ -241,10 +241,13 @@ fun SettingsScreen(
                 )
             }
 
+            // --------------------------------------------------------------------- Backups
+            BackupSection(backupViewModel, onRestore = { pendingRestoreText = it })
+
             // ------------------------------------------------------------------------ Data
             SettingsSection("Data") {
                 Text(
-                    "Backups contain all your data and are not encrypted - store them somewhere safe.",
+                    "Exported files contain all your data and are not encrypted - store them somewhere safe.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -323,8 +326,8 @@ fun SettingsScreen(
     pendingRestoreText?.let { text ->
         AlertDialog(
             onDismissRequest = { pendingRestoreText = null },
-            title = { Text("Restore from file?") },
-            text = { Text("This REPLACES all current data with the file's. A copy of your current data is saved in the app's storage first.") },
+            title = { Text("Restore this backup?") },
+            text = { Text("This REPLACES all current data with the backup's. A copy of your current data is saved in the app's storage first.") },
             confirmButton = {
                 TextButton(onClick = {
                     pendingRestoreText = null

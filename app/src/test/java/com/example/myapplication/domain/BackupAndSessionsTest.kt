@@ -40,6 +40,30 @@ class BackupServiceTest {
         type = TransactionType.EXPENSE, monthYear = month
     )
 
+    private fun repositoryWithData() = FakeBackupRepository().apply {
+        bundle = bundle.copy(transactions = listOf(expense("current", "2026-01")))
+    }
+
+    @Test
+    fun `an empty backup is refused and nothing is touched`() = runTest {
+        val repo = repositoryWithData()
+        val saved = mutableListOf<String>()
+        val outcome = service(repo, testScheduler) { saved += it }.restore("{\"backupVersion\":6}")
+        assertEquals(RestoreOutcome(false, "This backup is empty; your existing data was not changed."), outcome)
+        assertTrue(saved.isEmpty())
+        assertNull(repo.restored)
+    }
+
+    @Test
+    fun `restoring over no data keeps no safety copy`() = runTest {
+        val repo = FakeBackupRepository()
+        val saved = mutableListOf<String>()
+        val incoming = BackupCodec.toJson(BackupBundle(transactions = listOf(expense("new", "2026-02"))))
+        val outcome = service(repo, testScheduler) { saved += it }.restore(incoming)
+        assertTrue(outcome.restored)
+        assertTrue(saved.isEmpty())
+    }
+
     @Test
     fun `backup json round trips through restore`() = runTest {
         val repo = FakeBackupRepository().apply { bundle = bundle.copy(transactions = listOf(expense("a", "2026-01"))) }
@@ -61,7 +85,7 @@ class BackupServiceTest {
 
     @Test
     fun `a failing restore reports it and logs`() = runTest {
-        val repo = FakeBackupRepository().apply { restoreFails = true }
+        val repo = repositoryWithData().apply { restoreFails = true }
         val errors = mutableListOf<String>()
         val message = service(repo, testScheduler, errors).restoreFromText(BackupCodec.toJson(repo.bundle))
         assertEquals("Restore failed; your existing data was not changed.", message)
@@ -104,7 +128,7 @@ class BackupServiceTest {
 
     @Test
     fun `nothing is restored when the safety copy cannot be written`() = runTest {
-        val repo = FakeBackupRepository()
+        val repo = repositoryWithData()
         val errors = mutableListOf<String>()
         val svc = service(repo, testScheduler, errors) { throw java.io.IOException("disk full") }
         val message = svc.restoreFromText(BackupCodec.toJson(repo.bundle))

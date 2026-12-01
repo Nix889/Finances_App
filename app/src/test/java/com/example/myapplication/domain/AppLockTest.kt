@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private class MapLockStore : LockStore {
+internal class MapStore : KeyValueStore {
     val values = mutableMapOf<String, String>()
     override fun read(key: String): String? = values[key]
     override fun write(values: Map<String, String?>) {
@@ -22,7 +22,7 @@ class AppLockTest {
     private var elapsed = 1_000_000L
     private var wall = 1_700_000_000_000L
     private var boot = 1
-    private val store = MapLockStore()
+    private val store = MapStore()
     private val lock = LockManager(store, { elapsed }, { wall }, { boot })
 
     private fun configured() {

@@ -40,7 +40,7 @@ import com.example.myapplication.app.FinanceApp
 import com.example.myapplication.data.stats.PeriodFilter
 import com.example.myapplication.data.stats.parsePeriodToken
 import com.example.myapplication.data.stats.toToken
-import com.example.myapplication.ui.viewmodel.SavingsViewModel
+import com.example.myapplication.ui.viewmodel.BackupViewModel
 import com.example.myapplication.ui.viewmodel.StatisticsTab
 import com.example.myapplication.domain.AppEvents
 import com.example.myapplication.domain.LockManager
@@ -142,7 +142,8 @@ class MainActivity : FragmentActivity() {
                 } else if (!isSetupComplete.value) {
                     SetupWizardScreen(
                         viewModel = viewModel(factory = viewModelFactory),
-                        onSetupComplete = { isSetupComplete.value = true }
+                        onSetupComplete = { isSetupComplete.value = true },
+                        backupViewModel = viewModel(factory = viewModelFactory)
                     )
                 } else if (action != null) {
                     SecurityFlowScreen(
@@ -189,7 +190,10 @@ class MainActivity : FragmentActivity() {
         super.onStop()
         val forPicker = screenLockGuard.consumeStop()
         // A rotation stops the activity too, but the user never left the app.
-        if (isUnlocked && !isChangingConfigurations) lockManager.recordBackground(forPicker)
+        if (isChangingConfigurations) return
+        if (isUnlocked) lockManager.recordBackground(forPicker)
+        val container = (application as FinanceApp).container
+        container.appScope.launch { container.autoBackup?.run() }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -292,6 +296,8 @@ fun MainApp(
                 startDestination = Screen.Home.route
             ) {
                 composable(Screen.Home.route) {
+                    val backups: BackupViewModel = viewModel(factory = viewModelFactory)
+                    val backupStatus by backups.backupStatus.collectAsStateWithLifecycle()
                     HomeScreen(
                         viewModel = viewModel(factory = viewModelFactory),
                         onNavigateToWallets = { navController.navigateSingleTop(Screen.WalletManagement.route) },
@@ -304,7 +310,9 @@ fun MainApp(
                         onOpenCategories = { navController.navigateSingleTop(Screen.CategoryManagement.route) },
                         onOpenTransactions = { navController.navigateSingleTop(Screen.TransactionList.route) },
                         onOpenRecurring = { navController.navigateSingleTop(Screen.Recurring.route) },
-                        onOpenDrawer = { scope.launch { drawerState.open() } }
+                        onOpenDrawer = { scope.launch { drawerState.open() } },
+                        backupWarning = backupStatus.warning,
+                        onOpenSettings = { navController.navigateTopLevel(Screen.Settings.route) }
                     )
                 }
                 composable(

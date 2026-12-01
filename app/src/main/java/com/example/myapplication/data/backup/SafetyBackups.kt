@@ -10,7 +10,7 @@ import java.io.File
 class SafetyBackups(
     private val dir: File,
     private val keep: Int = DEFAULT_KEEP,
-    private val prefix: String = "before-restore-",
+    private val prefix: String = BEFORE_RESTORE,
     private val now: () -> Long = System::currentTimeMillis
 ) {
 
@@ -29,7 +29,9 @@ class SafetyBackups(
         .orEmpty()
         .sortedByDescending { it.name.removePrefix(prefix).removeSuffix(".json").toLongOrNull() ?: 0L }
 
-    private companion object {
-        const val DEFAULT_KEEP = 3
+    companion object {
+        const val BEFORE_RESTORE = "before-restore-"
+        const val BEFORE_ERASE = "before-reset-"
+        private const val DEFAULT_KEEP = 3
     }
 }

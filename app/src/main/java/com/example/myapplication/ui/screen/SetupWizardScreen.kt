@@ -1,6 +1,8 @@
 package com.example.myapplication.ui.screen
 
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,15 +28,22 @@ import com.example.myapplication.util.parseAmountOrNull
 import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.model.Wallet
+import com.example.myapplication.ui.viewmodel.BackupViewModel
 import com.example.myapplication.ui.viewmodel.WalletsViewModel
 import com.example.myapplication.util.CategoryIcons
+import com.example.myapplication.util.screenLockGuard
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val TOTAL_STEPS = 2
 
 @Composable
 fun SetupWizardScreen(
     viewModel: WalletsViewModel,
-    onSetupComplete: () -> Unit
+    onSetupComplete: () -> Unit,
+    /** When given, the first step offers to restore a backup instead of starting from nothing. */
+    backupViewModel: BackupViewModel? = null
 ) {
     // Note: currentStep survives process death; initialWallets/selectedCategories don't
     // (Wallet/Category aren't Saveable types) - acceptable for this short, one-time,
@@ -90,6 +99,16 @@ fun SetupWizardScreen(
         }
 
         Spacer(modifier = Modifier.height(32.dp))
+
+        if (currentStep == 1 && backupViewModel != null) {
+            RestoreOnSetup(
+                backupViewModel = backupViewModel,
+                onRestored = {
+                    prefs.edit().putBoolean("is_setup_complete", true).apply()
+                    onSetupComplete()
+                }
+            )
+        }
 
         Box(modifier = Modifier.weight(1f)) {
             when (currentStep) {
@@ -151,6 +170,59 @@ fun SetupWizardScreen(
                 }
             }
         }
+    }
+}
+
+/** "Restore from a backup": a copy kept on the device or any backup file. */
+@Composable
+private fun RestoreOnSetup(backupViewModel: BackupViewModel, onRestored: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showCopies by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun restore(read: suspend () -> String?) {
+        busy = true
+        error = null
+        scope.launch {
+            val text = read()
+            val outcome = text?.let { backupViewModel.restore(it) }
+            busy = false
+            if (outcome?.restored == true) onRestored() else error = outcome?.message ?: "Could not read that file."
+        }
+    }
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) restore {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+                }.getOrNull()
+            }
+        }
+    }
+
+    OutlinedButton(onClick = { showCopies = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+        Text(if (busy) "Restoring..." else "Restore from a backup")
+    }
+    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    Spacer(Modifier.height(16.dp))
+
+    if (showCopies) {
+        BackupCopiesDialog(
+            backupViewModel = backupViewModel,
+            onPick = { copy ->
+                showCopies = false
+                restore { backupViewModel.readCopy(copy) }
+            },
+            onDismiss = { showCopies = false },
+            onChooseFile = {
+                showCopies = false
+                screenLockGuard.armForSystemPicker()
+                filePicker.launch(arrayOf("*/*"))
+            }
+        )
     }
 }
 

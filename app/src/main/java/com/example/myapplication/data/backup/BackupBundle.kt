@@ -13,6 +13,7 @@ import com.example.myapplication.data.model.SubcategoryBudget
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.Wallet
 import com.example.myapplication.data.model.WalletMonthlyConfig
+import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import java.time.Instant
@@ -25,7 +26,10 @@ const val BACKUP_FORMAT_VERSION = 6
 /**
  * Every table of the database, one list per table - a complete, restorable snapshot. (The older
  * per-month `MonthlyData` JSON cannot carry savings categories, budgets across months, etc.)
+ *
+ * The generated adapter keeps the JSON field names in minified builds.
  */
+@JsonClass(generateAdapter = true)
 data class BackupBundle(
     val backupVersion: Int = BACKUP_FORMAT_VERSION,
     val exportedAt: Long = System.currentTimeMillis(),
@@ -50,6 +54,9 @@ data class BackupBundle(
     val recurringRules: List<RecurringRule> = emptyList(),
     val recurringOccurrences: List<RecurringOccurrence> = emptyList()
 )
+
+/** True when there is nothing worth keeping: restoring it would only wipe the data. */
+fun BackupBundle.isEmpty(): Boolean = wallets.isEmpty() && transactions.isEmpty() && categories.isEmpty()
 
 /** Serialisation of [BackupBundle] (JSON) and a spreadsheet-friendly CSV of its transactions. */
 object BackupCodec {

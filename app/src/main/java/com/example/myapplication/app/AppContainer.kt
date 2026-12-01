@@ -5,6 +5,7 @@ import com.example.myapplication.data.repository.FinanceRepository
 import com.example.myapplication.data.settings.SettingsRepository
 import com.example.myapplication.domain.AppEvents
 import com.example.myapplication.domain.AppScope
+import com.example.myapplication.domain.AutoBackup
 import com.example.myapplication.domain.BackupService
 import com.example.myapplication.domain.BalanceSession
 import com.example.myapplication.domain.ManageBalanceHistory
@@ -37,7 +38,9 @@ class AppContainer(
     scope: CoroutineScope,
     logError: (message: String, error: Throwable) -> Unit = { _, _ -> },
     /** Where a copy of the data is kept before a restore replaces it; null (tests) keeps none. */
-    safetyBackupDir: java.io.File? = null
+    safetyBackupDir: java.io.File? = null,
+    /** Automatic copies; null (tests) makes none. */
+    val autoBackup: AutoBackup? = null
 ) {
     val appScope = AppScope(scope)
     val events = AppEvents()
@@ -50,7 +53,7 @@ class AppContainer(
     val budgetRollover = BudgetRollover(repository, rolloverStore)
     val potActions = PotActions(repository, events, appScope)
     private val safetyBackups = safetyBackupDir?.let { SafetyBackups(it) }
-    private val resetBackups = safetyBackupDir?.let { SafetyBackups(it, prefix = "before-reset-") }
+    private val resetBackups = safetyBackupDir?.let { SafetyBackups(it, prefix = SafetyBackups.BEFORE_ERASE) }
     val backupService = BackupService(
         repository,
         saveSafetyCopy = { json -> safetyBackups?.save(json) },
