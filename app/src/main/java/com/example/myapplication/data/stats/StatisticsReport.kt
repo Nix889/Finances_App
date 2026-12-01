@@ -26,7 +26,9 @@ data class StatisticsInput(
     val walletIds: List<String>,
     val today: LocalDate,
     /** The category whose monthly spending the Trends tab charts, null for none. */
-    val trendCategoryId: String? = null
+    val trendCategoryId: String? = null,
+    /** Money put into saving pots during the period, net of what was taken out. */
+    val reservedInPots: Double = 0.0
 )
 
 /** Immutable result for the four Statistics tabs. */
@@ -80,8 +82,29 @@ data class BudgetsReport(
     val totalActual: Double,
     /** Month-end pace, only while the period is the month that is running now. */
     val pace: MonthPace?,
-    val hasAnyBudget: Boolean
+    val hasAnyBudget: Boolean,
+    /** What the budget says about saving or overspending in the period; null without a budget. */
+    val insight: BudgetInsight? = null
 )
+
+/**
+ * The budget against what really happened. [difference] is what was left of the budget (negative: overspent);
+ * [netSaved] is the real saving, income minus expenses; [reservedInPots] is what went into saving pots.
+ * [ongoing] is true while the period includes the month that is still running.
+ */
+data class BudgetInsight(
+    val budget: Double,
+    val spent: Double,
+    val income: Double,
+    val reservedInPots: Double,
+    val ongoing: Boolean
+) {
+    val difference: Double get() = (budget - spent).round()
+    val netSaved: Double get() = (income - spent).round()
+
+    /** How far from the budget the spending is, as a fraction of the budget (0.1 = 10%). */
+    val differenceShare: Double get() = if (budget > 0.0) kotlin.math.abs(difference) / budget else 0.0
+}
 
 data class BudgetRow(val categoryId: String, val name: String, val colorHex: String, val budget: Double, val actual: Double) {
     val hasBudget: Boolean get() = budget > 0.0
@@ -183,7 +206,16 @@ fun buildStatisticsReport(input: StatisticsInput): StatisticsReport {
         totalBudget = totalBudget,
         totalActual = cashFlow.expense,
         pace = runningMonth?.let { monthPace(totalBudget, cashFlow.expense, input.today, it) },
-        hasAnyBudget = totalBudget > 0.0
+        hasAnyBudget = totalBudget > 0.0,
+        insight = if (totalBudget > 0.0) {
+            BudgetInsight(
+                budget = totalBudget,
+                spent = cashFlow.expense,
+                income = cashFlow.income,
+                reservedInPots = input.reservedInPots.round(),
+                ongoing = YearMonth.from(input.today) in monthSet
+            )
+        } else null
     )
 
     // ---- Trends -----------------------------------------------------------------------------

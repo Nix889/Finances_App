@@ -16,7 +16,7 @@ Use this map to find the specific files that control the features you want to mo
 | **Balance history (checkpoints, untracked differences)** | `ui/screen/WalletHistoryScreen.kt` (route `wallet_history/{walletId}`); entry presets in `ui/screen/TransactionEntryScreen.kt` | `WalletHistoryViewModel` -> `domain/ManageBalanceHistory.kt`, `domain/BalanceSession`, pure logic in `data/balance/BalanceTimeline.kt` |
 | **Wallets Management** | `ui/screen/WalletManagementScreen.kt` | `WalletsViewModel` (`addWallet`, `updateWallet`, `deleteWallet`) + `domain/UpdateWallet.kt` |
 | **Categories, Subcategories & Budgets** | `ui/screen/CategoryManagementScreen.kt` | `CategoriesViewModel` (`updateCategoryBudget`, `addSubcategory`, `updateSubcategoryBudget`) |
-| **Monthly budget carry-over prompt** | `ui/components/MonthlyBudgetConfirmationDialog.kt` | `HomeViewModel` (`checkMonthlyBudgetConfirmation`, `confirmMonthlyBudget`, `dismissBudgetConfirmation`) -> `domain/BudgetRollover.kt` |
+| **Monthly budget carry-over offer** | `ui/components/BudgetDialogs.kt` (`BudgetRolloverDialog`, `BudgetAmountDialog`) | `HomeViewModel` (`checkMonthlyBudgetConfirmation`, `applyRollover`, `dismissRollover`) -> `domain/BudgetRollover.kt` |
 | **Setup Wizard** (2 steps: wallets, categories) | `ui/screen/SetupWizardScreen.kt` | `WalletsViewModel#seedInitialData` |
 | **Savings (pots)** | `ui/screen/SavingsScreen.kt`, pot controls in `ui/screen/TransactionFormContent.kt` (`PotLinkSection`) | `SavingsViewModel` (`savePot`, `allocateToPot`, `withdrawFromPot`, `archivePot`, `applySuggestions`, `plannedSavings`) via `domain/PotActions.kt`; rules in `data/savings/SavingsMath.kt` |
 | **Settings** | `ui/screen/SettingsScreen.kt` | `SettingsViewModel`, `data/settings/*` |

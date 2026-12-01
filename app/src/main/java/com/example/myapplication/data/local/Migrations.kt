@@ -315,4 +315,25 @@ val MIGRATION_15_16 = object : Migration(15, 16) {
     }
 }
 
-val ALL_MIGRATIONS = arrayOf(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
+/**
+ * Budgets now live only on subcategories (a category's budget is the sum of its subcategories'). A category budget
+ * of a month in which none of the category's subcategories has one becomes the budget of its "General" subcategory,
+ * which is exactly what the sum rule used to show; every other category budget was already ignored. The table stays
+ * (empty) and percentage budgets keep their computed amount but lose the percentage.
+ */
+val MIGRATION_16_17 = object : Migration(16, 17) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "INSERT OR REPLACE INTO `subcategory_budgets` (`subCategoryId`, `monthYear`, `budgetAmount`, `percentage`) " +
+                "SELECT s.`id`, cb.`monthYear`, cb.`budgetAmount`, NULL FROM `category_budgets` cb " +
+                "JOIN `subcategories` s ON s.`categoryId` = cb.`categoryId` AND s.`name` = 'General' " +
+                "WHERE cb.`budgetAmount` > 0 AND NOT EXISTS (" +
+                "SELECT 1 FROM `subcategory_budgets` sb JOIN `subcategories` s2 ON s2.`id` = sb.`subCategoryId` " +
+                "WHERE s2.`categoryId` = cb.`categoryId` AND sb.`monthYear` = cb.`monthYear` AND sb.`budgetAmount` > 0)"
+        )
+        db.execSQL("DELETE FROM `category_budgets`")
+        db.execSQL("UPDATE `subcategory_budgets` SET `percentage` = NULL")
+    }
+}
+
+val ALL_MIGRATIONS = arrayOf(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)

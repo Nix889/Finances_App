@@ -21,7 +21,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /** Current backup file format. Bump when the bundle changes shape; restore refuses newer files. */
-const val BACKUP_FORMAT_VERSION = 6
+const val BACKUP_FORMAT_VERSION = 7
 
 /**
  * Every table of the database, one list per table - a complete, restorable snapshot. (The older
@@ -43,6 +43,7 @@ data class BackupBundle(
     val persons: List<Person> = emptyList(),
     val categoryBudgets: List<CategoryBudget> = emptyList(),
     val subcategoryBudgets: List<SubcategoryBudget> = emptyList(),
+    // v7: budgets live on subcategories only; categoryBudgets is always empty (older files are folded on read).
     // v6: the pre-pots savings lists (goals, savings categories and budgets, monthly targets) are gone; older
     // files that carry them still parse because unknown JSON keys are ignored.
     // v4: walletConfigs are balance checkpoints (older files hold derived month rows and are pruned on read).
@@ -132,10 +133,12 @@ object BackupCodec {
  * Brings a bundle written by an older app version into the current shape: transfers get their
  * `toWalletId` ([normalizeLegacyTransfer]) and, before format v4, the derived month rows in
  * `walletConfigs` are reduced to real balance checkpoints without changing any balance
- * ([pruneAllToCheckpoints]). Safe to apply more than once.
+ * ([pruneAllToCheckpoints]); before format v7 category budgets move to the "General" subcategory
+ * ([withCategoryBudgetsFolded]). Safe to apply more than once.
  */
 fun BackupBundle.normalized(zone: ZoneId = ZoneId.systemDefault()): BackupBundle {
     val txs = transactions.map { it.normalizeLegacyTransfer() }
     val checkpoints = if (backupVersion < 4) pruneAllToCheckpoints(wallets, walletConfigs, txs, zone) else walletConfigs
-    return copy(transactions = txs, walletConfigs = checkpoints)
+    val normalized = copy(transactions = txs, walletConfigs = checkpoints)
+    return if (backupVersion < 7) normalized.withCategoryBudgetsFolded() else normalized
 }

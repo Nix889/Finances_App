@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.myapplication.data.balance.BalanceTimeline
 import com.example.myapplication.data.model.MonthlyData
+import com.example.myapplication.data.model.SavingEntry
 import com.example.myapplication.data.repository.StatsRepository
 import com.example.myapplication.data.stats.ConceptTotal
 import com.example.myapplication.data.stats.Period
@@ -16,15 +17,18 @@ import com.example.myapplication.data.stats.buildStatisticsReport
 import com.example.myapplication.data.stats.resolvePeriod
 import com.example.myapplication.domain.BalanceSession
 import com.example.myapplication.domain.MonthSession
+import com.example.myapplication.domain.SavingsSession
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -55,8 +59,12 @@ class StatisticsViewModel(
     private val stats: StatsRepository,
     private val today: () -> LocalDate = { LocalDate.now() },
     /** Where the report is computed; tests pass a test dispatcher. */
-    private val workDispatcher: CoroutineDispatcher = Dispatchers.Default
+    private val workDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    /** Saving pot entries, to tell how much was put aside in the period; null counts none. */
+    savings: SavingsSession? = null
 ) : ViewModel() {
+
+    private val savingEntries: Flow<List<SavingEntry>> = savings?.entries ?: flowOf(emptyList())
 
     private val _preset = MutableStateFlow(PeriodPreset.MONTH)
     val preset: StateFlow<PeriodPreset> = _preset.asStateFlow()
@@ -83,8 +91,8 @@ class StatisticsViewModel(
                 stats.getStatRows(p.previous()),
                 stats.getTopConcepts(p, TOP_CONCEPTS)
             ) { rows, previous, concepts -> Sources(rows, previous, concepts) }
-            combine(sources, stats.getBudgets(p), month.monthlyData, balance.timeline) { s, budgets, data, timeline ->
-                build(p, s, budgets, data, timeline, trendCategory)
+            combine(sources, stats.getBudgets(p), month.monthlyData, balance.timeline, savingEntries) { s, budgets, data, timeline, entries ->
+                build(p, s, budgets, data, timeline, trendCategory, entries)
             }
         }
         .flowOn(workDispatcher)
@@ -96,7 +104,8 @@ class StatisticsViewModel(
         budgets: PeriodBudgets,
         data: MonthlyData,
         timeline: BalanceTimeline,
-        trendCategory: String?
+        trendCategory: String?,
+        entries: List<SavingEntry>
     ): StatisticsUiState = StatisticsUiState.Ready(
         buildStatisticsReport(
             StatisticsInput(
@@ -111,7 +120,10 @@ class StatisticsViewModel(
                 timeline = timeline,
                 walletIds = data.wallets.map { it.id },
                 today = today(),
-                trendCategoryId = trendCategory
+                trendCategoryId = trendCategory,
+                reservedInPots = p.months().map { it.toString() }.toSet().let { months ->
+                    entries.filter { it.monthYear in months }.sumOf { it.amount }
+                }
             )
         )
     )

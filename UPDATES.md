@@ -17,6 +17,19 @@ For how the app works today see `docs/App_Architecture.md`; closed plans and old
 
 ---
 
+## 2026-12-01 - Budgets per subcategory
+
+**Database v17, backup format 7** ("Budget by subcategory")
+- A category's budget is the sum of its subcategories' budgets, set in Categories. A category budget that was the only one of its month moves to the category's "General" subcategory (what the old rule already showed); the rest were ignored. Percentage budgets keep their amount but lose the percentage. Older backups are converted the same way when restored.
+- Amounts are typed with the calculator keypad of the transaction form (`300+120`).
+- A new month starts without budgets: Home lists last month's subcategory budgets with all of them ticked so the user keeps, changes or drops each one (nothing is asked when there is nothing to reuse). The old dialog showed the current month's figures as "previous" and ignored category budgets.
+- Statistics > Budgets has an "Edit budgets" link and an insight: under the budget (money not spent), over it, the real saving (income minus expenses) and what went into pots.
+
+**Not done / limits**
+- 449 unit tests pass and the debug build compiles; the migration test was only compiled and nothing ran on a device. Back up before installing: the first launch migrates the database.
+
+---
+
 ## 2026-12-01 - Faster transaction entry
 
 - **Frequent shortcuts** on Home and in the form: one tap fills category, subcategory and wallet (and the type on Home); the amount and note are still typed, so amounts that vary are not a problem. Hold one to pin it. Suggestions come from the last 90 days.

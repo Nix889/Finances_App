@@ -77,7 +77,7 @@ import com.example.myapplication.ui.components.EmptyState
 import com.example.myapplication.ui.components.HeroCardCornerRadius
 import com.example.myapplication.ui.components.IconCornerRadius
 import com.example.myapplication.ui.components.MonthStepper
-import com.example.myapplication.ui.components.MonthlyBudgetConfirmationDialog
+import com.example.myapplication.ui.components.BudgetRolloverDialog
 import com.example.myapplication.ui.components.SectionHeader
 import com.example.myapplication.ui.components.StandardTransactionAmount
 import com.example.myapplication.ui.components.transactionDisplayLabel
@@ -122,7 +122,7 @@ fun HomeScreen(
         )
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val showBudgetConfirmation by viewModel.showBudgetConfirmation.collectAsStateWithLifecycle()
+    val rolloverOffer by viewModel.rolloverOffer.collectAsStateWithLifecycle()
     val monthYear by viewModel.currentMonthYear.collectAsStateWithLifecycle()
     val quickPicks by viewModel.quickPicks.collectAsStateWithLifecycle()
 
@@ -157,14 +157,14 @@ fun HomeScreen(
             }
             is HomeUiState.Ready -> {
                 val report = s.report
-                if (showBudgetConfirmation) {
-                    MonthlyBudgetConfirmationDialog(
-                        currentMonthYear = report.month.toString(),
-                        totalPreviousExpenseBudget = report.expenseBudget,
-                        totalPreviousSavingsTarget = report.plannedSavings,
-                        onConfirmAndCopy = { viewModel.confirmMonthlyBudget(copyFromPreviousMonth = true) },
-                        onCustomize = { viewModel.confirmMonthlyBudget(copyFromPreviousMonth = false); onOpenCategories() },
-                        onDismiss = { viewModel.dismissBudgetConfirmation() }
+                rolloverOffer?.let { offer ->
+                    BudgetRolloverDialog(
+                        month = report.month.toString(),
+                        offer = offer,
+                        categories = report.categories,
+                        subcategories = report.subcategories,
+                        onApply = viewModel::applyRollover,
+                        onSkip = viewModel::dismissRollover
                     )
                 }
                 val top: LazyListScope.() -> Unit = {

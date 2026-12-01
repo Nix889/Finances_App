@@ -157,7 +157,9 @@ class FakeWalletRepository : WalletRepository {
 }
 
 open class FakeCatalogRepository : CatalogRepository {
-    val copied = mutableListOf<Pair<String, String>>()
+    /** Budgets per month, as stored. */
+    val budgets = mutableMapOf<String, List<com.example.myapplication.data.model.SubcategoryBudget>>()
+    val applied = mutableListOf<Pair<String, Map<String, Double>>>()
     val deletedPersons = mutableListOf<String>()
 
     override suspend fun addCategory(category: Category) = Unit
@@ -172,8 +174,9 @@ open class FakeCatalogRepository : CatalogRepository {
     }
     override suspend fun updateCategoryBudget(categoryId: String, monthYear: String, amount: Double) = Unit
     override suspend fun updateSubcategoryBudget(subCategoryId: String, monthYear: String, amount: Double, percentage: Double?) = Unit
-    override suspend fun copyBudgetsFromPreviousMonth(fromMonthYear: String, toMonthYear: String) {
-        copied += fromMonthYear to toMonthYear
+    override suspend fun getSubcategoryBudgets(monthYear: String) = budgets[monthYear].orEmpty()
+    override suspend fun setSubcategoryBudgets(monthYear: String, amounts: Map<String, Double>) {
+        applied += monthYear to amounts
     }
 }
 

@@ -34,7 +34,7 @@ class AppViewModelFactory(private val c: AppContainer) : ViewModelProvider.Facto
         modelClass.isAssignableFrom(SavingsViewModel::class.java) ->
             SavingsViewModel(c.monthSession, c.savingsSession, c.potActions, c.appScope)
         modelClass.isAssignableFrom(StatisticsViewModel::class.java) ->
-            StatisticsViewModel(c.monthSession, c.balanceSession, c.repository)
+            StatisticsViewModel(c.monthSession, c.balanceSession, c.repository, savings = c.savingsSession)
         modelClass.isAssignableFrom(PeriodTransactionsViewModel::class.java) ->
             PeriodTransactionsViewModel(c.monthSession, c.repository)
         modelClass.isAssignableFrom(WalletHistoryViewModel::class.java) ->

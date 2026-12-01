@@ -1,17 +1,19 @@
 package com.example.myapplication.domain
 
+import com.example.myapplication.data.model.SubcategoryBudget
 import com.example.myapplication.data.repository.CatalogRepository
 import java.time.YearMonth
 
-/** Remembers the last month whose budgets the user confirmed (backed by SharedPreferences in the app). */
+/** Remembers the last month whose budget offer was handled (backed by SharedPreferences in the app). */
 interface BudgetRolloverStore {
     fun lastConfirmedMonth(): String?
     fun setLastConfirmedMonth(month: String)
 }
 
 /**
- * The once-a-month "copy last month's budgets?" prompt: it is due only while the real current month
- * is on screen and has not been confirmed or dismissed yet.
+ * The once-a-month "reuse last month's budgets?" offer. A new month starts without budgets; while the real current
+ * month is on screen and was not handled yet, the user may pick which subcategory budgets of the previous month
+ * to carry over (and change their amounts).
  */
 class BudgetRollover(
     private val catalog: CatalogRepository,
@@ -23,13 +25,20 @@ class BudgetRollover(
         return selectedMonth == real && store.lastConfirmedMonth() != real
     }
 
-    /** Marks [month] as handled and, when asked, copies the previous month's budgets into it. */
-    suspend fun confirm(month: String, copyFromPreviousMonth: Boolean) {
+    /**
+     * The budgets of the month before [month] that could be reused. Empty (nothing to offer) when that month had
+     * none, or when [month] already has budgets of its own.
+     */
+    suspend fun offer(month: String): List<SubcategoryBudget> {
+        val previous = runCatching { YearMonth.parse(month).minusMonths(1).toString() }.getOrNull() ?: return emptyList()
+        if (catalog.getSubcategoryBudgets(month).any { it.budgetAmount > 0.0 }) return emptyList()
+        return catalog.getSubcategoryBudgets(previous).filter { it.budgetAmount > 0.0 }
+    }
+
+    /** Marks [month] as handled and sets the chosen budgets (subcategory id -> amount). */
+    suspend fun confirm(month: String, amounts: Map<String, Double>) {
         store.setLastConfirmedMonth(month)
-        if (copyFromPreviousMonth) {
-            val previous = runCatching { YearMonth.parse(month).minusMonths(1).toString() }.getOrDefault("")
-            if (previous.isNotBlank()) catalog.copyBudgetsFromPreviousMonth(previous, month)
-        }
+        if (amounts.isNotEmpty()) catalog.setSubcategoryBudgets(month, amounts)
     }
 
     fun dismiss(month: String) {

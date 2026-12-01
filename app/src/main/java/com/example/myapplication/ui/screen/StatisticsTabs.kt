@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.myapplication.LocalPrivacyMode
 import com.example.myapplication.data.model.Category
+import com.example.myapplication.data.stats.BudgetInsight
 import com.example.myapplication.data.stats.CategoryTrend
 import com.example.myapplication.data.stats.Delta
 import com.example.myapplication.data.stats.MonthCashFlow
@@ -337,6 +339,32 @@ fun SpendingTab(
 
 // ---- Budgets ---------------------------------------------------------------------------------
 
+/** What the budget means for saving: money left unspent, or overspent, next to what was really saved. */
+@Composable
+private fun BudgetInsightCard(insight: BudgetInsight) {
+    val privacy = LocalPrivacyMode.current
+    fun money(v: Double) = formatCurrencyOrMask(v, privacy)
+    val under = insight.difference >= 0.0
+    val percent = (insight.differenceShare * 100).roundToInt()
+    SectionCard("What this means") {
+        val headline = when {
+            under && insight.ongoing -> "So far you have spent ${money(insight.difference)} less than budgeted (${percent}% under)."
+            under -> "You spent ${money(insight.difference)} less than budgeted (${percent}% under): that is money you did not need to spend."
+            insight.ongoing -> "So far you have spent ${money(-insight.difference)} more than budgeted (${percent}% over)."
+            else -> "You spent ${money(-insight.difference)} more than budgeted (${percent}% over)."
+        }
+        Text(headline, color = if (under) IncomeColor else ExpenseColor, fontWeight = FontWeight.SemiBold)
+        Text(
+            if (insight.netSaved >= 0.0) "Income minus expenses: ${money(insight.netSaved)} saved."
+            else "You spent ${money(-insight.netSaved)} more than you earned.",
+            style = MaterialTheme.typography.bodyMedium
+        )
+        if (insight.reservedInPots != 0.0) {
+            Text("Reserved in saving pots: ${money(insight.reservedInPots)}.", style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
 @Composable
 fun BudgetsTab(
     report: StatisticsReport,
@@ -351,11 +379,19 @@ fun BudgetsTab(
         if (!b.hasAnyBudget) {
             item {
                 SectionCard("No budgets for this period") {
-                    Text("Set monthly budgets in Categories to see how spending compares.", style = MaterialTheme.typography.bodyMedium)
-                    Button(onClick = onNavigateToCategories) { Text("Open Categories") }
+                    Text("Set a budget for each subcategory in Categories to see how spending compares.", style = MaterialTheme.typography.bodyMedium)
+                    Button(onClick = onNavigateToCategories) { Text("Set budgets") }
                 }
             }
         } else {
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onNavigateToCategories) { Text("Edit budgets") }
+                }
+            }
+            b.insight?.let { insight ->
+                item { BudgetInsightCard(insight) }
+            }
             item {
                 SectionCard("Budget vs spent") {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -423,7 +459,7 @@ fun BudgetsTab(
         }
         item {
             Text(
-                "Tap a category to edit its budget in Categories.",
+                "A category's budget is the sum of its subcategories' budgets, set in Categories.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.myapplication.util.colorFromHex
+import com.example.myapplication.ui.components.BudgetAmountDialog
 import com.example.myapplication.ui.components.CardCornerRadius
 import com.example.myapplication.ui.components.ConfirmDeleteDialog
 import com.example.myapplication.ui.components.EmptyState
@@ -48,7 +49,6 @@ fun CategoryManagementScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var editingCategory by remember { mutableStateOf<Category?>(null) }
     var selectedTab by remember { mutableStateOf(0) }
-    var editingBudgetForCategory by remember { mutableStateOf<String?>(null) }
     var deletingCategory by remember { mutableStateOf<Category?>(null) }
 
     // Subcategory state
@@ -113,7 +113,6 @@ fun CategoryManagementScreen(
                         transactions = monthlyData.transactions,
                         onEdit = { editingCategory = category },
                         onDelete = { deletingCategory = category },
-                        onSetBudget = { editingBudgetForCategory = category.id },
                         onAddSubcategory = { addingSubcategoryForParentId = category.id },
                         onEditSubcategory = { sub -> editingSubcategory = sub },
                         onDeleteSubcategory = { sub -> deletingSubcategory = sub },
@@ -181,37 +180,23 @@ fun CategoryManagementScreen(
             )
         }
 
-        if (editingBudgetForCategory != null) {
-            val categoryId = editingBudgetForCategory!!
-            val currentBudget = monthlyData.categoryBudgets[categoryId] ?: 0.0
-            
-            BudgetEditDialog(
-                title = "Set Monthly Category Budget",
-                currentBudget = currentBudget,
-                onDismiss = { editingBudgetForCategory = null },
-                onConfirm = { newBudget ->
-                    viewModel.updateCategoryBudget(categoryId, newBudget)
-                    editingBudgetForCategory = null
-                }
-            )
-        }
-
         if (editingBudgetForSubcategory != null) {
             val subId = editingBudgetForSubcategory!!
             val subcategory = monthlyData.subcategories.find { it.id == subId }
-            val parentCategoryId = subcategory?.categoryId ?: ""
-            val catTotalBudget = monthlyData.getCategoryTotalBudget(parentCategoryId)
+            val categoryName = monthlyData.categories.find { it.id == subcategory?.categoryId }?.name.orEmpty()
             val currentBudget = monthlyData.subcategoryBudgets[subId] ?: 0.0
-            val currentPct = monthlyData.subcategoryBudgetPercentages[subId]
 
-            SubcategoryBudgetEditDialog(
-                subcategoryName = subcategory?.name ?: "Subcategory",
-                categoryTotalBudget = catTotalBudget,
+            // The category's budget is the sum of its subcategories' budgets, so this is the only place to set one.
+            BudgetAmountDialog(
+                title = "Budget: $categoryName" + if (subcategory?.name == "General") "" else " · ${subcategory?.name.orEmpty()}",
                 currentBudget = currentBudget,
-                currentPercentage = currentPct,
                 onDismiss = { editingBudgetForSubcategory = null },
-                onConfirm = { newBudget, newPct ->
-                    viewModel.updateSubcategoryBudget(subId, newBudget, newPct)
+                onConfirm = { newBudget ->
+                    viewModel.updateSubcategoryBudget(subId, newBudget)
+                    editingBudgetForSubcategory = null
+                },
+                onRemove = {
+                    viewModel.updateSubcategoryBudget(subId, 0.0)
                     editingBudgetForSubcategory = null
                 }
             )
@@ -229,7 +214,6 @@ fun CategoryItem(
     transactions: List<Transaction>,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    onSetBudget: () -> Unit,
     onAddSubcategory: () -> Unit,
     onEditSubcategory: (Subcategory) -> Unit,
     onDeleteSubcategory: (Subcategory) -> Unit,
@@ -266,7 +250,11 @@ fun CategoryItem(
                     Column {
                         Text(category.name, fontWeight = FontWeight.Medium)
                         if (subcategories.isNotEmpty()) {
-                            Text("${subcategories.size} subcategories", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                "${subcategories.size} subcategories" + if (category.type == TransactionType.EXPENSE && budget <= 0.0) " · no budget" else "",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                     IconButton(onClick = { expanded = !expanded }) {
@@ -277,9 +265,6 @@ fun CategoryItem(
                     }
                 }
                 Row {
-                    if (category.type == TransactionType.EXPENSE) {
-                        IconButton(onClick = onSetBudget) { Icon(Icons.Default.Adjust, contentDescription = "Set Budget") }
-                    }
                     IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, contentDescription = "Edit") }
                     IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "Delete") }
                 }
@@ -417,145 +402,6 @@ fun SubcategoryEditDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
-        }
-    )
-}
-
-@Composable
-fun SubcategoryBudgetEditDialog(
-    subcategoryName: String,
-    categoryTotalBudget: Double,
-    currentBudget: Double,
-    currentPercentage: Double?,
-    onDismiss: () -> Unit,
-    onConfirm: (Double, Double?) -> Unit
-) {
-    var isPercentageMode by remember { mutableStateOf(currentPercentage != null) }
-    var numericStr by remember { mutableStateOf(if (currentBudget > 0) formatAmountInput(currentBudget) else "") }
-    var percentageStr by remember { mutableStateOf(if (currentPercentage != null && currentPercentage > 0) formatAmountInput(currentPercentage) else "") }
-    val numericParsed = parseAmountOrNull(numericStr)
-    val percentageParsed = parseAmountOrNull(percentageStr)?.takeIf { it <= 100.0 }
-    val canSave = if (isPercentageMode) percentageParsed != null else numericParsed != null
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Set Subcategory Budget: $subcategoryName") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = !isPercentageMode,
-                        onClick = { isPercentageMode = false },
-                        label = { Text("Numeric ($)") }
-                    )
-                    FilterChip(
-                        selected = isPercentageMode,
-                        onClick = { isPercentageMode = true },
-                        label = { Text("Percentage (%)") }
-                    )
-                }
-
-                if (!isPercentageMode) {
-                    OutlinedTextField(
-                        value = numericStr,
-                        onValueChange = { input ->
-                            numericStr = input
-                            val num = parseAmountOrNull(input) ?: 0.0
-                            if (categoryTotalBudget > 0) {
-                                percentageStr = String.format(Locale.US, "%.1f", (num / categoryTotalBudget) * 100)
-                            }
-                        },
-                        label = { Text("Budget Amount ($)") },
-                        singleLine = true,
-                        isError = numericStr.isNotBlank() && numericParsed == null,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                    )
-                    if (categoryTotalBudget > 0 && numericStr.isNotBlank()) {
-                        val num = parseAmountOrNull(numericStr) ?: 0.0
-                        val computedPct = (num / categoryTotalBudget) * 100
-                        Text("≈ ${String.format(Locale.US, "%.1f", computedPct)}% of category total", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                } else {
-                    OutlinedTextField(
-                        value = percentageStr,
-                        onValueChange = { input ->
-                            percentageStr = input
-                            val pct = parseAmountOrNull(input) ?: 0.0
-                            if (categoryTotalBudget > 0) {
-                                numericStr = String.format(Locale.US, "%.2f", categoryTotalBudget * (pct / 100.0))
-                            }
-                        },
-                        label = { Text("Category Share (%)") },
-                        singleLine = true,
-                        isError = percentageStr.isNotBlank() && percentageParsed == null,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                    )
-                    if (categoryTotalBudget > 0 && percentageStr.isNotBlank()) {
-                        val pct = parseAmountOrNull(percentageStr) ?: 0.0
-                        val computedAmt = categoryTotalBudget * (pct / 100.0)
-                        Text("≈ ${formatCurrency(computedAmt)} of category total (${formatCurrency(categoryTotalBudget)})", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else if (categoryTotalBudget <= 0) {
-                        Text("Set other subcategory budgets first to establish category total", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(enabled = canSave, onClick = {
-                val num = parseAmountOrNull(numericStr) ?: 0.0
-                val pct = percentageParsed
-                onConfirm(num, if (isPercentageMode) pct else null)
-            }) {
-                Text("Save")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        }
-    )
-}
-
-@Composable
-fun BudgetEditDialog(
-    title: String = "Set Monthly Budget",
-    currentBudget: Double,
-    onDismiss: () -> Unit,
-    onConfirm: (Double) -> Unit
-) {
-    var budgetStr by remember { mutableStateOf(if (currentBudget > 0) formatAmountInput(currentBudget) else "") }
-    val parsed = parseAmountOrNull(budgetStr)
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            OutlinedTextField(
-                value = budgetStr,
-                onValueChange = { budgetStr = it },
-                label = { Text("Budget Amount") },
-                singleLine = true,
-                isError = budgetStr.isNotBlank() && parsed == null,
-                supportingText = if (budgetStr.isNotBlank() && parsed == null) {
-                    { Text("Enter a valid amount") }
-                } else null,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-            )
-        },
-        confirmButton = {
-            Button(onClick = { onConfirm(parsed ?: return@Button) }, enabled = parsed != null) {
-                Text("Save")
-            }
-        },
-        dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (currentBudget > 0) {
-                    TextButton(onClick = { onConfirm(0.0) }) { Text("Remove budget") }
-                }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-            }
         }
     )
 }

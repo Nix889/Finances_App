@@ -32,11 +32,6 @@ class CategoriesViewModel(
         appScope.launch { catalog.deleteCategory(categoryId) }
     }
 
-    fun updateCategoryBudget(categoryId: String, budget: Double) {
-        val monthYear = month.currentMonthYear.value
-        appScope.launch { catalog.updateCategoryBudget(categoryId, monthYear, budget.round()) }
-    }
-
     fun addSubcategory(name: String, categoryId: String, iconName: String? = null) {
         appScope.launch { catalog.addSubcategory(Subcategory(name = name, categoryId = categoryId, iconName = iconName)) }
     }
@@ -49,8 +44,9 @@ class CategoriesViewModel(
         appScope.launch { catalog.deleteSubcategory(subCategoryId) }
     }
 
-    fun updateSubcategoryBudget(subCategoryId: String, budget: Double, percentage: Double? = null) {
+    /** Sets the budget of one subcategory for the month on screen; a category's budget is the sum of its subcategories'. */
+    fun updateSubcategoryBudget(subCategoryId: String, budget: Double) {
         val monthYear = month.currentMonthYear.value
-        appScope.launch { catalog.updateSubcategoryBudget(subCategoryId, monthYear, budget.round(), percentage) }
+        appScope.launch { catalog.updateSubcategoryBudget(subCategoryId, monthYear, budget.round()) }
     }
 }

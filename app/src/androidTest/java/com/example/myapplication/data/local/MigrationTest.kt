@@ -135,6 +135,35 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate16To17_movesCategoryBudgetsToGeneralOnlyWhereNoSubcategoryHadOne() {
+        helper.createDatabase(dbName, 16).apply {
+            execSQL("INSERT INTO categories (id, name, iconName, colorHex, type) VALUES ('food', 'Food', 'x', '#fff', 'EXPENSE')")
+            execSQL("INSERT INTO subcategories (id, categoryId, name, iconName) VALUES ('food-general', 'food', 'General', NULL)")
+            execSQL("INSERT INTO subcategories (id, categoryId, name, iconName) VALUES ('food-lunch', 'food', 'Lunch', NULL)")
+            // March: the category budget is all there is. April: a subcategory budget exists, so the category one was ignored.
+            execSQL("INSERT INTO category_budgets (categoryId, monthYear, budgetAmount) VALUES ('food', '2026-03', 300.0)")
+            execSQL("INSERT INTO category_budgets (categoryId, monthYear, budgetAmount) VALUES ('food', '2026-04', 999.0)")
+            execSQL("INSERT INTO subcategory_budgets (subCategoryId, monthYear, budgetAmount, percentage) VALUES ('food-lunch', '2026-04', 120.0, 40.0)")
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(dbName, 17, true, MIGRATION_16_17)
+
+        val budgets = mutableMapOf<Pair<String, String>, Pair<Double, Boolean>>()
+        db.query("SELECT subCategoryId, monthYear, budgetAmount, percentage FROM subcategory_budgets").use {
+            while (it.moveToNext()) budgets[it.getString(0) to it.getString(1)] = it.getDouble(2) to it.isNull(3)
+        }
+        assertEquals(
+            mapOf(
+                ("food-general" to "2026-03") to (300.0 to true),
+                ("food-lunch" to "2026-04") to (120.0 to true)
+            ),
+            budgets
+        )
+        db.query("SELECT COUNT(*) FROM category_budgets").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+    }
+
+    @Test
     fun migrate14To15_addsEmptyRecurringTablesAndKeepsExistingData() {
         helper.createDatabase(dbName, 14).apply {
             execSQL("INSERT INTO wallets (id, name, colorHex, iconName, creationTimestamp, initialBalance, isSavings) VALUES ('A', 'A', '#fff', 'Wallet', 0, 0.0, 0)")

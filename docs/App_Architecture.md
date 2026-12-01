@@ -23,16 +23,16 @@ Unlike a simple list of transactions, this app organizes data **by month**.
 
 > [!IMPORTANT]
 > Editing or deleting a transaction needs no re-sync: only the transaction changes. A later checkpoint pins every balance after it, so entering older history never moves today's balance; if a later checkpoint disagrees with what the history explains, the difference is an *untracked difference* (gap), exposed as `MonthlyData.walletGaps` (UI planned) instead of being hidden.
-### Data entities (Room schema v16)
+### Data entities (Room schema v17)
 `Wallet`, `WalletMonthlyConfig`, `Transaction`, `Category`, `Subcategory` (FK to Category, cascade delete), `Person`, `CategoryBudget`, `SubcategoryBudget`, `SavingPot`, `SavingEntry` (FK to pot, cascade delete), `RecurringRule`, `RecurringOccurrence`.
 
 - **Transfers** keep their source in `walletId` and their destination in `Transaction.toWalletId` (null for every other type); `categoryId` is `""` for transfers and loans. Before schema v13 the destination lived in `categoryId`; migration 12->13 moved it. Never read a transfer destination from `categoryId`.
 - **Transaction types**: `INCOME`, `EXPENSE`, `TRANSFER`, `LOAN_GIVEN`, `LOAN_TAKEN`, `ADJUSTMENT` (adds to balance like income).
 - **Transactions** carry optional `subCategoryId`, `savingPotId`, `personId` and a `concept`; indexed on `monthYear`, `dateTimestamp`, `walletId`, `toWalletId`, `categoryId`, `subCategoryId`, `personId`, `savingPotId`.
-- **Budgets are per month**: category and subcategory budgets (a subcategory budget may be a percentage). Planned savings come from the pots' monthly rules, not from budget rows. On a new month the user is asked (`MonthlyBudgetConfirmationDialog`) whether to copy budgets from the previous month (`copyBudgetsFromPreviousMonth`).
+- **Budgets are per month and per subcategory**: a category's budget is the sum of its subcategories' (the "General" one stands for the category itself); amounts are typed with the calculator keypad (`BudgetAmountDialog`). `category_budgets` is a dead table since schema v17 (kept empty; `MIGRATION_16_17` and `BackupBundle.withCategoryBudgetsFolded` move old category budgets to General), and percentage budgets were dropped. Planned savings come from the pots' monthly rules, not from budget rows. A new month starts without budgets: while it is the real current month and not handled, Home offers last month's budgets in a list (`BudgetRolloverDialog`: keep, change or drop each) through `BudgetRollover.offer/confirm`; nothing is offered when the month already has budgets or the previous one had none. The Budgets tab of Statistics shows an insight (`BudgetInsight`): what was left of the budget or overspent, the real saving (income minus expenses) and what went into pots.
 - **Savings** are saving pots on savings wallets (section 7).
 - **Writes are targeted**: ViewModel mutators call single-entity repository/DAO methods inside `db.withTransaction`. Do not reintroduce the old "snapshot -> wipe month -> reinsert" pattern (it caused lost updates).
-- **Migrations**: explicit `Migration`s 4->5 ... 15->16 in `Migrations.kt` (`ALL_MIGRATIONS`); schema JSONs live in `app/schemas/`. `fallbackToDestructiveMigration()` is not used.
+- **Migrations**: explicit `Migration`s 4->5 ... 16->17 in `Migrations.kt` (`ALL_MIGRATIONS`); schema JSONs live in `app/schemas/`. `fallbackToDestructiveMigration()` is not used.
 - **`reconcileGeneralSubcategories()`** runs once when `MonthSession` is created, to keep the default "General" subcategories consistent.
 
 ---
@@ -129,7 +129,7 @@ The rules are in `domain/AppLock.kt` (`LockManager` over a `LockStore`; `util/An
 - **Transactions**: `Transaction.savingPotId` holds the chosen pot, or `SPLIT_ACROSS_POTS`. The entry form builds a `PotLinkContext` (`ui/screen/PotLinking.kt`) and the screen turns it into `PotEntryPlan`s; `TransactionsViewModel.addTransactions/updateTransaction` (-> `RecordTransactions`) pass them to `insertTransactionsWithEntries`, which stores/replaces the linked entries atomically. Deleting a transaction (or wallet) removes its entries; Undo restores both.
 - **Wallet guards**: a wallet with active pots cannot be deleted or un-flagged.
 - **Legacy (removed, schema v16)**: the pre-pots tables (`saving_goals`, `saving_categories`, `saving_category_budgets`, `monthly_saving_targets`) were dropped by `MIGRATION_15_16`, which logs the row count under `LegacySavings`; those rows could not be converted. The same migration renamed `transactions.savingGoalId` to `savingPotId` by rebuilding the table.
-- **Backups** are format v6 (v6 dropped the legacy savings lists, older files that carry them still parse; v5 recurring rules + occurrences; v2 added `pots`, `entries`; v3 transfers use `toWalletId`; v4 `walletConfigs` are balance checkpoints). v1/v2 files still restore: `BackupCodec.fromJson` and `restoreBackup` run every transaction through `normalizeLegacyTransfer()` (`data/backup/LegacyTransfers.kt`); files newer than the app's format are refused.
+- **Backups** are format v7 (v7: budgets on subcategories only, older files are folded on read; v6 dropped the legacy savings lists, older files that carry them still parse; v5 recurring rules + occurrences; v2 added `pots`, `entries`; v3 transfers use `toWalletId`; v4 `walletConfigs` are balance checkpoints). v1/v2 files still restore: `BackupCodec.fromJson` and `restoreBackup` run every transaction through `normalizeLegacyTransfer()` (`data/backup/LegacyTransfers.kt`); files newer than the app's format are refused.
 
 ## 8. Statistics foundations (`data/stats/`)
 Pure, unit-tested statistics rules; nothing here touches Android or the database directly.

@@ -9,6 +9,7 @@ import com.example.myapplication.data.home.buildHomeReport
 import com.example.myapplication.data.model.MonthlyData
 import com.example.myapplication.data.model.SavingEntry
 import com.example.myapplication.data.model.SavingPot
+import com.example.myapplication.data.model.SubcategoryBudget
 import com.example.myapplication.data.repository.TransactionRepository
 import com.example.myapplication.domain.AppScope
 import com.example.myapplication.domain.BalanceSession
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -150,22 +152,33 @@ class HomeViewModel(
         appScope.launch { confirmRecurring.skip(occurrence) }
     }
 
-    private val _showBudgetConfirmation = MutableStateFlow(false)
-    val showBudgetConfirmation: StateFlow<Boolean> = _showBudgetConfirmation.asStateFlow()
+    private val _rolloverOffer = MutableStateFlow<List<SubcategoryBudget>?>(null)
 
-    /** Shows the prompt when the real current month is on screen and has not been handled yet. */
+    /** The previous month's budgets offered for reuse; null while there is nothing to offer. */
+    val rolloverOffer: StateFlow<List<SubcategoryBudget>?> = _rolloverOffer.asStateFlow()
+
+    /**
+     * Offers last month's budgets when the real current month is on screen and has not been handled yet. A month
+     * that already has budgets, or a previous one without, is simply marked as handled.
+     */
     fun checkMonthlyBudgetConfirmation() {
-        if (rollover.shouldPrompt(month.currentMonthYear.value)) _showBudgetConfirmation.value = true
-    }
-
-    fun confirmMonthlyBudget(copyFromPreviousMonth: Boolean) {
         val current = month.currentMonthYear.value
-        _showBudgetConfirmation.value = false
-        appScope.launch { rollover.confirm(current, copyFromPreviousMonth) }
+        if (!rollover.shouldPrompt(current)) return
+        viewModelScope.launch {
+            val offer = rollover.offer(current)
+            if (offer.isEmpty()) rollover.dismiss(current) else _rolloverOffer.value = offer
+        }
     }
 
-    fun dismissBudgetConfirmation() {
+    /** Sets the budgets the user kept (subcategory id -> amount). */
+    fun applyRollover(amounts: Map<String, Double>) {
+        val current = month.currentMonthYear.value
+        _rolloverOffer.value = null
+        appScope.launch { rollover.confirm(current, amounts) }
+    }
+
+    fun dismissRollover() {
         rollover.dismiss(month.currentMonthYear.value)
-        _showBudgetConfirmation.value = false
+        _rolloverOffer.value = null
     }
 }

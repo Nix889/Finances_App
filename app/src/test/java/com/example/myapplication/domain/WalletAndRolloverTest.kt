@@ -2,6 +2,7 @@ package com.example.myapplication.domain
 
 import com.example.myapplication.data.model.MonthlyData
 import com.example.myapplication.data.model.SavingPot
+import com.example.myapplication.data.model.SubcategoryBudget
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.model.Wallet
 import com.example.myapplication.data.model.WalletMonthlyConfig
@@ -152,28 +153,47 @@ class BudgetRolloverTest {
         assertTrue(r.shouldPrompt("2026-05"))
     }
 
+    private fun budget(sub: String, month: String, amount: Double) = SubcategoryBudget(sub, month, amount)
+
     @Test
-    fun `confirm with copy copies from the previous month`() = runTest {
+    fun `the offer is the previous month's budgets, without empty ones`() = runTest {
+        val catalog = FakeCatalogRepository()
+        catalog.budgets["2026-04"] = listOf(budget("lunch", "2026-04", 120.0), budget("bus", "2026-04", 0.0), budget("rent", "2026-04", 800.0))
+        val offer = rollover(FakeRolloverStore(), catalog).offer("2026-05")
+        assertEquals(listOf("lunch", "rent"), offer.map { it.subCategoryId })
+    }
+
+    @Test
+    fun `the offer looks at december for january`() = runTest {
+        val catalog = FakeCatalogRepository()
+        catalog.budgets["2026-12"] = listOf(budget("lunch", "2026-12", 100.0))
+        assertEquals(1, rollover(FakeRolloverStore(), catalog).offer("2027-01").size)
+    }
+
+    @Test
+    fun `nothing is offered when the month already has budgets or the previous one had none`() = runTest {
+        val catalog = FakeCatalogRepository()
+        assertTrue(rollover(FakeRolloverStore(), catalog).offer("2026-05").isEmpty())
+        catalog.budgets["2026-04"] = listOf(budget("lunch", "2026-04", 120.0))
+        catalog.budgets["2026-05"] = listOf(budget("bus", "2026-05", 30.0))
+        assertTrue(rollover(FakeRolloverStore(), catalog).offer("2026-05").isEmpty())
+    }
+
+    @Test
+    fun `confirm sets the chosen budgets and remembers the month`() = runTest {
         val catalog = FakeCatalogRepository()
         val store = FakeRolloverStore()
-        rollover(store, catalog).confirm("2026-05", copyFromPreviousMonth = true)
-        assertEquals(listOf("2026-04" to "2026-05"), catalog.copied)
+        rollover(store, catalog).confirm("2026-05", mapOf("lunch" to 110.0))
+        assertEquals(listOf("2026-05" to mapOf("lunch" to 110.0)), catalog.applied)
         assertEquals("2026-05", store.last)
     }
 
     @Test
-    fun `confirm across a year boundary copies from december`() = runTest {
-        val catalog = FakeCatalogRepository()
-        rollover(FakeRolloverStore(), catalog).confirm("2027-01", copyFromPreviousMonth = true)
-        assertEquals(listOf("2026-12" to "2027-01"), catalog.copied)
-    }
-
-    @Test
-    fun `confirm without copy and dismiss copy nothing but remember the month`() = runTest {
+    fun `confirming nothing and dismissing set nothing but remember the month`() = runTest {
         val catalog = FakeCatalogRepository()
         val store = FakeRolloverStore()
-        rollover(store, catalog).confirm("2026-05", copyFromPreviousMonth = false)
-        assertTrue(catalog.copied.isEmpty())
+        rollover(store, catalog).confirm("2026-05", emptyMap())
+        assertTrue(catalog.applied.isEmpty())
         assertEquals("2026-05", store.last)
         assertNull(FakeRolloverStore().last)
     }

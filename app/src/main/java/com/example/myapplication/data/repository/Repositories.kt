@@ -12,6 +12,7 @@ import com.example.myapplication.data.model.RecurringRule
 import com.example.myapplication.data.model.SavingEntry
 import com.example.myapplication.data.model.SavingPot
 import com.example.myapplication.data.model.Subcategory
+import com.example.myapplication.data.model.SubcategoryBudget
 import com.example.myapplication.data.model.Transaction
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.model.Wallet
@@ -99,7 +100,12 @@ interface CatalogRepository {
 
     suspend fun updateCategoryBudget(categoryId: String, monthYear: String, amount: Double)
     suspend fun updateSubcategoryBudget(subCategoryId: String, monthYear: String, amount: Double, percentage: Double? = null)
-    suspend fun copyBudgetsFromPreviousMonth(fromMonthYear: String, toMonthYear: String)
+
+    /** The subcategory budgets set for [monthYear]. */
+    suspend fun getSubcategoryBudgets(monthYear: String): List<SubcategoryBudget>
+
+    /** Sets several subcategory budgets of [monthYear] at once (subcategory id -> amount), in one transaction. */
+    suspend fun setSubcategoryBudgets(monthYear: String, amounts: Map<String, Double>)
 }
 
 interface SavingsRepository {

@@ -438,11 +438,13 @@ class RoomFinanceRepository(
         dao.insertSubcategoryBudget(SubcategoryBudget(subCategoryId, monthYear, amount.round(), percentage))
     }
 
-    override suspend fun copyBudgetsFromPreviousMonth(fromMonthYear: String, toMonthYear: String) {
+    override suspend fun getSubcategoryBudgets(monthYear: String): List<SubcategoryBudget> =
+        dao.getSubcategoryBudgetsListByMonth(monthYear)
+
+    override suspend fun setSubcategoryBudgets(monthYear: String, amounts: Map<String, Double>) {
         db.withTransaction {
-            val prevSubBudgets = dao.getSubcategoryBudgetsListByMonth(fromMonthYear)
-            prevSubBudgets.forEach { prev ->
-                dao.insertSubcategoryBudget(SubcategoryBudget(prev.subCategoryId, toMonthYear, prev.budgetAmount, prev.percentage))
+            amounts.forEach { (subCategoryId, amount) ->
+                dao.insertSubcategoryBudget(SubcategoryBudget(subCategoryId, monthYear, amount.round(), null))
             }
         }
     }

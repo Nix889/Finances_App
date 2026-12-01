@@ -70,8 +70,8 @@ class BackupCodecTest {
     }
 
     @Test
-    fun `current format is v6 and transfers keep their destination in toWalletId`() {
-        assertEquals(6, BACKUP_FORMAT_VERSION)
+    fun `current format is v7 and transfers keep their destination in toWalletId`() {
+        assertEquals(7, BACKUP_FORMAT_VERSION)
         val restored = BackupCodec.fromJson(BackupCodec.toJson(sample()))!!
         val transfer = restored.transactions.single { it.type == TransactionType.TRANSFER }
         assertEquals("w2", transfer.toWalletId)

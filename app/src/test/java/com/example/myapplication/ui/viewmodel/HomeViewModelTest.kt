@@ -7,6 +7,7 @@ import com.example.myapplication.data.model.MonthlyData
 import com.example.myapplication.data.model.PotKind
 import com.example.myapplication.data.model.PotRuleType
 import com.example.myapplication.data.model.SavingPot
+import com.example.myapplication.data.model.SubcategoryBudget
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.model.Wallet
 import com.example.myapplication.data.model.WalletMonthlyConfig
@@ -38,7 +39,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -62,8 +63,11 @@ class HomeViewModelTest {
         today: LocalDate,
         databaseAnswers: Boolean = true,
         dateTicks: kotlinx.coroutines.flow.Flow<Unit> = kotlinx.coroutines.flow.flowOf(Unit),
-        todayNow: () -> LocalDate = { today }
+        todayNow: () -> LocalDate = { today },
+        catalogBudgets: Boolean = true
     ) {
+        val catalog: com.example.myapplication.fakes.FakeCatalogRepository =
+            if (catalogBudgets) FakeCatalogForHome() else com.example.myapplication.fakes.FakeCatalogRepository()
         val months = FakeMonthRepository().also { it.answers = databaseAnswers }
         val savings = FakeSavingsRepository()
         val store = FakeRolloverStore()
@@ -78,7 +82,7 @@ class HomeViewModelTest {
             balance = BalanceSession(FakeWalletRepository(), scope.backgroundScope),
             transactions = transactionRepo,
             potActions = PotActions(savings, events, AppScope(scope), now = { 1_773_576_000_000L }, zone = ZoneOffset.UTC),
-            rollover = BudgetRollover(FakeCatalogForHome(), store, realMonth = { "2026-03" }),
+            rollover = BudgetRollover(catalog, store, realMonth = { "2026-03" }),
             recurring = RecurringSession(recurringRepo, scope.backgroundScope),
             confirmRecurring = ConfirmRecurring(transactionRepo, recurringRepo, events, AppScope(scope), zone = ZoneOffset.UTC),
             appScope = AppScope(scope),
@@ -92,7 +96,11 @@ class HomeViewModelTest {
         }
     }
 
-    private class FakeCatalogForHome : com.example.myapplication.fakes.FakeCatalogRepository()
+    private class FakeCatalogForHome : com.example.myapplication.fakes.FakeCatalogRepository() {
+        init {
+            budgets["2026-02"] = listOf(SubcategoryBudget("lunch", "2026-02", 120.0))
+        }
+    }
 
     private fun wallet() = Wallet("w1", "Cash", "#000000", "Wallet", 0L, 0.0, false)
 
@@ -186,26 +194,39 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `the budget prompt appears once for the real month and can be dismissed`() = runTest {
+    fun `last month's budgets are offered once for the real month and can be dismissed`() = runTest {
         val s = Setup(this, today)
-        assertFalse(s.vm.showBudgetConfirmation.value)
+        assertNull(s.vm.rolloverOffer.value)
         s.vm.checkMonthlyBudgetConfirmation()
-        assertTrue(s.vm.showBudgetConfirmation.value)
+        advanceUntilIdle()
+        assertEquals(listOf("lunch"), s.vm.rolloverOffer.value!!.map { it.subCategoryId })
 
-        s.vm.dismissBudgetConfirmation()
-        assertFalse(s.vm.showBudgetConfirmation.value)
+        s.vm.dismissRollover()
+        assertNull(s.vm.rolloverOffer.value)
         assertEquals("2026-03", s.store.last)
         s.vm.checkMonthlyBudgetConfirmation()
-        assertFalse(s.vm.showBudgetConfirmation.value)
+        advanceUntilIdle()
+        assertNull(s.vm.rolloverOffer.value)
     }
 
     @Test
-    fun `confirming the prompt hides it and remembers the month`() = runTest {
+    fun `applying the offer hides it, sets the chosen budgets and remembers the month`() = runTest {
         val s = Setup(this, today)
         s.vm.checkMonthlyBudgetConfirmation()
-        s.vm.confirmMonthlyBudget(copyFromPreviousMonth = false)
         advanceUntilIdle()
-        assertFalse(s.vm.showBudgetConfirmation.value)
+        s.vm.applyRollover(mapOf("lunch" to 100.0))
+        advanceUntilIdle()
+        assertNull(s.vm.rolloverOffer.value)
+        assertEquals(listOf("2026-03" to mapOf("lunch" to 100.0)), s.catalog.applied)
+        assertEquals("2026-03", s.store.last)
+    }
+
+    @Test
+    fun `with nothing to offer the month is marked as handled without asking`() = runTest {
+        val s = Setup(this, today, catalogBudgets = false)
+        s.vm.checkMonthlyBudgetConfirmation()
+        advanceUntilIdle()
+        assertNull(s.vm.rolloverOffer.value)
         assertEquals("2026-03", s.store.last)
     }
 
