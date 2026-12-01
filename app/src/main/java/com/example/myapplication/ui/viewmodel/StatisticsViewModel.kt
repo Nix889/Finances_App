@@ -35,7 +35,9 @@ import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
 import java.time.YearMonth
 
-enum class StatisticsTab(val label: String) { OVERVIEW("Overview"), SPENDING("Spending"), BUDGETS("Budgets"), TRENDS("Trends") }
+enum class StatisticsTab(val label: String) {
+    OVERVIEW("Overview"), SPENDING("Spending"), COMPARE("Compare"), BUDGETS("Budgets"), TRENDS("Trends")
+}
 
 sealed interface StatisticsUiState {
     data object Loading : StatisticsUiState
@@ -45,7 +47,9 @@ sealed interface StatisticsUiState {
 private data class Sources(
     val rows: List<StatRow>,
     val previousRows: List<StatRow>,
-    val concepts: List<ConceptTotal>
+    val concepts: List<ConceptTotal>,
+    val compareMonths: List<YearMonth>,
+    val compareRows: List<StatRow>
 )
 
 /**
@@ -86,11 +90,16 @@ class StatisticsViewModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<StatisticsUiState> = combine(period, _trendCategory) { p, c -> p to c }
         .flatMapLatest { (p, trendCategory) ->
+            // The Compare tab always looks at the last months up to the one on screen, whatever the preset.
+            val compareWindow = Period.MonthRange(YearMonth.parse(month.currentMonthYear.value).minusMonths(COMPARE_MONTHS - 1L), YearMonth.parse(month.currentMonthYear.value))
             val sources = combine(
                 stats.getStatRows(p),
                 stats.getStatRows(p.previous()),
-                stats.getTopConcepts(p, TOP_CONCEPTS)
-            ) { rows, previous, concepts -> Sources(rows, previous, concepts) }
+                stats.getTopConcepts(p, TOP_CONCEPTS),
+                stats.getStatRows(compareWindow)
+            ) { rows, previous, concepts, compareRows ->
+                Sources(rows, previous, concepts, compareWindow.months(), compareRows)
+            }
             combine(sources, stats.getBudgets(p), month.monthlyData, balance.timeline, savingEntries) { s, budgets, data, timeline, entries ->
                 build(p, s, budgets, data, timeline, trendCategory, entries)
             }
@@ -121,6 +130,8 @@ class StatisticsViewModel(
                 walletIds = data.wallets.map { it.id },
                 today = today(),
                 trendCategoryId = trendCategory,
+                compareMonths = s.compareMonths,
+                compareRows = s.compareRows,
                 reservedInPots = p.months().map { it.toString() }.toSet().let { months ->
                     entries.filter { it.monthYear in months }.sumOf { it.amount }
                 }
@@ -150,5 +161,6 @@ class StatisticsViewModel(
 
     private companion object {
         const val TOP_CONCEPTS = 8
+        const val COMPARE_MONTHS = 6
     }
 }

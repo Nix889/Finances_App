@@ -28,7 +28,10 @@ data class StatisticsInput(
     /** The category whose monthly spending the Trends tab charts, null for none. */
     val trendCategoryId: String? = null,
     /** Money put into saving pots during the period, net of what was taken out. */
-    val reservedInPots: Double = 0.0
+    val reservedInPots: Double = 0.0,
+    /** The months the Compare tab shows, oldest first, and the aggregate rows that cover them. */
+    val compareMonths: List<YearMonth> = emptyList(),
+    val compareRows: List<StatRow> = emptyList()
 )
 
 /** Immutable result for the four Statistics tabs. */
@@ -37,7 +40,8 @@ data class StatisticsReport(
     val overview: OverviewReport,
     val spending: SpendingReport,
     val budgets: BudgetsReport,
-    val trends: TrendsReport
+    val trends: TrendsReport,
+    val compare: SubcategoryComparison = SubcategoryComparison(emptyList(), emptyList())
 )
 
 data class OverviewReport(
@@ -239,5 +243,7 @@ fun buildStatisticsReport(input: StatisticsInput): StatisticsReport {
         category = trendCategory
     )
 
-    return StatisticsReport(input.period, overview, spending, budgetsReport, trends)
+    val compare = buildSubcategoryComparison(input.compareMonths, input.compareRows, input.categories, input.subcategories)
+
+    return StatisticsReport(input.period, overview, spending, budgetsReport, trends, compare)
 }

@@ -7,8 +7,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import com.example.myapplication.ui.components.charts.compactAmount
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -335,6 +342,172 @@ fun SpendingTab(
             }
         }
     }
+}
+
+// ---- Compare ---------------------------------------------------------------------------------
+
+private val NAME_WIDTH = 132.dp
+private val CELL_WIDTH = 64.dp
+private val LINE_HEIGHT = 38.dp
+
+/**
+ * Spending per category and subcategory over the last months, side by side, so it is easy to see which ones go up
+ * or down. The names stay in place while the months scroll sideways; the last column is the last month against the
+ * one before it. Tap a category to fold it, a subcategory to see its transactions of the last month.
+ */
+@Composable
+fun CompareTab(
+    report: StatisticsReport,
+    onOpenPeriodTransactions: (Period, PeriodFilter) -> Unit
+) {
+    val privacy = LocalPrivacyMode.current
+    val compare = report.compare
+    val anchor = compare.months.lastOrNull()
+    val scroll = rememberScrollState()
+    val folded = remember { mutableStateMapOf<String, Boolean>() }
+    val labels = monthLabels(compare.months)
+
+    fun amount(value: Double) = when {
+        value == 0.0 -> "-"
+        privacy -> "•••"
+        else -> compactAmount(value)
+    }
+
+    LazyColumn(contentPadding = TAB_PADDING, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (anchor == null || compare.categories.isEmpty()) {
+            item { EmptyState("No spending in the last ${compare.months.size.coerceAtLeast(1)} months.") }
+            return@LazyColumn
+        }
+        item {
+            Text(
+                "Spending per subcategory in the last ${compare.months.size} months, up to ${anchor.format(DateTimeFormatter.ofPattern("MMMM yyyy"))}. " +
+                    "Tap a subcategory to see its transactions of that month.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(NAME_WIDTH))
+                Row(Modifier.weight(1f).horizontalScroll(scroll)) {
+                    labels.forEach { CompareCell(it, bold = true) }
+                    CompareCell("vs prev.", bold = true)
+                }
+            }
+        }
+        compare.categories.forEach { category ->
+            val isFolded = folded[category.categoryId] == true
+            item(key = category.categoryId) {
+                CompareLine(
+                    scroll = scroll,
+                    name = category.name,
+                    dotColor = colorFromHex(category.colorHex),
+                    folded = isFolded,
+                    values = category.values.map(::amount),
+                    change = category.change,
+                    bold = true,
+                    onClick = { folded[category.categoryId] = !isFolded }
+                )
+            }
+            if (!isFolded) {
+                items(category.subcategories, key = { "${category.categoryId}/${it.subCategoryId}" }) { sub ->
+                    CompareLine(
+                        scroll = scroll,
+                        name = sub.name,
+                        values = sub.values.map(::amount),
+                        change = sub.change,
+                        bold = false,
+                        onClick = {
+                            onOpenPeriodTransactions(
+                                Period.Month(anchor),
+                                if (sub.subCategoryId != null) PeriodFilter(categoryId = category.categoryId, subCategoryId = sub.subCategoryId)
+                                else PeriodFilter(categoryId = category.categoryId, withoutSubcategory = true)
+                            )
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompareLine(
+    scroll: ScrollState,
+    name: String,
+    values: List<String>,
+    change: Delta,
+    bold: Boolean,
+    onClick: () -> Unit,
+    dotColor: Color? = null,
+    folded: Boolean? = null
+) {
+    Row(
+        Modifier.fillMaxWidth().height(LINE_HEIGHT).clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(Modifier.width(NAME_WIDTH).padding(start = if (bold) 0.dp else 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (dotColor != null) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(dotColor))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                name,
+                style = if (bold) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
+                fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (folded != null) {
+                Icon(
+                    if (folded) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
+                    contentDescription = if (folded) "Show subcategories of $name" else "Hide subcategories of $name",
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        Row(Modifier.weight(1f).horizontalScroll(scroll)) {
+            values.forEachIndexed { index, text -> CompareCell(text, bold = bold || index == values.lastIndex) }
+            ChangeCell(change)
+        }
+    }
+}
+
+@Composable
+private fun CompareCell(text: String, bold: Boolean = false) {
+    Text(
+        text,
+        modifier = Modifier.width(CELL_WIDTH),
+        textAlign = TextAlign.End,
+        style = MaterialTheme.typography.bodySmall,
+        fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
+        maxLines = 1
+    )
+}
+
+/** The last month against the one before: spending up is shown in the error colour, down in the good one. */
+@Composable
+private fun ChangeCell(change: Delta) {
+    val (text, color) = when {
+        change.current == 0.0 && change.previous == 0.0 -> "" to MaterialTheme.colorScheme.onSurfaceVariant
+        change.previous == 0.0 -> "new" to ExpenseColor
+        abs(change.change) < 0.005 -> "=" to MaterialTheme.colorScheme.onSurfaceVariant
+        else -> {
+            val percent = ((change.changePercent ?: 0.0)).roundToInt()
+            (if (change.change > 0) "+$percent%" else "$percent%") to if (change.change > 0) ExpenseColor else IncomeColor
+        }
+    }
+    Text(
+        text,
+        modifier = Modifier.width(CELL_WIDTH),
+        textAlign = TextAlign.End,
+        style = MaterialTheme.typography.bodySmall,
+        fontWeight = FontWeight.SemiBold,
+        color = color,
+        maxLines = 1
+    )
 }
 
 // ---- Budgets ---------------------------------------------------------------------------------

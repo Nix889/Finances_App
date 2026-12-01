@@ -17,6 +17,15 @@ For how the app works today see `docs/App_Architecture.md`; closed plans and old
 
 ---
 
+## 2026-12-01 - Subcategory comparison
+
+New **Compare** tab in Statistics: every category and subcategory's spending for the last 6 months side by side (up to the month on screen, whatever the period chosen), with the last month against the one before in the error or good colour. Names stay in place while the months scroll sideways; a category folds, and tapping a subcategory opens its transactions of the last month. Spending without a subcategory is shown as General.
+
+**Not done / limits**
+- 456 unit tests pass and the debug build compiles; the layout was not seen on a device (the table scrolls sideways on narrow screens).
+
+---
+
 ## 2026-12-01 - Budgets per subcategory
 
 **Database v17, backup format 7** ("Budget by subcategory")

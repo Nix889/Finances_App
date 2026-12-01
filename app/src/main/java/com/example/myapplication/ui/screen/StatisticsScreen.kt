@@ -121,6 +121,10 @@ fun StatisticsScreen(
                         report = s.report,
                         onOpenPeriodTransactions = onOpenPeriodTransactions
                     )
+                    StatisticsTab.COMPARE -> CompareTab(
+                        report = s.report,
+                        onOpenPeriodTransactions = onOpenPeriodTransactions
+                    )
                     StatisticsTab.BUDGETS -> BudgetsTab(
                         report = s.report,
                         onOpenPeriodTransactions = onOpenPeriodTransactions,
