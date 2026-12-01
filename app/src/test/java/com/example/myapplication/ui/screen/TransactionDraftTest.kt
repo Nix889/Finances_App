@@ -40,6 +40,13 @@ class TransactionDraftTest {
     }
 
     @Test
+    fun `an unfinished or impossible amount blocks saving`() {
+        assertEquals("Finish the amount", validExpense().apply { amountExpression = "12+" }.firstProblem)
+        assertEquals("Finish the amount", validExpense().apply { amountExpression = "12/0" }.firstProblem)
+        assertNull(validExpense().apply { amountExpression = "12+8" }.firstProblem)
+    }
+
+    @Test
     fun `missing wallet is reported`() {
         assertEquals("Choose a wallet", validExpense().apply { walletId = "" }.firstProblem)
     }
@@ -112,7 +119,8 @@ class TransactionDraftTest {
         val tx = d.toTransaction()
         assertEquals("", tx.categoryId)
         assertEquals("p1", tx.personId)
-        assertNull("loans never link to a saving pot", tx.savingPotId)
+        // A loan from a savings wallet may take money from a pot; editing it later must not forget which.
+        assertEquals("g1", tx.savingPotId)
     }
 
     @Test

@@ -233,6 +233,22 @@ fun personLoanBalance(personId: String, loanTransactions: List<Transaction>): Do
             }
         }.round()
 
+/** What people owe you and what you owe them, netted per person (A owing you does not cancel what you owe B). */
+data class LoanPositions(val owedToYou: Double, val youOwe: Double)
+
+fun loanPositions(loanTransactions: List<Transaction>): LoanPositions {
+    val perPerson = loanTransactions
+        .filter { it.type == TransactionType.LOAN_GIVEN || it.type == TransactionType.LOAN_TAKEN }
+        .groupBy { it.personId.orEmpty() }
+        .map { (_, list) ->
+            list.sumOf { if (it.type == TransactionType.LOAN_GIVEN) it.amount else -it.amount }.round()
+        }
+    return LoanPositions(
+        owedToYou = perPerson.filter { it > 0.0 }.sum().round(),
+        youOwe = perPerson.filter { it < 0.0 }.sumOf { -it }.round()
+    )
+}
+
 fun netWorth(
     wallets: List<Wallet>,
     balances: Map<String, Double>,
@@ -246,14 +262,7 @@ fun netWorth(
     }
     val reserved = wallets.filter { it.isSavings }.sumOf { reservedByWallet[it.id] ?: 0.0 }
 
-    val perPerson = loanTransactions
-        .filter { it.type == TransactionType.LOAN_GIVEN || it.type == TransactionType.LOAN_TAKEN }
-        .groupBy { it.personId.orEmpty() }
-        .map { (_, list) ->
-            list.sumOf { if (it.type == TransactionType.LOAN_GIVEN) it.amount else -it.amount }.round()
-        }
-    val owedToYou = perPerson.filter { it > 0.0 }.sum().round()
-    val youOwe = perPerson.filter { it < 0.0 }.sumOf { -it }.round()
+    val (owedToYou, youOwe) = loanPositions(loanTransactions)
 
     return NetWorth(
         total = (walletTotal + owedToYou - youOwe).round(),

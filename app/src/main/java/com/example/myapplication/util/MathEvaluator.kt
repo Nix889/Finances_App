@@ -1,5 +1,58 @@
 package com.example.myapplication.util
 
+/**
+ * Rules for typing an amount expression on the keypad, so a wrong one cannot be built: no operator without
+ * a number before it, one decimal point per number, at most [MAX_DECIMALS] decimals and [MAX_DIGITS] digits.
+ */
+object AmountInput {
+    private const val OPERATORS = "+-*/"
+    private const val MAX_DIGITS = 12
+    private const val MAX_DECIMALS = 2
+    private const val MAX_LENGTH = 40
+    private val COMPLETE = Regex("""\d+(\.\d+)?([+\-*/]\d+(\.\d+)?)*""")
+    private val DIVISOR = Regex("""/(\d+(\.\d+)?)""")
+
+    /** The expression after pressing [key] (a digit, '.', or an operator), or null when that key is not allowed now. */
+    fun append(current: String, key: Char): String? {
+        val next = when {
+            key in OPERATORS -> when {
+                current.isEmpty() -> return null
+                // A new operator replaces the last one (or the dangling decimal point).
+                current.last() in OPERATORS || current.last() == '.' -> current.dropLast(1) + key
+                else -> current + key
+            }
+            key == '.' -> {
+                val number = lastNumber(current)
+                when {
+                    '.' in number -> return null
+                    number.isEmpty() -> "${current}0."
+                    else -> "$current."
+                }
+            }
+            key.isDigit() -> {
+                val number = lastNumber(current)
+                when {
+                    '.' in number && number.substringAfter('.').length >= MAX_DECIMALS -> return null
+                    '.' !in number && number.length >= MAX_DIGITS -> return null
+                    number == "0" -> current.dropLast(1) + key
+                    else -> current + key
+                }
+            }
+            else -> return null
+        }
+        return next.takeIf { it.length <= MAX_LENGTH }
+    }
+
+    /** True when [expression] is a finished calculation: numbers and operators in order, no division by zero. */
+    fun isComplete(expression: String): Boolean {
+        if (expression.isEmpty()) return true
+        if (!COMPLETE.matches(expression)) return false
+        return DIVISOR.findAll(expression).none { it.groupValues[1].toDouble() == 0.0 }
+    }
+
+    private fun lastNumber(expression: String) = expression.takeLastWhile { it !in OPERATORS }
+}
+
 object MathEvaluator {
     fun evaluate(expression: String): Double {
         try {

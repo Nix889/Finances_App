@@ -42,8 +42,8 @@ fun transactionDisplayLabel(
             val destinationName = wallets.find { it.id == transaction.toWalletId }?.name
             if (destinationName != null) "Transfer to $destinationName" else "Transfer"
         }
-        TransactionType.LOAN_GIVEN -> "Loan given"
-        TransactionType.LOAN_TAKEN -> "Loan received"
+        TransactionType.LOAN_GIVEN -> "Lend"
+        TransactionType.LOAN_TAKEN -> "Borrow"
         TransactionType.ADJUSTMENT -> "Balance Adjustment"
         else -> {
             val categoryName = categories.find { it.id == transaction.categoryId }?.name ?: "Uncategorized"

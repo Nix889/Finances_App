@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.myapplication.util.colorFromHex
 import com.example.myapplication.util.parseAmountOrNull
+import com.example.myapplication.util.sanitizeAmountInput
 import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.TransactionType
 import com.example.myapplication.data.model.Wallet
@@ -245,14 +246,7 @@ fun WalletsStep(wallets: MutableList<Pair<Wallet, Double>>) {
         Spacer(modifier = Modifier.height(8.dp))
         OutlinedTextField(
             value = balance,
-            onValueChange = { input ->
-                val sanitized = input.replace(',', '.')
-                if (sanitized.isEmpty() || sanitized.all { char -> char.isDigit() || char == '.' }) {
-                    if (sanitized.count { it == '.' } <= 1) {
-                        balance = sanitized
-                    }
-                }
-            },
+            onValueChange = { input -> sanitizeAmountInput(input, allowNegative = true)?.let { balance = it } },
             label = { Text("Balance") },
             modifier = Modifier.fillMaxWidth(),
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal)

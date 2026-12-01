@@ -28,8 +28,9 @@ class PotLinkTest {
     }
 
     @Test
-    fun `loans received never link`() {
-        assertEquals(PotLinkMode.NONE, potLinkMode(TransactionType.LOAN_TAKEN, true, false))
+    fun `money received from a loan can be reserved like income`() {
+        assertEquals(PotLinkMode.DEPOSIT, potLinkMode(TransactionType.LOAN_TAKEN, true, false))
+        assertEquals(PotLinkMode.NONE, potLinkMode(TransactionType.LOAN_TAKEN, false, false))
     }
 
     @Test

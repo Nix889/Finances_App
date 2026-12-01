@@ -163,7 +163,8 @@ fun potLinkMode(
     TransactionType.EXPENSE,
     TransactionType.LOAN_GIVEN ->
         if (sourceIsSavings) PotLinkMode.WITHDRAW else PotLinkMode.NONE
-    TransactionType.LOAN_TAKEN -> PotLinkMode.NONE
+    // Money someone pays back (or lends) arrives like income, so it can be reserved for a pot.
+    TransactionType.LOAN_TAKEN -> if (sourceIsSavings) PotLinkMode.DEPOSIT else PotLinkMode.NONE
     TransactionType.TRANSFER -> when {
         destIsSavings && !sourceIsSavings -> PotLinkMode.DEPOSIT
         sourceIsSavings && !destIsSavings -> PotLinkMode.WITHDRAW

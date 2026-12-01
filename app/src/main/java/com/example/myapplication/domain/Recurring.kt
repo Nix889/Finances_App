@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 
 private const val STOP_TIMEOUT_MS = 5_000L
@@ -101,7 +102,8 @@ class ConfirmRecurring(
 class ManageRecurring(
     private val recurring: RecurringRepository,
     private val events: AppEvents,
-    private val scope: AppScope
+    private val scope: AppScope,
+    private val today: () -> LocalDate = { LocalDate.now() }
 ) {
 
     /** True when [rule] can be stored: positive amount, a real day, and a transfer between two different wallets. */
@@ -117,8 +119,14 @@ class ManageRecurring(
         return true
     }
 
+    /**
+     * Pauses or resumes [rule]. The months it was paused are ignored: resuming moves its start to the current
+     * month instead of suggesting everything that was skipped meanwhile.
+     */
     suspend fun setPaused(rule: RecurringRule, paused: Boolean) {
-        recurring.saveRecurringRule(rule.copy(paused = paused))
+        val current = YearMonth.from(today())
+        val start = if (!paused && YearMonth.parse(rule.startMonth) < current) current.toString() else rule.startMonth
+        recurring.saveRecurringRule(rule.copy(paused = paused, startMonth = start))
     }
 
     suspend fun delete(rule: RecurringRule) {

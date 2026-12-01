@@ -132,6 +132,33 @@ class RecurringTest {
     }
 
     @Test
+    fun `resuming a rule ignores the months it was paused`() = runTest {
+        val s = Setup(backgroundScope, this)
+        val manage = ManageRecurring(s.repo, s.events, AppScope(this)) { today }
+        val rule = rent(start = "2026-01")
+        manage.save(rule)
+
+        manage.setPaused(rule, true)
+        assertEquals("2026-01", s.repo.rules.value.single().startMonth)
+
+        manage.setPaused(s.repo.rules.value.single(), false)
+        val resumed = s.repo.rules.value.single()
+        assertFalse(resumed.paused)
+        assertEquals("2026-03", resumed.startMonth)
+        assertEquals(listOf("2026-03"), due(resumed).map { it.month.toString() })
+    }
+
+    @Test
+    fun `a rule that starts in the future keeps its start when resumed`() = runTest {
+        val s = Setup(backgroundScope, this)
+        val manage = ManageRecurring(s.repo, s.events, AppScope(this)) { today }
+        val rule = rent(start = "2026-06").copy(paused = true)
+        manage.save(rule)
+        manage.setPaused(rule, false)
+        assertEquals("2026-06", s.repo.rules.value.single().startMonth)
+    }
+
+    @Test
     fun `pausing keeps the rule and deleting can be undone with its history`() = runTest {
         val s = Setup(backgroundScope, this)
         val rule = rent()

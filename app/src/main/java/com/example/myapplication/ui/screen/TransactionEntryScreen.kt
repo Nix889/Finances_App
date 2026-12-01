@@ -58,6 +58,8 @@ import com.example.myapplication.data.settings.KeypadAlignment
 import com.example.myapplication.data.settings.LocalAppSettings
 import com.example.myapplication.data.settings.RailSide
 import com.example.myapplication.ui.components.NumericKeypad
+import com.example.myapplication.ui.components.ReserveBannerSide
+import com.example.myapplication.ui.components.bannerStaysAbove
 import com.example.myapplication.ui.viewmodel.TransactionsViewModel
 import com.example.myapplication.util.EntryDefaults
 import com.example.myapplication.util.formatCurrency
@@ -108,11 +110,13 @@ fun TransactionEntryScreen(
     val allEntries by viewModel.savingEntries.collectAsStateWithLifecycle()
     val reservedByWallet by viewModel.walletReserved.collectAsStateWithLifecycle()
 
-    // Wait for the source transaction to be available, then freeze a copy of it.
+    // Load the source transaction and freeze a copy of it. It is looked up by id, not in the month on screen:
+    // the editor can be opened from Statistics for a transaction of another month.
     var seed by remember { mutableStateOf<Transaction?>(null) }
-    LaunchedEffect(seedId, monthlyData.transactions) {
+    LaunchedEffect(seedId) {
         if (seedId != null && seed == null) {
-            seed = monthlyData.transactions.find { it.id == seedId }
+            val found = viewModel.transactionById(seedId)
+            if (found == null) onNavigateBack() else seed = found
         }
     }
     // Only an edit keeps the original (to update/undo it); a duplicate saves as a brand-new row.
@@ -398,44 +402,48 @@ fun TransactionEntryScreen(
                 formPager(Modifier.weight(1f).fillMaxWidth())
             }
 
-            // Docked keypad: a sibling below the pager, so the pager's viewport shrinks and the
-            // pinned amount display can never end up underneath it. Width/side from Settings.
-            AnimatedVisibility(
-                visible = keypadVisible,
-                enter = expandVertically(),
-                exit = shrinkVertically()
-            ) {
-                currentDraft?.let { current ->
-                    Box(Modifier.fillMaxWidth()) {
-                        KeypadPanel(
-                            draft = current,
-                            showTitle = true,
-                            showDone = true,
-                            onDone = { keypadVisible = false },
-                            onSaveAndNew = if (isEditing) null else ::saveAndNew,
-                            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                            modifier = when (settings.keypadAlignment) {
-                                KeypadAlignment.FULL -> Modifier.fillMaxWidth()
-                                KeypadAlignment.LEFT -> Modifier.fillMaxWidth(0.82f).align(Alignment.CenterStart)
-                                KeypadAlignment.RIGHT -> Modifier.fillMaxWidth(0.82f).align(Alignment.CenterEnd)
-                            }
-                        )
+            // The keypad or the action bar: everything along the bottom, which the banner stays above.
+            Column(Modifier.bannerStaysAbove()) {
+                // Docked keypad: a sibling below the pager, so the pager's viewport shrinks and the
+                // pinned amount display can never end up underneath it. Width/side from Settings.
+                AnimatedVisibility(
+                    visible = keypadVisible,
+                    enter = expandVertically(),
+                    exit = shrinkVertically()
+                ) {
+                    currentDraft?.let { current ->
+                        Box(Modifier.fillMaxWidth()) {
+                            KeypadPanel(
+                                draft = current,
+                                showTitle = true,
+                                showDone = true,
+                                onDone = { keypadVisible = false },
+                                onSaveAndNew = if (isEditing) null else ::saveAndNew,
+                                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                                modifier = when (settings.keypadAlignment) {
+                                    KeypadAlignment.FULL -> Modifier.fillMaxWidth()
+                                    KeypadAlignment.LEFT -> Modifier.fillMaxWidth(0.82f).align(Alignment.CenterStart)
+                                    KeypadAlignment.RIGHT -> Modifier.fillMaxWidth(0.82f).align(Alignment.CenterEnd)
+                                }
+                            )
+                        }
                     }
                 }
-            }
 
-            if (!keypadVisible) {
-                ActionBar(
-                    isEditing = isEditing,
-                    batchSize = drafts.size,
-                    validCount = validCount,
-                    canSave = canSave,
-                    hint = hint,
-                    isSubmitting = isSubmitting,
-                    onSave = ::save
-                )
+                if (!keypadVisible) {
+                    ActionBar(
+                        isEditing = isEditing,
+                        batchSize = drafts.size,
+                        validCount = validCount,
+                        canSave = canSave,
+                        hint = hint,
+                        isSubmitting = isSubmitting,
+                        onSave = ::save
+                    )
+                }
             }
         } else {
+            ReserveBannerSide(RAIL_WIDTH, atEnd = settings.railSide == RailSide.RIGHT)
             val railPanel: @Composable (Modifier) -> Unit = { railModifier ->
                 if (currentDraft != null) {
                     EntryRail(

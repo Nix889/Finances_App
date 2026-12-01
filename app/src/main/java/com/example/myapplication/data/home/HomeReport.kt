@@ -144,7 +144,9 @@ fun buildHomeReport(input: HomeInput): HomeReport {
     val data = input.data
     val running = input.month == YearMonth.from(input.today)
     val balances = data.wallets.associate { it.id to data.getWalletBalance(it.id) }
-    val worth = netWorth(data.wallets, balances, input.reservedByWallet, input.loans)
+    // The balances above are those at the end of the month on screen, so loans made later do not count yet.
+    val endOfMonth = input.month.plusMonths(1).atDay(1).atStartOfDay(input.zone).toInstant().toEpochMilli()
+    val worth = netWorth(data.wallets, balances, input.reservedByWallet, input.loans.filter { it.dateTimestamp < endOfMonth })
     val strip = BalanceStrip(worth.spendable, worth.reserved, worth)
 
     val budget = data.getTotalExpenseBudget()

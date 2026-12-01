@@ -49,10 +49,21 @@ import com.example.myapplication.util.isBiometricUnlockAvailable
 import com.example.myapplication.util.performFullAppReset
 import com.example.myapplication.util.screenLockGuard
 import com.example.myapplication.util.showBiometricUnlockPrompt
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import com.example.myapplication.ui.components.BannerLift
+import com.example.myapplication.ui.components.LocalBannerLift
+import com.example.myapplication.ui.components.SwipeableBanner
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 private const val STATE_UNLOCKED = "unlocked"
 private const val MAIN_STATE_KEY = "main"
+private const val BANNER_MILLIS = 5_000L
+private val BANNER_ABOVE_FAB = 88.dp
 
 class MainActivity : FragmentActivity() {
     private var isUnlocked by mutableStateOf(false)
@@ -279,17 +290,29 @@ fun MainApp(
         ) {
             val snackbarHostState = remember { SnackbarHostState() }
             LaunchedEffect(events) {
-                events.events.collect { event ->
-                    snackbarHostState.currentSnackbarData?.dismiss()
-                    val result = snackbarHostState.showSnackbar(
-                        message = event.message,
-                        actionLabel = if (event.undo != null) "Undo" else null,
-                        duration = SnackbarDuration.Long
-                    )
-                    if (result == SnackbarResult.ActionPerformed) event.undo?.invoke()
+                // collectLatest: a new message replaces the one on screen instead of queueing behind it, so the
+                // Undo offered is always for the last action.
+                events.events.collectLatest { event ->
+                    coroutineScope {
+                        val timeout = launch {
+                            delay(BANNER_MILLIS)
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                        }
+                        val result = snackbarHostState.showSnackbar(
+                            message = event.message,
+                            actionLabel = if (event.undo != null) "Undo" else null,
+                            duration = SnackbarDuration.Indefinite
+                        )
+                        timeout.cancel()
+                        if (result == SnackbarResult.ActionPerformed) event.undo?.invoke()
+                    }
                 }
             }
-            Box(Modifier.fillMaxSize()) {
+            val bannerLift = remember { BannerLift() }
+            var hostBottom by remember { mutableFloatStateOf(0f) }
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalBannerLift provides bannerLift) {
+            Box(Modifier.fillMaxSize().onGloballyPositioned { hostBottom = it.boundsInWindow().bottom }) {
             CenteredContent(max = contentMax) {
             NavHost(
                 navController = navController,
@@ -494,10 +517,24 @@ fun MainApp(
                 }
             }
             }
+            // Above the controls the screen reports, or above a floating action button when it reports none.
+            val controlsTop = bannerLift.controlsTop
+            val bottomPadding = if (controlsTop != null && hostBottom > 0f) {
+                with(density) { (hostBottom - controlsTop).coerceAtLeast(0f).toDp() } + 8.dp
+            } else {
+                with(density) { WindowInsets.navigationBars.getBottom(this).toDp() } + BANNER_ABOVE_FAB
+            }
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding()
-            )
+                modifier = Modifier
+                    .align(androidx.compose.ui.Alignment.BottomCenter)
+                    .padding(
+                        start = if (bannerLift.reservedAtEnd) 0.dp else bannerLift.reservedSide,
+                        end = if (bannerLift.reservedAtEnd) bannerLift.reservedSide else 0.dp,
+                        bottom = bottomPadding
+                    )
+            ) { data -> key(data) { SwipeableBanner(data) } }
+            }
             }
         }
         }

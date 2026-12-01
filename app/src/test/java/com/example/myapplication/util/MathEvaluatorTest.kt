@@ -1,6 +1,9 @@
 package com.example.myapplication.util
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MathEvaluatorTest {
@@ -42,4 +45,73 @@ class MathEvaluatorTest {
 
     @Test
     fun `trailing operator keeps the number typed so far`() = assertEquals(5.0, eval("5+"), 0.0)
+}
+
+class AmountInputTest {
+
+    /** Presses every key, ignoring the ones the keypad refuses. */
+    private fun press(keys: String): String = keys.fold("") { text, key -> AmountInput.append(text, key) ?: text }
+
+    @Test
+    fun `an operator needs a number before it`() {
+        assertNull(AmountInput.append("", '+'))
+        assertNull(AmountInput.append("", '*'))
+        assertEquals("5+", AmountInput.append("5", '+'))
+    }
+
+    @Test
+    fun `a new operator replaces the last one`() {
+        assertEquals("5*", AmountInput.append("5+", '*'))
+        assertEquals("5-", AmountInput.append("5.", '-'))
+    }
+
+    @Test
+    fun `a number has one decimal point and at most two decimals`() {
+        assertEquals("1.5", press("1.5"))
+        assertEquals("1.5", press("1.5."))
+        assertEquals("1.25", press("1.255"))
+        assertEquals("1.5+2.5", press("1.5+2.5"))
+        assertEquals("0.", press("."))
+        assertEquals("5+0.", press("5+."))
+    }
+
+    @Test
+    fun `numbers are limited in length and have no leading zeros`() {
+        assertEquals("5", press("05"))
+        assertEquals("0.5", press("0.5"))
+        assertEquals("123456789012", press("1234567890123"))
+    }
+
+    @Test
+    fun `a finished calculation is complete, an unfinished one or a division by zero is not`() {
+        listOf("", "5", "12.5", "12+8*2", "10/4").forEach { assertTrue(it, AmountInput.isComplete(it)) }
+        listOf("5+", "5.", "5/0", "5/0.0+1", "+5", "1.2.3+4").forEach { assertFalse(it, AmountInput.isComplete(it)) }
+        assertTrue(AmountInput.isComplete("5/0.5"))
+    }
+
+    @Test
+    fun `what is typed through the keypad is a complete expression`() {
+        val typed = press("1.2+3")
+        assertEquals("1.2+3", typed)
+        assertTrue(AmountInput.isComplete(typed))
+        assertFalse(AmountInput.isComplete(press("1.2+")))
+    }
+}
+
+class SanitizeAmountInputTest {
+    @Test
+    fun `digits and one point are accepted and comma becomes point`() {
+        assertEquals("12.5", sanitizeAmountInput("12,5"))
+        assertEquals("", sanitizeAmountInput(""))
+        assertNull(sanitizeAmountInput("1.2.3"))
+        assertNull(sanitizeAmountInput("12a"))
+    }
+
+    @Test
+    fun `a minus sign is only accepted at the start when negatives are allowed`() {
+        assertNull(sanitizeAmountInput("-5"))
+        assertEquals("-5", sanitizeAmountInput("-5", allowNegative = true))
+        assertEquals("-", sanitizeAmountInput("-", allowNegative = true))
+        assertNull(sanitizeAmountInput("5-", allowNegative = true))
+    }
 }

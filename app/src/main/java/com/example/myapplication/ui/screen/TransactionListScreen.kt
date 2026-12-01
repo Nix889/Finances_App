@@ -247,6 +247,18 @@ fun TransactionListScreen(
     }
 }
 
+/**
+ * What the transactions did to the money held: income, borrowed money and balance adjustments add, expenses and
+ * lent money subtract, and transfers between your own wallets do nothing.
+ */
+internal fun dayNet(transactions: List<Transaction>): Double = transactions.sumOf {
+    when (it.type) {
+        TransactionType.INCOME, TransactionType.LOAN_TAKEN, TransactionType.ADJUSTMENT -> it.amount
+        TransactionType.EXPENSE, TransactionType.LOAN_GIVEN -> -it.amount
+        TransactionType.TRANSFER -> 0.0
+    }
+}
+
 /** Sticky "Today / Yesterday / Mon, Sep 12" header with that day's net total (transfers excluded). */
 @Composable
 internal fun DayHeader(day: LocalDate, transactions: List<Transaction>, isPrivacyMode: Boolean) {
@@ -256,9 +268,7 @@ internal fun DayHeader(day: LocalDate, transactions: List<Transaction>, isPrivac
         today.minusDays(1) -> "Yesterday"
         else -> day.format(DAY_HEADER_FORMAT)
     }
-    val net = transactions
-        .filter { it.type != TransactionType.TRANSFER }
-        .sumOf { if (it.type == TransactionType.INCOME || it.type == TransactionType.LOAN_TAKEN) it.amount else -it.amount }
+    val net = dayNet(transactions)
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.padding(vertical = 8.dp),
@@ -278,10 +288,9 @@ internal fun DayHeader(day: LocalDate, transactions: List<Transaction>, isPrivac
 @Composable
 fun DailyActivityChart(transactions: List<Transaction>) {
     val dailyData = transactions
-        .filter { it.type != TransactionType.TRANSFER } // Transfers don't change total net wealth
         .groupBy {
             LocalDateTime.ofInstant(Instant.ofEpochMilli(it.dateTimestamp), ZoneId.systemDefault()).dayOfMonth
-        }.mapValues { it.value.sumOf { t -> if (t.type == TransactionType.INCOME || t.type == TransactionType.LOAN_TAKEN) t.amount else -t.amount } }
+        }.mapValues { dayNet(it.value) }
 
     val maxVal = (dailyData.values.map { Math.abs(it) }.maxOrNull() ?: 1.0).coerceAtLeast(1.0)
 

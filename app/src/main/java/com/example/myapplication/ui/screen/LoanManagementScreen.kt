@@ -27,7 +27,12 @@ import com.example.myapplication.ui.components.IncomeColor
 import com.example.myapplication.ui.components.SectionHeader
 import com.example.myapplication.data.model.Person
 import com.example.myapplication.data.model.TransactionType
+import com.example.myapplication.data.stats.loanPositions
 import com.example.myapplication.data.stats.personLoanBalance
+import com.example.myapplication.ui.components.StandardTransactionAmount
+import com.example.myapplication.util.round
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.semantics.Role
 import com.example.myapplication.ui.viewmodel.LoansViewModel
 import com.example.myapplication.LocalPrivacyMode
 import com.example.myapplication.util.formatCurrency
@@ -69,7 +74,7 @@ fun LoanManagementScreen(
     ) { padding ->
         Column(modifier = Modifier.padding(padding)) {
             // Overview Summary
-            LoanSummaryCard(monthlyData.persons, allLoanTransactions)
+            LoanSummaryCard(allLoanTransactions)
 
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 item {
@@ -118,9 +123,9 @@ fun LoanManagementScreen(
                 text = {
                     Text(
                         (if (outstanding > 0) "${person.name} owes you $amount." else "You owe ${person.name} $amount.") +
-                            " Record the repayment as a loan of the opposite kind (" +
-                            (if (outstanding > 0) "Loan received" else "Loan given") +
-                            ") so the balance reaches zero, then delete the person."
+                            " Record the repayment with " +
+                            (if (outstanding > 0) "Borrow" else "Lend") +
+                            " so the balance reaches zero, then delete the person."
                     )
                 },
                 confirmButton = { TextButton(onClick = { deletingPerson = null }) { Text("OK") } }
@@ -150,18 +155,13 @@ fun LoanManagementScreen(
                             val formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
                             val isGiven = tx.type == TransactionType.LOAN_GIVEN
                             ListItem(
-                                headlineContent = { Text(tx.concept.ifEmpty { if (isGiven) "Loan Given" else "Loan Received" }) },
+                                headlineContent = { Text(tx.concept.ifEmpty { if (isGiven) "Lend" else "Borrow" }) },
                                 supportingContent = { Text(buildString {
                                     append(date.format(formatter))
                                     if (tx.note.isNotBlank()) append(" • ").append(tx.note)
                                 }) },
-                                trailingContent = {
-                                    Text(
-                                        text = (if (isGiven) "+" else "-") + formatCurrency(tx.amount),
-                                        color = if (isGiven) IncomeColor else ExpenseColor,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
+                                // Same sign, colour and privacy masking as everywhere else: lending takes money out.
+                                trailingContent = { StandardTransactionAmount(tx) }
                             )
                         }
                     }
@@ -174,12 +174,12 @@ fun LoanManagementScreen(
     }
 }
 
+/** What people owe you and what you owe them, each person netted on their own (repayments included). */
 @Composable
-fun LoanSummaryCard(persons: List<Person>, transactions: List<com.example.myapplication.data.model.Transaction>) {
+fun LoanSummaryCard(transactions: List<com.example.myapplication.data.model.Transaction>) {
     val isPrivacyMode = LocalPrivacyMode.current
-    val totalGiven = transactions.filter { it.type == TransactionType.LOAN_GIVEN }.sumOf { it.amount }
-    val totalTaken = transactions.filter { it.type == TransactionType.LOAN_TAKEN }.sumOf { it.amount }
-    val netBalance = totalGiven - totalTaken
+    val positions = loanPositions(transactions)
+    val netBalance = (positions.owedToYou - positions.youOwe).round()
 
     Card(
         modifier = Modifier
@@ -193,25 +193,33 @@ fun LoanSummaryCard(persons: List<Person>, transactions: List<com.example.myappl
         Column(modifier = Modifier.padding(16.dp)) {
             Text("Net Loan Balance", style = MaterialTheme.typography.labelMedium)
             Text(
-                formatCurrencyOrMask(netBalance, isPrivacyMode),
+                formatCurrencyOrMask(kotlin.math.abs(netBalance), isPrivacyMode),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
-                color = if (netBalance >= 0) IncomeColor else ExpenseColor
+                color = when {
+                    netBalance > 0 -> IncomeColor
+                    netBalance < 0 -> ExpenseColor
+                    else -> MaterialTheme.colorScheme.onSecondaryContainer
+                }
             )
             Text(
-                if (netBalance >= 0) "You are owed" else "You owe",
+                when {
+                    netBalance > 0 -> "On balance you are owed"
+                    netBalance < 0 -> "On balance you owe"
+                    else -> "Nothing owed either way"
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(12.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column {
-                    Text("Total Given", style = MaterialTheme.typography.labelSmall)
-                    Text(formatCurrencyOrMask(totalGiven, isPrivacyMode), color = IncomeColor, fontWeight = FontWeight.Bold)
+                    Text("Owed to you", style = MaterialTheme.typography.labelSmall)
+                    Text(formatCurrencyOrMask(positions.owedToYou, isPrivacyMode), color = IncomeColor, fontWeight = FontWeight.Bold)
                 }
-                Column {
-                    Text("Total Taken", style = MaterialTheme.typography.labelSmall)
-                    Text(formatCurrencyOrMask(totalTaken, isPrivacyMode), color = ExpenseColor, fontWeight = FontWeight.Bold)
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("You owe", style = MaterialTheme.typography.labelSmall)
+                    Text(formatCurrencyOrMask(positions.youOwe, isPrivacyMode), color = ExpenseColor, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -256,10 +264,16 @@ fun PersonItem(person: Person, balance: Double, onClick: () -> Unit, onDelete: (
     )
 }
 
+private val PERSON_COLORS = listOf(
+    "#F44336", "#E91E63", "#9C27B0", "#673AB7", "#3F51B5", "#2196F3", "#03A9F4", "#00BCD4", "#009688", "#4CAF50",
+    "#8BC34A", "#CDDC39", "#FFEB3B", "#FFC107", "#FF9800", "#FF5722", "#795548", "#9E9E9E", "#607D8B"
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddPersonDialog(onDismiss: () -> Unit, onConfirm: (String, String) -> Unit) {
     var name by remember { mutableStateOf("") }
-    val colors = listOf("#F44336", "#E91E63", "#9C27B0", "#673AB7", "#3F51B5", "#2196F3", "#03A9F4", "#00BCD4", "#009688", "#4CAF50", "#8BC34A", "#CDDC39", "#FFEB3B", "#FFC107", "#FF9800", "#FF5722", "#795548", "#9E9E9E", "#607D8B")
+    val colors = PERSON_COLORS
     var selectedColor by remember { mutableStateOf(colors[0]) }
 
     AlertDialog(
@@ -277,24 +291,20 @@ fun AddPersonDialog(onDismiss: () -> Unit, onConfirm: (String, String) -> Unit) 
                 Spacer(modifier = Modifier.height(16.dp))
                 Text("Select Color", style = MaterialTheme.typography.labelMedium)
                 Spacer(modifier = Modifier.height(8.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    colors.take(8).forEach { color ->
+                // All colours, wrapping onto more rows: one row did not fit the dialog and squeezed the last ones.
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    colors.forEach { color ->
                         val isSelected = selectedColor == color
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clickable { selectedColor = color }
-                                .then(
-                                    if (isSelected) Modifier.background(MaterialTheme.colorScheme.primary, CircleShape).padding(3.dp)
-                                    else Modifier
-                                )
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(colorFromHex(color), CircleShape)
-                            )
-                        }
+                        Surface(
+                            modifier = Modifier.size(36.dp).clickable(role = Role.RadioButton) { selectedColor = color },
+                            shape = CircleShape,
+                            color = colorFromHex(color),
+                            border = if (isSelected) BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else null
+                        ) {}
                     }
                 }
             }

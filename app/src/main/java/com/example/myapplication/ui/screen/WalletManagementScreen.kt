@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import com.example.myapplication.util.colorFromHex
 import com.example.myapplication.util.formatAmountInput
 import com.example.myapplication.util.parseAmountOrNull
+import com.example.myapplication.util.sanitizeAmountInput
 import com.example.myapplication.data.model.Category
 import com.example.myapplication.data.model.Subcategory
 import com.example.myapplication.data.model.Transaction
@@ -318,8 +319,8 @@ fun WalletEditDialog(
     var name by remember { mutableStateOf(wallet?.name ?: "") }
     var isSavings by remember { mutableStateOf(wallet?.isSavings ?: false) }
     var balance by remember { mutableStateOf(formatAmountInput(initialBalance)) }
-    // Blank means 0; anything else must be a valid amount (a lone "." disables Save).
-    val parsedBalance = if (balance.isBlank()) 0.0 else parseAmountOrNull(balance, allowNegative = true)
+    // A new wallet may start blank (0). When editing, blank is not an answer: it would silently set the balance to 0.
+    val parsedBalance = if (balance.isBlank()) 0.0.takeIf { wallet == null } else parseAmountOrNull(balance, allowNegative = true)
     val colors = listOf(
         "#F44336", "#E91E63", "#9C27B0", "#673AB7", "#3F51B5", "#2196F3", "#03A9F4", "#00BCD4", "#009688", "#4CAF50",
         "#8BC34A", "#CDDC39", "#FFEB3B", "#FFC107", "#FF9800", "#FF5722", "#795548", "#9E9E9E", "#607D8B"
@@ -334,14 +335,7 @@ fun WalletEditDialog(
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Wallet Name") })
                 OutlinedTextField(
                     value = balance,
-                    onValueChange = { input ->
-                        val sanitized = input.replace(',', '.')
-                        if (sanitized.isEmpty() || sanitized.all { char -> char.isDigit() || char == '.' }) {
-                            if (sanitized.count { it == '.' } <= 1) {
-                                balance = sanitized
-                            }
-                        }
-                    },
+                    onValueChange = { input -> sanitizeAmountInput(input, allowNegative = true)?.let { balance = it } },
                     label = { Text("Balance") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                 )

@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.data.settings.LocalAppSettings
+import com.example.myapplication.util.AmountInput
 
 @Composable
 fun NumericKeypad(
@@ -37,8 +38,10 @@ fun NumericKeypad(
     }
 
     fun append(char: String) {
+        // Keys that would make the expression invalid do nothing.
+        val next = AmountInput.append(currentValue, char.single()) ?: return
         tick()
-        onValueChange(currentValue + char)
+        onValueChange(next)
     }
 
     fun backspace() {

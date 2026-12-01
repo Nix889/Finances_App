@@ -52,6 +52,9 @@ class TransactionsViewModel(
 
     fun changeMonth(monthYear: String) = month.changeMonth(monthYear)
 
+    /** A transaction of any month (the editor may be opened from a screen that is not showing that month). */
+    suspend fun transactionById(id: String): Transaction? = transactions.getTransactionById(id)
+
     /** @param potPlans pot entries to create per transaction id (from the entry form's pot choice). */
     fun addTransactions(list: List<Transaction>, potPlans: Map<String, List<PotEntryPlan>> = emptyMap()) {
         appScope.launch { record.add(list, potPlans) }

@@ -38,6 +38,17 @@ fun parseAmountOrNull(text: String, allowNegative: Boolean = false): Double? {
     return (if (negative) -value else value).round()
 }
 
+/**
+ * The text a typed amount field may hold after [raw] was entered: digits and one decimal point, with ',' read
+ * as '.', and a leading '-' when [allowNegative]. Null when [raw] must be rejected.
+ */
+fun sanitizeAmountInput(raw: String, allowNegative: Boolean = false): String? {
+    val text = raw.replace(',', '.')
+    val body = if (allowNegative && text.startsWith("-")) text.drop(1) else text
+    if (body.any { !it.isDigit() && it != '.' } || body.count { it == '.' } > 1) return null
+    return text
+}
+
 /** Text for pre-filling an amount field: `1200` or `12.5`, never `1200.0`. */
 fun formatAmountInput(value: Double): String {
     val rounded = value.round()

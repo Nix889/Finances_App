@@ -45,6 +45,7 @@ import com.example.myapplication.data.savings.outflowGuard
 import com.example.myapplication.ui.components.*
 import com.example.myapplication.ui.viewmodel.TransactionsViewModel
 import com.example.myapplication.util.CategoryIcons
+import com.example.myapplication.util.AmountInput
 import com.example.myapplication.util.MathEvaluator
 import com.example.myapplication.util.formatCurrency
 import java.math.BigDecimal
@@ -84,6 +85,8 @@ class TransactionDraft(
     /** The first thing blocking save (shown as a hint above the Save button), or null if valid. */
     val firstProblem: String?
         get() = when {
+            amountExpression.isEmpty() -> "Enter an amount"
+            !AmountInput.isComplete(amountExpression) -> "Finish the amount"
             evaluatedAmount <= 0.0 -> "Enter an amount"
             walletId.isEmpty() -> if (type == TransactionType.TRANSFER) "Choose the source wallet" else "Choose a wallet"
             type == TransactionType.TRANSFER && toWalletId.isEmpty() -> "Choose the destination wallet"
@@ -123,8 +126,9 @@ class TransactionDraft(
             TransactionType.TRANSFER -> common.copy(
                 categoryId = "", toWalletId = toWalletId, personId = null, subCategoryId = null, savingPotId = savingPotId
             )
+            // A loan from (or paid back into) a savings wallet may use a pot, like any other withdrawal or deposit.
             TransactionType.LOAN_GIVEN, TransactionType.LOAN_TAKEN -> common.copy(
-                categoryId = "", toWalletId = null, personId = personId, subCategoryId = null, savingPotId = null
+                categoryId = "", toWalletId = null, personId = personId, subCategoryId = null, savingPotId = savingPotId
             )
             else -> common.copy(
                 categoryId = categoryId, toWalletId = null, personId = null, subCategoryId = subCategoryId, savingPotId = savingPotId
@@ -515,7 +519,12 @@ fun TransactionFormContent(
     }
 
     if (showDatePicker) {
-        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = draft.dateTimestamp)
+        // The picker works in UTC days: hand it the local date as that day's UTC midnight, or an evening
+        // in a timezone behind UTC would open on tomorrow.
+        val localDate = Instant.ofEpochMilli(draft.dateTimestamp).atZone(ZoneId.systemDefault()).toLocalDate()
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = localDate.atStartOfDay(ZoneId.of("UTC")).toInstant().toEpochMilli()
+        )
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
@@ -523,7 +532,8 @@ fun TransactionFormContent(
                     datePickerState.selectedDateMillis?.let { millis ->
                         val oldDateTime = LocalDateTime.ofInstant(Instant.ofEpochMilli(draft.dateTimestamp), ZoneId.systemDefault())
                         val newDate = Instant.ofEpochMilli(millis).atZone(ZoneId.of("UTC")).toLocalDate()
-                        val newDateTime = oldDateTime.withYear(newDate.year).withMonth(newDate.monthValue).withDayOfMonth(newDate.dayOfMonth)
+                        // Set the whole date at once: changing year, month and day one by one fails on days like the 31st.
+                        val newDateTime = oldDateTime.with(newDate)
                         draft.dateTimestamp = newDateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
                     }
                     showDatePicker = false
@@ -677,11 +687,11 @@ fun presetConceptName(draft: TransactionDraft, monthlyData: MonthlyData): String
         TransactionType.TRANSFER -> "Transfer"
         TransactionType.LOAN_GIVEN -> {
             val person = monthlyData.persons.find { it.id == draft.personId }
-            if (person != null) "Loan to ${person.name}" else "Loan given"
+            if (person != null) "Lend to ${person.name}" else "Lend"
         }
         TransactionType.LOAN_TAKEN -> {
             val person = monthlyData.persons.find { it.id == draft.personId }
-            if (person != null) "Loan from ${person.name}" else "Loan received"
+            if (person != null) "Borrow from ${person.name}" else "Borrow"
         }
         else -> {
             val subcategory = monthlyData.subcategories.find { it.id == draft.subCategoryId }

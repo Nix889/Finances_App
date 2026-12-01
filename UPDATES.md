@@ -17,6 +17,27 @@ For how the app works today see `docs/App_Architecture.md`; closed plans and old
 
 ---
 
+## 2026-12-01 - Banner, loans and data fixes
+
+**Banner.** The "Saved - Undo" message no longer hides the buttons to register another transaction: it sits above the keypad, action bar or side panel the screen reports (above the floating button elsewhere), lasts 5 seconds, can be swiped away, and a new message replaces the old one instead of queueing behind it (before, Save & new could pile them up for minutes).
+
+**Loans.** A loan from a savings wallet remembers its pot (editing it used to undo the withdrawal silently); money paid back into a savings wallet can be reserved; the dashboard's net worth ignores loans made after the month on screen; the summary shows "owed to you" / "you owe" per person instead of totals inflated by repayments; the history uses the same signs, colours and privacy masking as the list; texts say Lend / Borrow. The colour choice for people shows every colour (a single row did not fit).
+
+**Fixes**
+- The date picker opened on tomorrow for evening transactions in timezones behind UTC, and OK shifted the date.
+- The editor opened from Statistics for a transaction of another month showed a spinner forever.
+- Day totals counted a positive balance adjustment as negative.
+- The old JSON import could run on every launch and replace months with their old contents; each file is now imported once.
+- The keypad refuses keys that would build a wrong amount (`1.2.3+4`, an operator first, a third decimal) and Save is disabled for an unfinished or impossible calculation (`12+`, `12/0`).
+- Wallet balances accept negative numbers, and an edited balance cannot be left blank (it set the balance to 0).
+- Resuming a paused recurring rule ignores the paused months instead of suggesting all of them.
+
+**Not done / limits**
+- 433 unit tests pass and the debug build compiles; the banner position and swipe, and the other screens, were not run on a device.
+- Budgets, the entry form speed-ups, the month shown when registering, archiving wallets, Privacy Mode and the language are the next phases.
+
+---
+
 ## 2026-12-01 - Automatic backups
 
 There was only manual export, so losing the phone or the data meant losing everything.
