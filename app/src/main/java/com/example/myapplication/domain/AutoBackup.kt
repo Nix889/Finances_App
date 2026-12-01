@@ -157,7 +157,7 @@ class AutoBackup(
             throw e
         } catch (e: Exception) {
             logError("Could not read the data to back up", e)
-            state.write(mapOf("${APP}_failed" to "true"))
+            state.write(mapOf(field(APP, "failed") to "true"))
             return BackupResult.FAILED
         }
 
@@ -184,9 +184,9 @@ class AutoBackup(
     ): BackupResult = try {
         val store = open()
         val existing = store.list()
-        val unchanged = state.read("${key}_fingerprint") == fingerprint && state.read("${key}_name") in existing
+        val unchanged = state.read(field(key, "fingerprint")) == fingerprint && state.read(field(key, "file")) in existing
         if (unchanged && !force) {
-            state.write(mapOf("${key}_failed" to null))
+            state.write(mapOf(field(key, "failed") to null))
             BackupResult.UNCHANGED
         } else {
             val time = now()
@@ -195,10 +195,10 @@ class AutoBackup(
             checkReadsBack(store, name, bundle)
             state.write(
                 mapOf(
-                    "${key}_name" to name,
-                    "${key}_fingerprint" to fingerprint,
-                    "${key}_time" to time.toString(),
-                    "${key}_failed" to null
+                    field(key, "file") to name,
+                    field(key, "fingerprint") to fingerprint,
+                    field(key, "time") to time.toString(),
+                    field(key, "failed") to null
                 )
             )
             rotate(store, justWritten = name)
@@ -206,7 +206,7 @@ class AutoBackup(
         }
     } catch (e: Exception) {
         logError("Backup to the $key failed", e)
-        state.write(mapOf("${key}_failed" to "true"))
+        state.write(mapOf(field(key, "failed") to "true"))
         BackupResult.FAILED
     }
 
@@ -243,13 +243,19 @@ class AutoBackup(
         emptyList()
     }
 
+    /**
+     * Keys of this class's own bookkeeping. The `auto_` prefix keeps them apart from whatever else shares [state]
+     * (the chosen folder is stored there too: a clash once made choosing a folder erase its own name).
+     */
+    private fun field(key: String, name: String) = "auto_${key}_$name"
+
     private fun forgetFolderState() = state.write(
-        listOf("name", "fingerprint", "time", "failed").associate { "${FOLDER}_$it" to null }
+        listOf("file", "fingerprint", "time", "failed").associate { field(FOLDER, it) to null }
     )
 
     private fun readStatus(): BackupStatus {
-        fun time(key: String) = state.read("${key}_time")?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
-        fun failed(key: String) = state.read("${key}_failed") == "true"
+        fun time(key: String) = state.read(field(key, "time"))?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
+        fun failed(key: String) = state.read(field(key, "failed")) == "true"
         val folderName = folder.name
         return BackupStatus(
             folderName = folderName,

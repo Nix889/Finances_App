@@ -65,6 +65,14 @@ private class FakeFolder : BackupFolder {
     }
 }
 
+/** Keeps its name in the same store as the backup bookkeeping, the way the real folder does. */
+private class StateBackedFolder(private val state: KeyValueStore, val files: MapBackupStore) : BackupFolder {
+    override val name: String? get() = state.read("folder_display_name")
+    override fun store(): BackupStore? = if (name == null) null else files
+    override fun choose(uri: String) = state.write(mapOf("folder_uri" to uri, "folder_display_name" to "My folder"))
+    override fun forget() = state.write(mapOf("folder_uri" to null, "folder_display_name" to null))
+}
+
 class AutoBackupTest {
 
     @get:Rule
@@ -183,6 +191,35 @@ class AutoBackupTest {
         assertEquals(BackupResult.SAVED, backups.useFolder("my-folder"))
         assertEquals(1, folder.files.files.size)
         assertNull(backups.status.value.warning)
+    }
+
+    @Test
+    fun `choosing a folder keeps it chosen, copies there and clears the warning, also after a restart`() = runTest {
+        val shared = MapStore()
+        val files = MapBackupStore()
+        fun backups() = AutoBackup(
+            readBundle = { data.copy(exportedAt = System.nanoTime()) },
+            appStore = app,
+            safetyStore = safety,
+            folder = StateBackedFolder(shared, files),
+            state = shared,
+            dispatcher = StandardTestDispatcher(testScheduler),
+            now = { clock },
+            zone = ZoneOffset.UTC
+        )
+        val first = backups()
+        assertNotNull(first.status.value.warning)
+
+        assertEquals(BackupResult.SAVED, first.useFolder("tree"))
+
+        assertEquals("My folder", first.status.value.folderName)
+        assertNull(first.status.value.warning)
+        assertEquals(1, files.files.size)
+        // Its bookkeeping stays in its own namespace, so it can never overwrite what the folder keeps in the same store.
+        assertTrue(shared.values.keys.all { it.startsWith("auto_") || it == "folder_uri" || it == "folder_display_name" })
+        // The next launch builds everything again from what was stored.
+        assertNull(backups().status.value.warning)
+        assertEquals(BackupResult.UNCHANGED, backups().run())
     }
 
     @Test

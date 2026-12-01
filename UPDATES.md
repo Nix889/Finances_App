@@ -17,6 +17,12 @@ For how the app works today see `docs/App_Architecture.md`; closed plans and old
 
 ---
 
+## 2026-12-01 - Fix: backup folder not recognised
+
+Choosing a backup folder left the Home warning on and no copy was written to it: the folder's name was stored under a key that the backup bookkeeping also used and erased right after the choice, so the app believed no folder was set. The bookkeeping now has its own `auto_` keys and the folder keeps its name under `folder_display_name`; a folder chosen with the earlier build is recognised on the next launch (its name is read again) and gets its first copy on the next exit. A regression test checks that the two share the store without touching each other's keys.
+
+---
+
 ## 2026-12-01 - Archived wallets and a smarter Privacy Mode
 
 **Database v18** ("Archive wallets")

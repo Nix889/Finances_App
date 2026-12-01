@@ -13,14 +13,19 @@ import com.example.myapplication.domain.KeyValueStore
 import java.io.IOException
 
 private const val KEY_URI = "folder_uri"
-private const val KEY_NAME = "folder_name"
+// Not "folder_name": older versions shared that key with the backup bookkeeping, which erased it.
+private const val KEY_NAME = "folder_display_name"
 private const val ACCESS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 
 /** The backup folder the user picked with the system folder picker; access to it is kept across restarts. */
 class DeviceBackupFolder(context: Context, private val state: KeyValueStore) : BackupFolder {
     private val resolver = context.applicationContext.contentResolver
 
-    override val name: String? get() = state.read(KEY_NAME)
+    /** The folder's name, or null when none was chosen. A folder chosen by an older version gets its name read again. */
+    override val name: String?
+        get() = state.read(KEY_NAME) ?: state.read(KEY_URI)?.let { uri ->
+            displayName(uri.toUri()).also { state.write(mapOf(KEY_NAME to it)) }
+        }
 
     override fun store(): BackupStore? = state.read(KEY_URI)?.let { TreeBackupStore(resolver, it.toUri()) }
 
